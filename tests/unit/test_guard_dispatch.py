@@ -34,7 +34,7 @@ EXPECTED_ORDER = [
     "agent_schema_guard", "brief_guard",
     "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
-    "fetch_repeat_guard",
+    "fetch_repeat_guard", "worker_wait_cap",
 ]
 BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[8:14])
 

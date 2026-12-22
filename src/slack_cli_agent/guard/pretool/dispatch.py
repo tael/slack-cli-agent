@@ -74,6 +74,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("vendor_path_guard", _PRETOOL + "vendor_path_guard", False),
     ("fetch_blocked_domain_guard", _PRETOOL + "fetch_blocked_domain_guard", False),
     ("fetch_repeat_guard", _PRETOOL + "fetch_repeat_guard", False),
+    # Reads the worker's own transcript, so it runs last. A read-only worker past its wait cap is told to return.
+    ("worker_wait_cap", _PRETOOL + "worker_wait_cap", False),
 )
 
 
