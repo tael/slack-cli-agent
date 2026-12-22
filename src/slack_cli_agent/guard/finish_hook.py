@@ -84,12 +84,30 @@ from slack_cli_agent.guard.finish_review import (
     verify_claim_keys,
 )
 from slack_cli_agent.guard.plan_short import feedback_turn, short_call
+from slack_cli_agent.guard.pretool import agent_cap
+from slack_cli_agent.guard.pretool.plan_gate import delegation_from_env, output_reminder, turn_guidance
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
-from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
 
 #: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
+
+_CAPPED_NOTE = (
+    "단, 이번 요청은 {cap} 상한({detail})에 닿아 작업자(Agent) 호출이 거부된다. 위 안내에 재조회나 재위임이 있어도 "
+    "작업자를 부르지 않는다. 지금 가진 결과로 근거 없는 문장을 고치거나 미확인으로 표시해 답을 다시 쓴다."
+)
+#: A delegating turn over a cap has its direct reads denied too.
+_CAPPED_NO_DIRECT = " 메인 직접 조회도 거부되므로 도구를 부르지 않는다."
+
+
+def _capped_note(transcript_path: str) -> str:
+    """What a block adds when the request can no longer start workers, else ""."""
+    with contextlib.suppress(Exception):
+        found = agent_cap.reached(hookkit.Call({"transcript_path": transcript_path}))
+        if found is not None:
+            note = _CAPPED_NOTE.format(cap=found[0], detail=found[1])
+            return note + (_CAPPED_NO_DIRECT if delegation_from_env() else "")
+    return ""
 
 
 def _state_dir(payload: dict[str, Any]) -> Path | None:
@@ -717,9 +735,9 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if final.action != "block":
         _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
     result = final.to_hook_json()
-    reminder = _planned_output_reminder(transcript_path) if result else ""
-    if reminder:
-        result["reason"] += " " + reminder
+    if result:
+        notes = (_planned_output_reminder(transcript_path), _capped_note(transcript_path))
+        result["reason"] = " ".join(filter(None, (result["reason"], *notes)))
     return result, OUTCOME_BLOCK if final.action == "block" else OUTCOME_ALLOW
 
 
