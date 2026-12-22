@@ -1,0 +1,47 @@
+"""Query router: tells a one-line concept question (fast path) from everything else (deep path).
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from slack_cli_agent.guard import hookkit, lite
+
+FAST = "fast"
+DEEP = "deep"
+
+MAX_REQUEST_CHARS = 120
+
+_QUESTION = re.compile(r"\?|뭐|무엇|뭔가|어떻게|왜|차이|개념|의미|설명|알려|활용|쓰나|인가요|인지")
+#: Verbs that ask for work on files, the web or the repo; a concept question has none.
+_WORK = re.compile(
+    r"찾아|조회|검색|분석|비교|조사|리서치|확인해|만들|수정|고쳐|추가|읽어|정리해|요약|스레드|채널|https?://|`"
+)
+
+
+def request_text(records: Sequence[Mapping[str, Any]]) -> str:
+    """Current utterance of the last human input, without channel history."""
+    text = ""
+    for record in records:
+        if not hookkit.is_human_input(record):
+            continue
+        content = hookkit.message_content(record)
+        if isinstance(content, list):
+            content = next(
+                (str(b.get("text") or "") for b in content if isinstance(b, Mapping) and b.get("type") == "text"), "",
+            )
+        text = str(content or "")
+    return lite.current_request(text).strip()
+
+
+def classify(text: str) -> str:
+    """FAST for a short single-line concept question, DEEP otherwise."""
+    if not text or len(text) > MAX_REQUEST_CHARS or "\n" in text:
+        return DEEP
+    if lite.forbidden_reason(text) or _WORK.search(text):
+        return DEEP
+    return FAST if _QUESTION.search(text) else DEEP

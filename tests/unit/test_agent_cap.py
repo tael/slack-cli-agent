@@ -207,6 +207,59 @@ class TestScope:
         assert turn.check(tool_name="Read") is None
 
 
+class TestRoutes:
+    def _fast(self, tmp_path: Path, plan: dict[str, Any] | None = None) -> _Turn:
+        turn = _Turn(tmp_path, plan)
+        turn.records[0] = {"type": "user", "message": {"role": "user", "content": "AutoRAG 가 뭐야? 어떻게 활용해?"}}
+        return turn
+
+    def test_a_concept_question_gets_the_fast_caps(self, tmp_path: Path) -> None:
+        turn = self._fast(tmp_path)
+        turn.agent()
+        assert turn.check() is None
+        turn.agent()
+        result = turn.check()
+        assert result is not None
+        assert "상한 2회" in result.deny
+
+    def test_a_concept_question_over_forty_five_seconds_is_denied(self, tmp_path: Path) -> None:
+        turn = self._fast(tmp_path, {"status": "ok", "type": "branch", "started_at": NOW - 50})
+        result = turn.check()
+        assert result is not None
+        assert "경과 시간" in result.deny
+
+    def test_elapsed_falls_back_to_the_human_message_timestamp(self, tmp_path: Path) -> None:
+        turn = self._fast(tmp_path)
+        turn.records[0]["timestamp"] = "1970-01-12T13:45:00+00:00"
+        result = turn.check()
+        assert result is not None
+        assert "경과 시간" in result.deny
+
+    def test_a_work_request_gets_the_deep_caps(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, None)
+        turn.records[0] = {"type": "user", "message": {"role": "user", "content": "AutoRAG 가 뭐야? 스레드 조사해줘"}}
+        for _ in range(7):
+            turn.agent()
+        assert turn.check() is None
+        turn.agent()
+        result = turn.check()
+        assert result is not None
+        assert "상한 8회" in result.deny
+
+    def test_deep_tokens_are_capped(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, None)
+        turn.agent(sub_tokens=agent_cap.DEEP_CAPS.sub_tokens + 1)
+        result = turn.check()
+        assert result is not None
+        assert "작업자 토큰" in result.deny
+
+    def test_a_change_plan_keeps_the_change_caps(self, tmp_path: Path) -> None:
+        turn = self._fast(tmp_path, _plan())
+        turn.agent()
+        turn.agent()
+        assert turn.check() is None
+
+
 class TestDispatch:
     def test_it_is_registered_for_every_tool(self) -> None:
         by_name = {name: bash_only for name, _, bash_only in dispatch.ORDER}

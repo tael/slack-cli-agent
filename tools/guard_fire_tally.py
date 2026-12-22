@@ -93,6 +93,7 @@ SUPPORT: tuple[str, ...] = (
     "review_rules.py",
     "lite_change.py",
     "steering.py",
+    "query_route.py",
     "pretool/__init__.py",
     "pretool/dispatch.py",
     "pretool/engine_hook.py",

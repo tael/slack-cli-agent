@@ -1,14 +1,17 @@
-"""PreToolUse guard: a turn on the single-change path must finish without new workers.
+"""PreToolUse guard: a turn must finish within the caps of its route.
 
-On a turn whose plan is an unpromoted lite plan carrying a ``change`` field,
-a main-agent Agent call is denied once the request already spent a cap:
-worker calls (the planner is not counted), elapsed time since the plan
-started, tokens of the main, or tokens of its workers. The reason tells the
-main to finish with direct reads.
+A main-agent Agent call is denied once the request already spent a cap:
+worker calls (the planner is not counted), elapsed time since the plan (or
+the human message) started, tokens of the main, or tokens of its workers.
+The reason tells the main to finish with direct reads.
+
+Three tiers, picked per request: the single-change lite plan, the fast path
+(a one-line concept question, see guard/query_route) and the deep path
+(everything else, a loose hard cap).
 
 Counts come from the transcript since the last human input; hook feedback
 lines do not start a new request, so a rework after a Stop hook block keeps
-the totals. A turn without a ``change`` plan is never touched.
+the totals.
 
 Runs inside guard/pretool/dispatch; ``<python> <this file>`` runs it alone.
 Never fails the tool call -- every path ends in exit 0.
@@ -20,16 +23,18 @@ import json
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, plan_agent, query_route
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, plan_agent, query_route
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
@@ -42,13 +47,26 @@ MARKER = "[턴 상한]"
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
-#: Worker calls allowed in one request, the planner excluded.
-MAX_AGENT_CALLS = 3
-#: Seconds since the plan started after which no new worker starts.
-MAX_ELAPSED_SEC = 90
-#: Token ceilings, each over one request.
-MAX_MAIN_TOKENS = 200_000
-MAX_SUB_TOKENS = 200_000
+
+
+@dataclass(frozen=True)
+class Caps:
+    """Ceilings over one request; calls exclude the planner."""
+
+    calls: int
+    elapsed_sec: int
+    main_tokens: int
+    sub_tokens: int
+
+
+CHANGE_CAPS = Caps(calls=3, elapsed_sec=90, main_tokens=200_000, sub_tokens=200_000)
+FAST_CAPS = Caps(calls=2, elapsed_sec=45, main_tokens=100_000, sub_tokens=100_000)
+DEEP_CAPS = Caps(calls=8, elapsed_sec=300, main_tokens=400_000, sub_tokens=600_000)
+
+MAX_AGENT_CALLS = CHANGE_CAPS.calls
+MAX_ELAPSED_SEC = CHANGE_CAPS.elapsed_sec
+MAX_MAIN_TOKENS = CHANGE_CAPS.main_tokens
+MAX_SUB_TOKENS = CHANGE_CAPS.sub_tokens
 
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -147,23 +165,50 @@ def agent_calls_before(responses: Sequence[Response], tool_use_id: str | None) -
     return count
 
 
+def request_started(plan: Mapping[str, Any] | None, records: Sequence[Mapping[str, Any]]) -> float | None:
+    """Plan start, else the timestamp of the last human input."""
+    if plan is not None and (started := plan_started(plan)) is not None:
+        return started
+    for record in reversed(records):
+        if record.get("type") == "user" and hookkit.is_human_input(record):
+            stamp = record.get("timestamp")
+            if not isinstance(stamp, str):
+                return None
+            try:
+                return datetime.fromisoformat(stamp).timestamp()
+            except ValueError:
+                return None
+    return None
+
+
+def pick_caps(plan: Mapping[str, Any] | None, records: Sequence[Mapping[str, Any]]) -> Caps:
+    """Change plan first, then the fast path for a concept question, else deep."""
+    if capped_plan(plan):
+        return CHANGE_CAPS
+    if query_route.classify(query_route.request_text(records)) == query_route.FAST:
+        return FAST_CAPS
+    return DEEP_CAPS
+
+
 def exceeded(
-    plan: Mapping[str, Any], records: Sequence[Mapping[str, Any]], tool_use_id: str | None, now: float,
+    plan: Mapping[str, Any] | None, records: Sequence[Mapping[str, Any]], tool_use_id: str | None, now: float,
+    caps: Caps | None = None,
 ) -> tuple[str, str] | None:
     """(cap name, detail) of the first cap the request is over, or None."""
+    caps = caps or pick_caps(plan, records)
     window = request_window(records)
     calls = agent_calls_before(hookkit.responses_since_prompt(records, MARKER), tool_use_id)
-    if calls >= MAX_AGENT_CALLS:
-        return "작업자 호출", f"{calls}회 호출, 상한 {MAX_AGENT_CALLS}회"
-    started = plan_started(plan)
-    if started is not None and now - started > MAX_ELAPSED_SEC:
-        return "경과 시간", f"{int(now - started)}초 경과, 상한 {MAX_ELAPSED_SEC}초"
+    if calls >= caps.calls:
+        return "작업자 호출", f"{calls}회 호출, 상한 {caps.calls}회"
+    started = request_started(plan, records)
+    if started is not None and now - started > caps.elapsed_sec:
+        return "경과 시간", f"{int(now - started)}초 경과, 상한 {caps.elapsed_sec}초"
     main = main_tokens(window)
-    if main > MAX_MAIN_TOKENS:
-        return "메인 토큰", f"{main}토큰 사용, 상한 {MAX_MAIN_TOKENS}"
+    if main > caps.main_tokens:
+        return "메인 토큰", f"{main}토큰 사용, 상한 {caps.main_tokens}"
     sub = sub_tokens(window)
-    if sub > MAX_SUB_TOKENS:
-        return "작업자 토큰", f"{sub}토큰 사용, 상한 {MAX_SUB_TOKENS}"
+    if sub > caps.sub_tokens:
+        return "작업자 토큰", f"{sub}토큰 사용, 상한 {caps.sub_tokens}"
     return None
 
 
@@ -178,8 +223,6 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if not transcript:
         return None
     plan = _read_plan(str(transcript))
-    if not capped_plan(plan) or plan is None:
-        return None
     records = request_records(call.records())
     found = exceeded(plan, records, call.data.get("tool_use_id"), time.time())
     if found is None:
