@@ -12,7 +12,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +22,7 @@ from ..core.errors import ConfigError
 from ..core.secrets import redact
 from ..core.timezones import KST
 from ..storage.atomic_file import file_lock, write_text_atomic
+from . import gemini_worker
 from .profile import Profile, validate_profile_name
 
 log = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ ESCALATION_PARTS = (
 WRITE_DENIED_SEGMENTS = ("sandbox", "network")
 
 _ENGINES = ("primary_engine", "fallback_engine")
+
+#: Process-env switches that `get` may read (never `set`). Name -> reader of the effective state.
+READ_ONLY_FLAGS: dict[str, Callable[[], bool]] = {gemini_worker.ENABLED_ENV: gemini_worker.enabled}
 _BACKUP_TAIL = r"\.bak-\d{8}-\d{6}(?:-\d+)?"
 
 
@@ -291,6 +295,9 @@ def summary(path: Path) -> dict[str, Any]:
 
 
 def get_value(path: Path, dotted: str) -> Any:
+    flag = READ_ONLY_FLAGS.get(dotted)
+    if flag is not None:
+        return flag()
     segments = check_key(dotted)
     value = _lookup(_load(path), segments)
     if value is _MISSING:

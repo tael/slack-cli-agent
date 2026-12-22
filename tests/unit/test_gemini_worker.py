@@ -240,3 +240,98 @@ class TestHookTags:
 
         assert _gemini_shadow_env("유튜브 영상 요약해줘") == {"SCA_GEMINI_SHADOW": "hit", "SCA_WORK_KIND": "youtube"}
         assert _gemini_shadow_env("안녕") == {"SCA_GEMINI_SHADOW": "miss", "SCA_WORK_KIND": "other"}
+
+
+class TestRunRecords:
+    def test_success_is_recorded_with_turn_id(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        stdout = json.dumps({"event": "result", "result": {"response": "요약"}})
+        monkeypatch.setattr(
+            "slack_cli_agent.engine.agy_run.subprocess.run", lambda *a, **k: _Done(stdout),
+        )
+        code = agy_run.run("질문", {agy_run.STATE_DIR_ENV: str(tmp_path), "TURN_ID": "C1:1.2"}, io.StringIO())
+        row = json.loads((tmp_path / agy_run.FALLBACK_LOG).read_text(encoding="utf-8").splitlines()[0])
+        assert code == 0 and row["kind"] == "gemini_ok" and row["turn_id"] == "C1:1.2"
+
+    def test_fallback_row_carries_turn_id(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr(
+            "slack_cli_agent.engine.agy_run.subprocess.run", lambda *a, **k: _Done("", "429 Too Many Requests", 1),
+        )
+        agy_run.run("질문", {agy_run.STATE_DIR_ENV: str(tmp_path), "TURN_ID": "C1:1.2"}, io.StringIO())
+        row = json.loads((tmp_path / agy_run.FALLBACK_LOG).read_text(encoding="utf-8").splitlines()[0])
+        assert row["kind"] == "gemini_fallback" and row["turn_id"] == "C1:1.2"
+
+    def test_failure_is_not_recorded_as_ok(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr("slack_cli_agent.engine.agy_run.subprocess.run", lambda *a, **k: _Done("", "boom", 2))
+        agy_run.run("질문", {agy_run.STATE_DIR_ENV: str(tmp_path)}, io.StringIO())
+        assert not (tmp_path / agy_run.FALLBACK_LOG).exists()
+
+
+def _load_tool() -> Any:
+    spec = importlib.util.spec_from_file_location("gemini_hit_rate", REPO / "tools" / "gemini_hit_rate.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _request(n: int, shadow: bool) -> dict[str, Any]:
+    workflow = "gemini" if shadow else ""
+    return {"kind": "request", "channel": "C1", "message_ts": f"{n}.0", "route_shadow_workflow": workflow}
+
+
+class TestHitRateTool:
+    def test_counts_served_and_fallback_by_turn_id(self) -> None:
+        tool = _load_tool()
+        audit = [_request(i, True) for i in range(4)] + [_request(9, False)]
+        runs = [
+            {"kind": "gemini_ok", "turn_id": "C1:0.0"},
+            {"kind": "gemini_ok", "turn_id": "C1:1.0"},
+            {"kind": "gemini_fallback", "turn_id": "C1:2.0"},
+            {"kind": "gemini_ok", "turn_id": "C1:9.0"},
+        ]
+        result = tool.compute(audit, runs)
+        assert (result["shadow_turns"], result["served_turns"], result["fallback_turns"]) == (4, 2, 1)
+        assert result["served_rate"] == 0.5 and result["fallback_rate"] == pytest.approx(1 / 3)
+
+    def test_threshold_passes_and_fails_on_a_simulated_run(self) -> None:
+        tool = _load_tool()
+        audit = [_request(i, True) for i in range(20)]
+        good = [{"kind": "gemini_ok", "turn_id": f"C1:{i}.0"} for i in range(18)]
+        good += [{"kind": "gemini_fallback", "turn_id": f"C1:{i}.0"} for i in (18, 19)]
+        assert tool.passes(tool.compute(audit, good))
+        bad = [{"kind": "gemini_ok", "turn_id": f"C1:{i}.0"} for i in range(10)]
+        bad += [{"kind": "gemini_fallback", "turn_id": f"C1:{i}.0"} for i in range(10, 20)]
+        assert not tool.passes(tool.compute(audit, bad))
+        assert not tool.passes(tool.compute(audit[:5], good[:5]))
+
+    def test_main_check_exit_code(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        tool = _load_tool()
+        (tmp_path / "audit.jsonl").write_text(
+            "\n".join(json.dumps(_request(i, True)) for i in range(20)) + "\nnot json\n", encoding="utf-8",
+        )
+        (tmp_path / "gemini_fallback.jsonl").write_text(
+            "\n".join(json.dumps({"kind": "gemini_ok", "turn_id": f"C1:{i}.0"}) for i in range(20)) + "\n",
+            encoding="utf-8",
+        )
+        assert tool.main([str(tmp_path), "--check"]) == 0
+        assert json.loads(capsys.readouterr().out)["served_rate"] == 1.0
+        (tmp_path / "gemini_fallback.jsonl").unlink()
+        assert tool.main([str(tmp_path), "--check"]) == 1
+
+
+DELEGABLE = [
+    "https://youtu.be/abc 정리해 줘", "이 영상 요약해줘 https://www.youtube.com/watch?v=abc", "유튜브 영상 요약 부탁",
+    "RAG 학습 노트 초안 써줘", "트랜스포머 노트 초안 작성", "벡터 DB 비교 리서치해 줘", "전기차 시장 넓게 조사",
+    "경쟁사 자료 조사 부탁", "LLM 평가 방법 조사해줘", "쿠버네티스 공부 노트 초안 써줘",
+]
+PERSONAL = [
+    "내 메일 요약해줘", "캘린더 일정 조사해 줘", "내 이력서 리서치", "소송 자료 요약", "옵시디언 노트 초안 써줘",
+    "볼트에 있는 유튜브 요약 정리해줘", "private 저장소 리서치해줘",
+]
+
+
+class TestActivationCorpus:
+    def test_recall_and_no_personal_leak(self) -> None:
+        hits = sum(1 for text in DELEGABLE if gemini_shadow(text))
+        assert hits / len(DELEGABLE) >= 0.8
+        assert [text for text in PERSONAL if gemini_shadow(text)] == []

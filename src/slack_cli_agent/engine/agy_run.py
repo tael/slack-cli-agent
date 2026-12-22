@@ -3,7 +3,8 @@
 Wraps the agy binary with a timeout and an output cap. A rate limit, a quota
 stop or a timeout ends the run with no retry, one marker line on stdout and
 exit code FALLBACK_EXIT; the main then falls back to the lookup worker. The
-reason is appended to `<state dir>/gemini_fallback.jsonl`.
+reason is appended to `<state dir>/gemini_fallback.jsonl`, and so is each
+successful run (kind gemini_ok), with the turn id when the env has one.
 """
 
 from __future__ import annotations
@@ -16,10 +17,11 @@ import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import ClassVar, TextIO
+from typing import Any, ClassVar, TextIO
 
 from ..cli_base import CliCommand
 from ..core.jsonsafe import dump_json
+from ..reliability.restart import TURN_ID_ENV
 
 AGY_BINARY = "/opt/homebrew/bin/agy"
 DEFAULT_TIMEOUT_SEC = 120
@@ -100,18 +102,27 @@ def extract_answer(stdout: str) -> str:
     return answer.strip() or stdout.strip()
 
 
-def _record_fallback(env: Mapping[str, str], reason: str, elapsed_sec: float) -> None:
+def _record(env: Mapping[str, str], line: dict[str, Any]) -> None:
     state_dir = str(env.get(STATE_DIR_ENV, "")).strip()
     if not state_dir:
         return
-    line = {"kind": "gemini_fallback", "reason": reason, "elapsed_sec": round(elapsed_sec, 1), "at": time.time()}
+    turn_id = str(env.get(TURN_ID_ENV, "")).strip()
+    row = {**line, "turn_id": turn_id} if turn_id else line
     try:
         path = Path(state_dir) / FALLBACK_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as handle:
-            handle.write(dump_json(line) + "\n")
+            handle.write(dump_json(row) + "\n")
     except OSError:
         pass
+
+
+def _record_fallback(env: Mapping[str, str], reason: str, elapsed_sec: float) -> None:
+    _record(env, {"kind": "gemini_fallback", "reason": reason, "elapsed_sec": round(elapsed_sec, 1), "at": time.time()})
+
+
+def _record_ok(env: Mapping[str, str], elapsed_sec: float) -> None:
+    _record(env, {"kind": "gemini_ok", "elapsed_sec": round(elapsed_sec, 1), "at": time.time()})
 
 
 def run(prompt: str, env: Mapping[str, str], stdout: TextIO) -> int:
@@ -138,6 +149,7 @@ def run(prompt: str, env: Mapping[str, str], stdout: TextIO) -> int:
     if code != 0:
         print(f"agy 실행이 실패했다 (종료 코드 {code})", file=stdout)
         return FAILURE_EXIT
+    _record_ok(env, time.monotonic() - started)
     print(cap_output(extract_answer(out), max_chars), file=stdout)
     return 0
 

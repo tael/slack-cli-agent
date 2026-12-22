@@ -541,6 +541,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # Record-only gemini shadow verdict and work kind, for the trace hook's tags.
         "SCA_GEMINI_SHADOW",
         "SCA_WORK_KIND",
+        # Read-only switch `profile get` reports. Not a credential.
+        "SCA_GEMINI_WORKER",
         # Wrapper settings the gemini worker's agy-run reads. Not credentials.
         "SCA_AGY_TIMEOUT_SEC",
         "SCA_AGY_MAX_CHARS",

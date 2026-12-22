@@ -397,3 +397,19 @@ def test_unknown_profile_name_fails(profile_dir: Path) -> None:
     code = SlackCliAgent().run(["profile", "get", "--profile", "nope", "--profile-dir", str(profile_dir)], out)
     assert code == 1
 
+
+
+class TestReadOnlyFlag:
+    def test_get_returns_the_flag_state(self, profile_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        path = profile_dir / "demo.json"
+        monkeypatch.delenv("SCA_GEMINI_WORKER", raising=False)
+        assert get_value(path, "SCA_GEMINI_WORKER") is False
+        monkeypatch.setenv("SCA_GEMINI_WORKER", "1")
+        assert get_value(path, "SCA_GEMINI_WORKER") is True
+
+    def test_set_and_unknown_flags_are_rejected(self, profile_dir: Path) -> None:
+        path = profile_dir / "demo.json"
+        with pytest.raises(KeyRejected):
+            set_value(path, "SCA_GEMINI_WORKER", "true")
+        with pytest.raises(KeyRejected):
+            get_value(path, "SCA_OTHER_FLAG")
