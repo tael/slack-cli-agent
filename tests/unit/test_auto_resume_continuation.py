@@ -90,6 +90,6 @@ def test_retry_on_a_new_session_gets_the_plan_gate_back(resume: bool, expected: 
     assert WarmStageMixin._engine_env_with_guidance(pipeline, turn).get(PLAN_GATE_ENV) == expected
 
 
-@pytest.mark.parametrize("needle", ["planner 를 부르지", "다시 시작하지 않고", "하나도 빠뜨리지", "최종 답 하나"])
+@pytest.mark.parametrize("needle", ["planner 를 부르지", "다시 시작하지 않고", "하나도 빠뜨리지", "되풀이하지 않는다"])
 def test_continuation_note_carries_results_and_remaining_work(needle: str) -> None:
     assert needle in CONTINUATION_NOTE
