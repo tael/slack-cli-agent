@@ -64,6 +64,8 @@
 | `SCA_STEERING_INBOX` | 실행 중 잡의 steering inbox 파일 경로. 있으면 PostToolUse 훅이 미소비 메시지를 additionalContext 로 내보낸다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/steering.py`, `src/slack_cli_agent/guard/posttool/steering.py` |
 | `SCA_PLAN_STEPS` | 1 이면 플래너가 순서가 있는 단계를 쓴다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py` |
 | `SCA_PLAN_WORKFLOWS` | 플래너가 요청을 분류할 워크플로 ID 와 설명 JSON | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
+| `SCA_META_TURN_MODE` | 직전 작업에 대한 논평뿐인 턴을 잡았을 때의 동작. shadow(기본, 기록만)\|warn(안내 추가)\|block(도구 없이 한 번 실행) | `src/slack_cli_agent/core/meta_turn.py` |
+| `SCA_VAULT_WRITE_GUARD_MODE` | 저장 요청 없이 vault 서브에이전트를 부르는 호출의 판정 동작. shadow(기본, 기록만)\|warn(맥락 추가)\|block(거부) | `src/slack_cli_agent/guard/pretool/vault_write_guard.py` |
 | `SCA_PROMPT_MANIFEST` | 세션의 프롬프트 매니페스트 경로. Langfuse 훅이 읽는다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/engine/turn_files.py` |
 | `SCA_PROMPT_SENT_SHA256` | 이 호출이 보낸 프롬프트의 sha256. Langfuse 훅이 읽는다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/engine/turn_files.py` |
 | `SCA_PUBLISH_RELEASE` | 저장소 변수. true 일 때만 릴리스 워크플로가 빌드 릴리스를 게시한다 | `.github/workflows/release.yml` |

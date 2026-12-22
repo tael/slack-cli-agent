@@ -91,7 +91,9 @@ def test_shadow_passes_and_logs_verdict(tmp_path: Path) -> None:
 
 def test_shadow_cuts_utterance_to_80_chars(tmp_path: Path) -> None:
     g.check(_call(tmp_path, "가" * 200, mode="shadow"))
-    assert len(_log_rows(tmp_path)[0]["utterance"]) == 80  # type: ignore[arg-type]
+    utterance = _log_rows(tmp_path)[0]["utterance"]
+    assert isinstance(utterance, str)
+    assert len(utterance) == 80
 
 
 def test_warn_passes_with_context(tmp_path: Path) -> None:
