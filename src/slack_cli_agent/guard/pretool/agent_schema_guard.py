@@ -54,9 +54,13 @@ STOP_PATTERN = re.compile(
 )
 
 
+#: Optional word between a label and its colon.
+_LABEL_SUFFIX = r"(?:\s*(?:형식|조건|기한))?"
+
+
 def _label_line(prompt: str, label: str) -> bool:
     """True when ``label`` starts a line or a ``" / "`` segment and has a real value (not a ``<...>`` placeholder)."""
-    return bool(re.search(rf"(?im)(?:^|\s/\s)\s*[-*]?\s*{label}\s*[:=：]\s*(?!<)\S", prompt))
+    return bool(re.search(rf"(?im)(?:^|\s/\s)\s*[-*]?\s*{label}{_LABEL_SUFFIX}\s*[:=：]\s*(?!<)\S", prompt))
 
 
 def has_stop_words(prompt: str) -> bool:

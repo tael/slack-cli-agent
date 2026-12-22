@@ -120,3 +120,48 @@ def test_korean_label_with_placeholder_value_is_missing() -> None:
 
 def test_english_field_lines_still_pass_inline() -> None:
     assert _check("probe", {"prompt": "target: a.py / stop_condition: 5회 이내 / output_format: 한 줄"}) is None
+
+
+def _template_lines() -> list[str]:
+    from pathlib import Path
+
+    import slack_cli_agent
+
+    note = (Path(slack_cli_agent.__file__).parent / "assets/prompts/flow_delegation_note.md").read_text("utf-8")
+    line = next(ln for ln in note.splitlines() if "범위 : <" in ln)
+    return line[line.index("범위 : <") :].split(" / ")
+
+
+def test_template_has_all_three_fields_and_placeholders_alone_fail() -> None:
+    lines = _template_lines()
+    labels = [ln.split(" :")[0] for ln in lines]
+    assert {"범위", "반환 형식", "종료 기한"} <= set(labels)
+    assert agent_schema_guard.missing_fields({"prompt": "\n".join(lines)}) == list(agent_schema_guard.REQUIRED_FIELDS)
+
+
+def test_filled_template_passes_on_the_first_call() -> None:
+    filled = [
+        "범위 : src/a.py:10-40",
+        "목표 : 원인 확인",
+        "금지 조건 : 외부 쓰기 금지",
+        "반환 형식 : 결론 한 줄, 근거 위치",
+        "종료 기한 : 찾으면 멈춘다. 조회 5회 이내",
+    ]
+    assert _check("probe", {"prompt": "\n".join(filled)}) is None
+
+
+def test_observed_denied_form_with_space_before_colon_only_lacks_output_format() -> None:
+    prompt = (
+        "범위 : src/a.py:10-40\n목표 : 원인\n방법 : grep 'x' src/a.py\n"
+        "금지 조건 : 쓰기 금지\n종료 기한 : 찾으면 멈춘다"
+    )
+    result = _check("probe", {"prompt": prompt})
+    assert result is not None and result.match == "output_format"
+    assert _check("probe", {"prompt": prompt + "\n반환 형식 : 결론 한 줄"}) is None
+
+
+def test_filled_template_also_passes_brief_guard() -> None:
+    from slack_cli_agent.guard.pretool import brief_guard
+
+    prompt = "범위 : src/a.py:10-40\n반환 형식 : 결론 한 줄\n종료 기한 : 찾으면 멈춘다. 조회 5회 이내"
+    assert brief_guard.missing_parts(prompt) == []
