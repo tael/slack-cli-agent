@@ -32,6 +32,8 @@ MARKER = "[Agent 스키마]"
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 INVESTIGATORS = frozenset({"probe", "analyst", "lookup"})
 REQUIRED_FIELDS = ("target", "stop_condition", "output_format")
+#: One-line example shared with flow_delegation_note.md; a unit test keeps both in sync.
+LABEL_EXAMPLE = ", ".join(f"{f}:" for f in REQUIRED_FIELDS)
 
 
 def _labelled(prompt: str, field: str) -> bool:
@@ -52,7 +54,8 @@ def reason(missing: list[str]) -> str:
     }
     return (
         MARKER + " Agent 호출에 필수 필드가 없다. target(읽을 파일·검색어), stop_condition(멈추는 조건), "
-        "output_format(반환 형식)을 입력에 채워 같은 호출을 다시 낸다. " + json.dumps(payload, ensure_ascii=False)
+        "output_format(반환 형식)을 입력에 채워 같은 호출을 다시 낸다. "
+        f"지시문에 {LABEL_EXAMPLE} 줄을 적어도 된다. " + json.dumps(payload, ensure_ascii=False)
     )
 
 

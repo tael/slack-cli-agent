@@ -54,3 +54,15 @@ def test_other_workers_are_not_judged(worker: str) -> None:
 def test_subagent_and_non_agent_calls_are_not_judged() -> None:
     assert _check("probe", {}, agent_id="a1") is None
     assert _check("probe", {}, tool_name="Read") is None
+
+
+def test_delegation_note_lists_guard_required_fields():
+    from pathlib import Path
+
+    import slack_cli_agent
+    from slack_cli_agent.guard.pretool import agent_schema_guard as g
+
+    note = (Path(slack_cli_agent.__file__).parent / "assets/prompts/flow_delegation_note.md").read_text("utf-8")
+    assert g.LABEL_EXAMPLE in note
+    assert all(f"{f}:" in note for f in g.REQUIRED_FIELDS)
+    assert g.LABEL_EXAMPLE in g.reason(["target"])
