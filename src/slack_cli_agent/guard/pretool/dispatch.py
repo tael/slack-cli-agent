@@ -54,6 +54,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     # Not Bash only: the apply-request marker can be written with Write too.
     ("commit_bypass_guard", _PRETOOL + "commit_bypass_guard", False),
     ("serial_read_guard", _PRETOOL + "serial_read_guard", False),
+    # Before the plan guards, so a vault call without a save request gets this reason first.
+    ("vault_write_guard", _PRETOOL + "vault_write_guard", False),
     # Before plan_agent_gate: a worker call on a single-change turn is turned back once.
     ("plan_scope_guard", _PRETOOL + "plan_scope_guard", False),
     ("plan_agent_gate", _PRETOOL + "plan_agent_gate", False),

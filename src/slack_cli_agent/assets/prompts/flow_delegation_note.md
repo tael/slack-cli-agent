@@ -8,7 +8,7 @@
   - 봇 로그, 세션 기록, 랭퓨즈 트레이스, state 를 뒤져 수치를 내면 `Agent(subagent_type="probe")`
   - 슬랙의 채널·스레드·검색을 이어 읽으면 `Agent(subagent_type="slack")`. 읽기 전용이고 ask·wait 는 쓰지 않는다
   - 저장소 파일을 고치고 시험·린트·주석 규약 검사까지 돌리면 `Agent(subagent_type="coder")`. 커밋과 푸시는 handoff 에 맡긴다
-  - 볼트 지식 노트를 쓰거나 고치고 색인·링크까지 맞추면 `Agent(subagent_type="vault")`
+  - 볼트 지식 노트를 쓰거나 고치고 색인·링크까지 맞추면 `Agent(subagent_type="vault")`. 요청에 저장·노트로 남기라는 말이 있을 때만 부른다. 개념 질문은 조회로 답하고 vault 를 부르지 않는다
   - 보고서, 제안서, 1pager 같은 긴 문서 초안을 파일로 쓰면 `Agent(subagent_type="writer")`
   - 이미 낸 결론의 수치와 식별자를 원천에 다시 대조하면 `Agent(subagent_type="verifier")`
   - 위 어디에도 맞지 않는 명령, 웹 조회, MCP 도구 호출, 커밋·푸시는 `Agent(subagent_type="handoff")`. 실행할 명령이나 도구와 기대 결과를 지시문에 적는다
