@@ -484,6 +484,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_LITE_STATE_DIR",
         # guard/pretool/scan_guard: os.pathsep-separated paths macOS does not gate (settings.tcc_exempt_paths).
         "SCA_TCC_EXEMPT_PATHS",
+        # guard/plan_short: set on a turn that needs no planner.
+        "SCA_PLAN_SHORT_CALL",
         # guard/plan_prestart: path of the bot-written planner result for this turn.
         "SCA_PLAN_PRESTART",
         # guard/pretool/plan_gate: "1" adds expected output, assumptions and

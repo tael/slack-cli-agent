@@ -11,6 +11,7 @@ import pytest
 
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
+from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import plan_short, plan_start
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, unable_unlooked
 
@@ -106,3 +107,8 @@ def test_prestart_skipped_for_short_call(flag: dict[str, str], expected: bool) -
     pipeline: Any = SimpleNamespace(_plan_prestart=True, _engine=SimpleNamespace(serving_name=lambda: "claude"))
     env = {plan_start.PLAN_GATE_ENV: "1", plan_start.AGENT_DELEGATION_ENV: "1", **flag}
     assert PlanStageMixin._plan_prestart_applies(pipeline, env) is expected
+
+
+def test_the_flag_reaches_the_hooks_through_the_engine_environment() -> None:
+    env = ClaudeEnvironmentPolicy("bot").build({plan_short.SHORT_CALL_ENV: plan_short.FEEDBACK})
+    assert env[plan_short.SHORT_CALL_ENV] == plan_short.FEEDBACK
