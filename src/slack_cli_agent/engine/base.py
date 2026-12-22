@@ -21,6 +21,7 @@ from ..auth.tools import is_read_only_tool
 from ..config.agent_definition import ADVISOR_NAME
 from ..config.paths import StatePaths
 from ..core.errors import ConfigError
+from ..prompt.cache_boundary import strip_cache_boundary
 from .capability import EngineCapabilities, ExecutionIsolation, ExecutionRequirements, ToolRestriction
 from .environment import EngineEnvironmentPolicy, create_environment_policy
 from .footprint import (
@@ -910,13 +911,8 @@ class Engine(ProcessEnvMixin, ABC):
         The mark goes in even with no instructions: the review path runs with
         an empty system prompt, and dropping it there would leave that one path
         without the untrusted-input marker."""
-        return (
-            self.instructions_for(request)
-            + self.adapter_notes(request)
-            + extra
-            + input_mark_for(request)
-            + request.prompt
-        )
+        instructions = strip_cache_boundary(self.instructions_for(request))
+        return instructions + self.adapter_notes(request) + extra + input_mark_for(request) + request.prompt
 
     #: Whether a shell is attached to every turn regardless of the tool list.
     #: With one, the model answers as if curl could reach anything; the

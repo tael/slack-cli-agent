@@ -14,6 +14,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.engine.claude_interactive import argv
 from slack_cli_agent.engine.codex import CodexEngine
+from slack_cli_agent.engine.gemini import GeminiEngine
 from slack_cli_agent.prompt.cache_boundary import CACHE_BOUNDARY, strip_cache_boundary
 from slack_cli_agent.prompt.sections import CompositionContext
 
@@ -98,3 +99,16 @@ def test_codex_instructions_do_not_carry_the_marker(tmp_path: Path) -> None:
     cmd = engine.build_command(request(resume=False, model="m", system_prompt=f"앞\n\n{CACHE_BOUNDARY}\n\n"))
     instructions = next(tok for tok in cmd if tok.startswith("developer_instructions="))
     assert CACHE_BOUNDARY not in instructions and "앞" in instructions
+
+
+def test_resumed_codex_and_gemini_prompts_do_not_carry_the_marker(tmp_path: Path) -> None:
+    from test_engine import SETTINGS, codex_profile, gemini_profile, request
+
+    marked = f"앞\n\n{CACHE_BOUNDARY}\n\n"
+    engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+    text = engine.prompt_with_instructions(request(resume=True, system_prompt=marked))
+    assert CACHE_BOUNDARY not in text and text.startswith("앞")
+    cmd = engine.build_command(request(resume=True, model="m", system_prompt=marked))
+    assert not any(CACHE_BOUNDARY in tok for tok in cmd)
+    gemini = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+    assert not any(CACHE_BOUNDARY in tok for tok in gemini.build_command(request(system_prompt=marked)))
