@@ -46,7 +46,7 @@ TEMPLATE_LINES = {
 KOREAN_LABELS = {
     "target": ("범위", "조회 대상", "대상"),
     "stop_condition": ("조회", "종료"),
-    "output_format": ("반환",),
+    "output_format": ("반환", "출력", "기대 출력"),
 }
 #: Stop on first hit, or a numeric limit on calls.
 STOP_PATTERN = re.compile(
@@ -54,13 +54,22 @@ STOP_PATTERN = re.compile(
 )
 
 
+#: Section number some briefs put before a label.
+_CIRCLED = "[①-⑨]"
 #: Optional word and optional parenthetical note between a label and its colon.
 _LABEL_SUFFIX = r"(?:\s*(?:형식|조건|기한))?(?:\s*[(（][^)）\n]*[)）])?"
 
 
 def _label_line(prompt: str, label: str) -> bool:
-    """True when ``label`` starts a line or a ``" / "`` segment and has a real value (not a ``<...>`` placeholder)."""
-    return bool(re.search(rf"(?im)(?:^|\s/\s)\s*[-*]?\s*{label}{_LABEL_SUFFIX}\s*[:=：]\s*(?!<)\S", prompt))
+    """True when ``label`` has a real value (not a ``<...>`` placeholder).
+
+    The label starts a line, a sentence or a ``" / "`` segment and takes a colon,
+    or it is a circled-number heading followed by a list item.
+    """
+    name = label + _LABEL_SUFFIX
+    inline = rf"(?:^|\s/\s|\.[ \t])\s*(?:{_CIRCLED}|[-*])?\s*{name}\s*[:=：]\s*(?!<)\S"
+    heading = rf"^[ \t]*{_CIRCLED}[ \t]*{name}[ \t]*\n(?:[ \t]*\n)?[ \t]*[-*][ \t]+(?!<)\S"
+    return bool(re.search(rf"(?im){inline}|{heading}", prompt))
 
 
 def has_stop_words(prompt: str) -> bool:

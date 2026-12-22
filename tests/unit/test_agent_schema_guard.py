@@ -219,3 +219,47 @@ def test_paren_note_must_still_be_followed_by_a_value() -> None:
 def test_target_label_named_by_the_brief_guard_denial_passes(label: str) -> None:
     prompt = f"{label}: /tmp/work 바로 아래 항목 목록\n반환 형식: 파일 수 한 줄\n종료 조건: 값을 얻으면 멈춘다"
     assert _check("lookup", {"prompt": prompt}) is None
+
+
+NUMBERED_COLON = """① 조회 대상
+- 저장소 /tmp/repo : `git log -3`
+② 종료 조건 : 두 건의 반영 여부가 나오면 멈춤. 조회 15회 이내.
+③ 출력 형식 : 항목당 한 줄
+- 선정 2개 : 번호, 머지 커밋
+"""
+NUMBERED_HEADERS = """목표: 운영 반영 여부를 판정한다.
+
+① 조회 대상
+- /tmp/state/worker.boot.json 의 head, started_at
+
+② 종료 조건
+- 조회 8회 이내.
+
+③ 기대 출력 형식 (항목당 한 줄)
+- worker: head 값 | started_at
+"""
+BARE_OUTPUT = "대상 : /tmp/repo\n종료 조건: 값을 얻으면 멈춘다\n출력: 프로세스당 한 줄."
+OUTPUT_FORMAT_LINE = "대상 : /tmp/repo\n종료 조건: 값을 얻으면 멈춘다\n출력 형식 : 커밋당 제목 한 줄씩."
+
+
+@pytest.mark.parametrize("brief", [NUMBERED_COLON, NUMBERED_HEADERS, BARE_OUTPUT, OUTPUT_FORMAT_LINE])
+def test_observed_numbered_and_output_labels_pass(brief: str) -> None:
+    assert agent_schema_guard.missing_fields({"subagent_type": "analyst", "prompt": brief}) == []
+
+
+@pytest.mark.parametrize(
+    "brief",
+    [
+        "① 조회 대상\n② 종료 조건 : 찾으면 멈춘다\n③ 출력 형식",
+        "① 조회 대상\n- <파일 경로>\n② 종료 조건 : 찾으면 멈춘다\n③ 출력 형식\n\n- <결론>",
+        "① 조회 대상\n\n② 종료 조건 : 찾으면 멈춘다\n③ 출력 형식 : <결론>",
+    ],
+)
+def test_numbered_header_without_a_value_is_still_missing(brief: str) -> None:
+    missing = agent_schema_guard.missing_fields({"subagent_type": "analyst", "prompt": brief})
+    assert missing == ["target", "output_format"]
+
+
+def test_label_after_a_sentence_end_passes() -> None:
+    prompt = "범위: Bash 한 번. 목표: 시각 확인. 종료 조건: 얻으면 멈춘다. 반환: 시각 한 줄."
+    assert agent_schema_guard.missing_fields({"subagent_type": "probe", "prompt": prompt}) == []
