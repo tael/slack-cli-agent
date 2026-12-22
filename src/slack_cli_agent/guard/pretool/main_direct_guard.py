@@ -16,11 +16,11 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit, lite, lite_change
-    from slack_cli_agent.guard.pretool import lite_counter, plan_gate
+    from slack_cli_agent.guard.pretool import agent_cap, lite_counter, plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, lite_change
-    from slack_cli_agent.guard.pretool import lite_counter, plan_gate
+    from slack_cli_agent.guard.pretool import agent_cap, lite_counter, plan_gate
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "main_direct_guard"
@@ -35,6 +35,14 @@ REASON = (
     MARKER + " 메인은 도구를 직접 부르지 않는다. 이 일을 맞는 작업자에게 Agent 로 맡긴다. "
     "작업자 : {workers}. 맞는 작업자가 없으면 handoff 에게 실행할 명령이나 도구와 기대 결과를 넘긴다. "
     "의존이 없는 일은 한 응답에 Agent 호출을 함께 낸다"
+)
+
+#: Denial once the agent cap is reached: no worker can be called, so the main
+#: finishes from the evidence it has instead of searching on its own.
+CAPPED_REASON = (
+    MARKER + " 이번 요청은 {cap} 상한({detail})에 이미 도달해 작업자를 더 부를 수 없고 "
+    "메인은 도구를 직접 부르지 않는다. "
+    "직접 조회하지 말고 지금까지 확보한 근거만으로 최종 답을 바로 쓴다. 확인하지 못한 부분은 답에 미확인으로 적는다."
 )
 
 
@@ -78,6 +86,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if _lite_read(call) or _change_call(call):
         return None
+    capped = agent_cap.reached(call)
+    if capped is not None:
+        cap, detail, in_reserve, _ = capped
+        reason = CAPPED_REASON.format(cap=cap, detail=detail)
+        if not in_reserve:
+            reason += " " + agent_cap.CONTINUE_NOTE
+        return hookkit.GuardResult(deny=reason, rule_id="main_direct", match=call.tool_name)
     workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
     reason = REASON.format(workers=workers)
     target = lite_counter.change_target(call)

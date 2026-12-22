@@ -3,7 +3,10 @@
 A main-agent Agent call is denied once the request already spent a cap:
 worker calls (the planner is not counted), elapsed time since the plan (or
 the human message) started, tokens of the main, or tokens of its workers.
-The reason tells the main to finish with direct reads.
+The reason tells the main to finish from the results it already has: on a
+delegating turn the main-direct guard denies its own reads, so pointing it at
+direct reads would only send it into a second denial. A call repeated after a
+denial gets a shorter reason that names the cap as already reached.
 
 The last slice of each token cap is a finishing reserve: once usage enters
 it, new workers are denied with an instruction to write the final answer
@@ -77,10 +80,17 @@ FINISH_RESERVE_RATIO = 0.2
 
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
+CONTINUE_NOTE = "끝내지 못한 일은 답 끝에 [[CONTINUE]] 한 줄을 붙여 다음 턴으로 넘긴다."
+
 REASON = (
     MARKER + " 이번 요청은 {cap} 상한({detail})을 넘어서 작업자를 새로 시작하지 않는다. "
-    "지금까지 받은 결과와 직접 조회(Read, Grep, Bash)로 마무리하고 답한다. "
-    "끝내지 못한 일은 답 끝에 [[CONTINUE]] 한 줄을 붙여 다음 턴으로 넘긴다."
+    "지금까지 받은 결과로 마무리하고 답한다. " + CONTINUE_NOTE
+)
+
+#: A worker call the same request already had denied by this guard.
+REPEAT_REASON = (
+    MARKER + " {cap} 상한이 이미 찼고 작업자 호출은 같은 이유로 거부된다. "
+    "다시 호출하지 말고 지금까지 받은 결과로 최종 답을 바로 쓴다. 확인하지 못한 부분은 답에 미확인으로 적는다."
 )
 
 FINISH_REASON = (
@@ -235,23 +245,34 @@ def exceeded(
     return None
 
 
-def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    if call.tool_name not in AGENT_TOOLS or call.data.get("agent_id"):
-        return None
-    if any(call.env.get(name) for name in NESTED_ENVS):
-        return None
-    if plan_agent.is_planner_call(call.tool_name, call.tool_input):
+def reached(call: hookkit.Call) -> tuple[str, str, bool, bool] | None:
+    """(cap name, detail, in finishing reserve, a worker call already denied)
+    when the main's request has reached a cap, whatever tool ``call`` is."""
+    if call.data.get("agent_id") or any(call.env.get(name) for name in NESTED_ENVS):
         return None
     transcript = call.data.get("transcript_path")
     if not transcript:
         return None
     plan = _read_plan(str(transcript))
     records = request_records(call.records())
-    found = exceeded(plan, records, call.data.get("tool_use_id"), time.time())
+    tool_use_id = call.data.get("tool_use_id")
+    found = exceeded(plan, records, tool_use_id, time.time())
     if found is None:
         return None
-    cap, detail, in_reserve = found
-    reason = (FINISH_REASON if in_reserve else REASON).format(cap=cap, detail=detail)
+    responses = hookkit.responses_since_prompt(records, MARKER)
+    repeated = any(use.denied and use.name in AGENT_TOOLS for response in responses for use in response.uses)
+    return (*found, repeated)
+
+
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name not in AGENT_TOOLS or plan_agent.is_planner_call(call.tool_name, call.tool_input):
+        return None
+    found = reached(call)
+    if found is None:
+        return None
+    cap, detail, in_reserve, repeated = found
+    template = REPEAT_REASON if repeated else FINISH_REASON if in_reserve else REASON
+    reason = template.format(cap=cap, detail=detail)
     return hookkit.GuardResult(deny=reason, rule_id="agent_cap", match=cap)
 
 

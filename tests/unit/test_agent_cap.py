@@ -79,7 +79,8 @@ class TestCallCap:
         assert result is not None
         assert result.rule_id == "agent_cap"
         assert result.deny.startswith(agent_cap.MARKER)
-        assert "직접 조회" in result.deny
+        assert "받은 결과로 마무리" in result.deny
+        assert "Grep" not in result.deny
 
     def test_the_third_agent_call_passes(self, tmp_path: Path) -> None:
         turn = _Turn(tmp_path, _plan())
@@ -204,6 +205,42 @@ class TestFinishReserve:
         turn = _Turn(tmp_path, _plan())
         turn.main_usage(agent_cap.MAX_MAIN_TOKENS + 1)
         assert turn.check(tool_name="Read") is None
+
+
+class TestRepeatedCall:
+    def _over(self, tmp_path: Path, tokens: int) -> _Turn:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(tokens)
+        return turn
+
+    def test_a_call_after_a_hard_cap_denial_says_the_cap_is_reached(self, tmp_path: Path) -> None:
+        turn = self._over(tmp_path, agent_cap.MAX_MAIN_TOKENS + 1)
+        turn.agent(denied=True)
+        result = turn.check()
+        assert result is not None
+        assert "이미 찼고" in result.deny and "다시 호출하지 말고" in result.deny
+        assert "직접 조회" not in result.deny and "[[CONTINUE]]" not in result.deny
+
+    def test_a_call_after_a_reserve_denial_says_the_cap_is_reached(self, tmp_path: Path) -> None:
+        turn = self._over(tmp_path, agent_cap.MAX_MAIN_TOKENS - agent_cap.finish_reserve(agent_cap.MAX_MAIN_TOKENS) + 1)
+        turn.agent(denied=True)
+        result = turn.check()
+        assert result is not None
+        assert "이미 찼고" in result.deny
+
+    def test_the_first_denial_keeps_its_reason(self, tmp_path: Path) -> None:
+        result = self._over(tmp_path, agent_cap.MAX_MAIN_TOKENS + 1).check()
+        assert result is not None
+        assert "이미 찼고" not in result.deny and "[[CONTINUE]]" in result.deny
+
+    def test_a_denial_before_the_last_human_input_is_not_a_repeat(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent(denied=True)
+        turn.records.append({"type": "user", "message": {"role": "user", "content": "다시 해줘"}})
+        turn.main_usage(agent_cap.MAX_MAIN_TOKENS + 1)
+        result = turn.check()
+        assert result is not None
+        assert "이미 찼고" not in result.deny
 
 
 class TestScope:
