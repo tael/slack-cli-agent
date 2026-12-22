@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,7 +25,8 @@ from slack_cli_agent.config.channel import ChannelConfig, ChannelRegistry
 from slack_cli_agent.config.paths import StatePaths
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
-from slack_cli_agent.core.fast_ack_wiring import ack_claims_for
+from slack_cli_agent.core.fast_ack_wiring import ack_claims_for, fast_ack_for
+from slack_cli_agent.core.spawn import InlineTaskSpawner
 from slack_cli_agent.engine.runner import EngineRunner
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.listener import EventListener
@@ -149,6 +151,14 @@ class TestWiring:
     def test_defaults(self) -> None:
         settings = RuntimeSettings()
         assert settings.fast_ack is False and settings.fast_ack_timeout_sec == 6.0
+        assert settings.fast_ack_min_chars == 20
+
+    def test_the_short_request_cutoff_is_a_setting(self) -> None:
+        assert RuntimeSettings().override({"fast_ack_min_chars": 0}).fast_ack_min_chars == 0
+
+    def test_with_fast_ack_off_no_ack_service_is_built(self) -> None:
+        app: Any = SimpleNamespace(settings=RuntimeSettings(), profile=SimpleNamespace(paths=None))
+        assert fast_ack_for(app, InlineTaskSpawner()) is None
 
     def test_the_profile_settings_block_turns_it_on(self) -> None:
         assert RuntimeSettings().override({"fast_ack": True, "fast_ack_timeout_sec": 4}).fast_ack is True

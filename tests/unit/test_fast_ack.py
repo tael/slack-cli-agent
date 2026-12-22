@@ -28,6 +28,7 @@ from slack_cli_agent.core.fast_ack import (
     prior_messages,
     strip_mentions,
 )
+from slack_cli_agent.core.fast_ack_wiring import skip_short_requests
 from slack_cli_agent.core.pipeline_ack import AckTarget
 from slack_cli_agent.core.spawn import InlineTaskSpawner
 from slack_cli_agent.core.timezones import KST
@@ -225,6 +226,25 @@ class TestRun:
         rig = Rig(tmp_path, HaikuResult("ok", "x"), target=False)
         rig.run()
         assert rig.launched == [] and rig.audits == []
+
+    def test_a_short_request_launches_no_model_call_and_posts_nothing(self, tmp_path: Path) -> None:
+        rig = Rig(tmp_path, HaikuResult("ok", "일정을 확인할게요."))
+        rig.service._ack_target = skip_short_requests(20, rig.service._ack_target)
+        rig.run(_ctx(text="<@U9> 일정 알려줘"))
+        assert rig.launched == [] and rig.posts == []
+
+    def test_a_long_request_still_gets_its_ack(self, tmp_path: Path) -> None:
+        rig = Rig(tmp_path, HaikuResult("ok", "일정을 확인할게요."))
+        rig.service._ack_target = skip_short_requests(20, rig.service._ack_target)
+        rig.run(_ctx(text="다음 주 화요일부터 금요일까지 팀 일정을 정리해서 알려줘"))
+        assert len(rig.launched) == 1
+        assert rig.posts == ["일정을 확인할게요."]
+
+    def test_zero_min_chars_acks_every_request(self, tmp_path: Path) -> None:
+        rig = Rig(tmp_path, HaikuResult("ok", "일정을 확인할게요."))
+        rig.service._ack_target = skip_short_requests(0, rig.service._ack_target)
+        rig.run(_ctx(text="응"))
+        assert len(rig.launched) == 1
 
     def test_the_call_gets_the_timeout_the_one_shot_env_and_an_empty_work_dir(self, tmp_path: Path) -> None:
         rig = Rig(tmp_path, HaikuResult("ok", "확인할게요"))

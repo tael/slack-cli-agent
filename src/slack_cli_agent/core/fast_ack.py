@@ -86,6 +86,11 @@ def strip_mentions(text: str) -> str:
     return _SPACES_RE.sub(" ", _MENTION_RE.sub("", text)).strip()
 
 
+def is_short_request(text: str, min_chars: int) -> bool:
+    """True when the request, mentions removed, is too short to be worth a model call."""
+    return len(strip_mentions(text)) < min_chars
+
+
 def _shingles(text: str) -> set[str]:
     squeezed = _NON_WORD_RE.sub("", text)
     return {squeezed[i : i + ECHO_SHINGLE] for i in range(len(squeezed) - ECHO_SHINGLE + 1)}

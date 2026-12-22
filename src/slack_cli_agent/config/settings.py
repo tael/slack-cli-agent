@@ -439,6 +439,9 @@ class RuntimeSettings:
     fast_ack: bool = False
     # Seconds before that call is killed and the request is left to the other ack sources.
     fast_ack_timeout_sec: float = 6.0
+    # A request whose text (mentions removed) is shorter than this many characters gets no fast
+    # ack, so the haiku call is not made. 0 asks for an ack on every request.
+    fast_ack_min_chars: int = 20
 
     # A message from the owner or a trusted delegate bot that arrives while a turn runs
     # is handed to that turn at its next tool call (docs/mid-turn-steering.md).
