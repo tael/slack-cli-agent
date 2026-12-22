@@ -179,14 +179,32 @@ _FOLLOWUP_TEXT = (
 )
 
 
-def watch_followup_text(condition: str, result_path: str) -> str:
+_GIVE_UP_FOLLOWUP_TEXT = (
+    "지켜보던 백그라운드 작업이 감시 상한까지 끝나지 않아 감시를 멈췄다. 결과 파일과 진행 상태를 "
+    "확인하고 이어서 끝낼 수 있으면 끝낸다. 결과를 스레드에 보고한다."
+)
+
+ESCALATION_TEXT = (
+    "*자동 후속 {cap}회로도 끝나지 않은 감시 건이 있습니다*\n\n"
+    "- 무엇 : {condition}\n- 채널 : {channel}\n- 원인 : {cause}\n\n"
+    "더 이어가지 않습니다. 직접 확인이 필요합니다."
+)
+
+
+def watch_followup_text(condition: str, result_path: str, *, gave_up: bool = False) -> str:
     """Input of the follow-up work turn: fixed words, the condition, the path.
 
     The check report is never part of it. It is result-file text, and this turn
     runs at the owner's trust.
     """
     where = f"\n결과 파일 : {result_path}" if result_path else ""
-    return f"{_FOLLOWUP_TEXT}\n지켜보던 작업 : {condition}{where}"
+    head = _GIVE_UP_FOLLOWUP_TEXT if gave_up else _FOLLOWUP_TEXT
+    return f"{head}\n지켜보던 작업 : {condition}{where}"
+
+
+def followup_step(job: WatchJob) -> int:
+    """How many follow-up turns the chain this watch belongs to has already queued."""
+    return int((job.extra or {}).get(FOLLOWUP_KEY) or 0)
 
 
 def watch_already_reported_prompt(description: str, transcript: str) -> str:
@@ -354,6 +372,7 @@ class WatchJobChecker:
             self._record(
                 WATCH_ABANDONED_KIND, job, age_sec=now - job.created_at, reason=reason.value
             )
+            self._queue_followup(job, cause=reason.value, gave_up=True)
 
         for job in self._queue.due(
             now, self._settings.watch_job_min_gap_sec, self._settings.watch_job_max_checks
@@ -605,17 +624,20 @@ class WatchJobChecker:
         if is_closing_reply(body):
             self._close_rest_of_thread(job)
         elif outcome is WatchOutcome.FAILED:
-            self._queue_followup(job)
+            self._queue_followup(job, cause="watched_work_failed")
 
-    def _queue_followup(self, job: WatchJob) -> None:
-        """A failed watch ends here, so its leftover work needs a turn of its own.
+    def _queue_followup(self, job: WatchJob, *, cause: str, gave_up: bool = False) -> None:
+        """A failed or abandoned watch ends here, so its leftover work needs a turn of its own.
 
-        Owner watches only, once per watch chain, and never behind or on top of
-        another request in the thread.
+        Owner watches only, up to `watch_followup_max` per watch chain, and never
+        behind or on top of another request in the thread. A chain at its cap
+        escalates to the owner with the cause instead.
         """
         reason = self._followup_skip_reason(job)
         if reason:
             self._record(WATCH_FINISHED_KIND, job, followup="skipped", followup_reason=reason)
+            if reason == "chain_limit" and not gave_up:
+                self._escalate(job, cause)
             return
         assert self._job_queue is not None
         user = str((job.extra or {}).get("user") or self._owner_user_id)
@@ -625,8 +647,8 @@ class WatchJobChecker:
         ts = f"{int(self._now())}.9{job.id % 100000:05d}"
         ctx = RequestContext(
             channel=job.channel, user=user, ts=ts, thread_ts=job.thread_ts,
-            text=watch_followup_text(job.condition, str(path) if path else ""),
-            extra={FOLLOWUP_KEY: True},
+            text=watch_followup_text(job.condition, str(path) if path else "", gave_up=gave_up),
+            extra={FOLLOWUP_KEY: followup_step(job) + 1},
         )
         try:
             queued = self._job_queue.enqueue(
@@ -641,12 +663,21 @@ class WatchJobChecker:
             followup_reason="" if queued else "duplicate", followup_ts=ts,
         )
 
+    def _escalate(self, job: WatchJob, cause: str) -> None:
+        """Tells the owner the chain is spent, with what it ended on."""
+        if self._notify_owner is None:
+            return
+        self._notify_owner(ESCALATION_TEXT.format(
+            cap=self._settings.watch_followup_max, condition=job.condition,
+            channel=job.channel, cause=cause,
+        ))
+
     def _followup_skip_reason(self, job: WatchJob) -> str:
         if self._job_queue is None:
             return "no_queue"
         if job.trust is not TrustLevel.OWNER:
             return "not_owner"
-        if (job.extra or {}).get(FOLLOWUP_KEY):
+        if followup_step(job) >= self._settings.watch_followup_max:
             return "chain_limit"
         if not ((job.extra or {}).get("user") or self._owner_user_id):
             return "no_user"

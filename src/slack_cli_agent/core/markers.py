@@ -120,6 +120,16 @@ def is_closing_reply(text: str) -> bool:
     return False
 
 
+# Phrases a reply uses to hand work to a turn that was never queued.
+_DEFERRAL_RE = re.compile(r"다음\s*턴(?:에|으로)|확인(?:하지)?\s*못\s*(?:함|했|하였)")
+
+
+def is_deferral_reply(text: str) -> bool:
+    """Whether the last paragraph of the reply defers work to a later turn."""
+    paragraphs = [p for p in re.split(r"\n\s*\n", text or "") if p.strip()]
+    return bool(paragraphs) and _DEFERRAL_RE.search(paragraphs[-1]) is not None
+
+
 RecipientKind = Literal["owner", "asker", "bot"]
 
 

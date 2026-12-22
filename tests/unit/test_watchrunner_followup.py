@@ -48,15 +48,19 @@ def job_queue(database: Database) -> SqliteJobQueue:
     return SqliteJobQueue(database)
 
 
-def checker(queue, job_queue, result=WatchOutcome.FAILED, body=report_body, audit=None, owner="UOWN"):
+def checker(
+    queue, job_queue, result=WatchOutcome.FAILED, body=report_body, audit=None, owner="UOWN",
+    settings=None, notify=None,
+):
     return WatchJobChecker(
         queue=queue,
         run_check=lambda job, outcome: response(ok=True, body=body),
         results=cast(WatchResultReader, judge_with_path(result)),
         publisher=fake_publish(),
         channels=fake_channel_list(),
-        settings=config(),
+        settings=settings or config(),
         audit=audit,
+        notify_owner=notify,
         job_queue=job_queue,
         owner_user_id=owner,
         now=lambda: queue.clock_time["값"],
@@ -144,14 +148,53 @@ class TestFailureContinuation:
         assert all(j.context.ts == "333.3" for j in remaining)
         assert any(f.get("followup_reason") == "thread_busy" for _k, f in audit.audit_records)
 
-    def test_after_continuing_registered_watch_fails_again_there_is_no_second(self, queue, job_queue) -> None:
+    def test_a_second_follow_up_is_allowed_under_the_cap(self, queue, job_queue) -> None:
         queue.enqueue("C1", "111.1", "다시 확인", trust=TrustLevel.OWNER, run_id="r2",
-                 extra={"user": "UOWN", WATCH_FOLLOWUP_KEY: True})
+                 extra={"user": "UOWN", WATCH_FOLLOWUP_KEY: 1})
+        running(checker(queue, job_queue), queue)
+
+        (job,) = job_queue.pending()
+        assert job.context.extra == {WATCH_FOLLOWUP_KEY: 2}
+
+    def test_at_the_cap_there_is_no_more_follow_up_and_the_owner_is_told_the_cause(self, queue, job_queue) -> None:
+        queue.enqueue("C1", "111.1", "다시 확인", trust=TrustLevel.OWNER, run_id="r2",
+                 extra={"user": "UOWN", WATCH_FOLLOWUP_KEY: 2})
         audit = fake_audit()
-        running(checker(queue, job_queue, audit=audit), queue)
+        told: list[str] = []
+        running(checker(queue, job_queue, audit=audit, notify=told.append), queue)
 
         assert job_queue.pending() == []
         assert any(f.get("followup_reason") == "chain_limit" for _k, f in audit.audit_records)
+        (note,) = told
+        assert "다시 확인" in note and "watched_work_failed" in note and "2회" in note
+
+    def test_a_watch_that_timed_out_queues_a_follow_up(self, queue, job_queue) -> None:
+        queue.enqueue("C1", "111.1", "오래된 건", trust=TrustLevel.OWNER, run_id="r3", extra={"user": "UOWN"})
+        told: list[str] = []
+        stale = config(watch_job_max_age_sec=500.0)
+        running(checker(queue, job_queue, result=WatchOutcome.RUNNING, settings=stale, notify=told.append), queue)
+
+        (job,) = job_queue.pending()
+        assert job.context.extra == {WATCH_FOLLOWUP_KEY: 1}
+        assert "감시 상한" in job.context.text and "오래된 건" in job.context.text
+        assert len(told) == 1
+
+    def test_a_timed_out_watch_at_the_cap_queues_nothing(self, queue, job_queue) -> None:
+        queue.enqueue("C1", "111.1", "오래된 건", trust=TrustLevel.OWNER, run_id="r3",
+                 extra={"user": "UOWN", WATCH_FOLLOWUP_KEY: 2})
+        told: list[str] = []
+        stale = config(watch_job_max_age_sec=500.0)
+        running(checker(queue, job_queue, result=WatchOutcome.RUNNING, settings=stale, notify=told.append), queue)
+
+        assert job_queue.pending() == []
+        assert len(told) == 1
+
+    def test_the_cap_is_a_setting(self, queue, job_queue) -> None:
+        queue.enqueue("C1", "111.1", "다시 확인", trust=TrustLevel.OWNER, run_id="r2",
+                 extra={"user": "UOWN", WATCH_FOLLOWUP_KEY: 1})
+        running(checker(queue, job_queue, settings=config(watch_followup_max=1)), queue)
+
+        assert job_queue.pending() == []
 
     def test_no_queue_given_runs_as_before(self, queue) -> None:
         queue.enqueue("C1", "111.1", "배포 확인", trust=TrustLevel.OWNER, run_id="r1")

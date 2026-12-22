@@ -135,6 +135,8 @@ class RuntimeSettings:
     #: How many engine calls one watch may spend. Reaching it hands the job to
     #: `expired`, which sends the owner a give-up report instead of going quiet.
     watch_job_max_checks: int = 20
+    #: Follow-up turns a failed or given-up watch chain may queue before it escalates.
+    watch_followup_max: int = 2
     #: Checks at the base gap before an undecided watch (no exit status to
     #: read) starts spacing its engine calls out.
     watch_backoff_free_checks: int = 6

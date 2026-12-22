@@ -109,6 +109,49 @@ def finish_jobs(database: Database) -> None:
         conn.execute("UPDATE jobs SET status = 'COMPLETED'")
 
 
+class TestDeferral:
+    def test_a_deferring_last_paragraph_is_a_signal(self) -> None:
+        _, signal = take_resume_signal("작업함\n\n나머지는 다음 턴에 확인함")
+        assert signal.deferred and not signal.continue_tag
+
+    @pytest.mark.parametrize("text", ["다 끝냄", "다음 턴에 할 일이었으나 끝냄\n\n모두 완료", ""])
+    def test_other_replies_are_not(self, text) -> None:
+        assert not take_resume_signal(text)[1].deferred
+
+    def test_a_deferral_queues_one_turn_in_the_same_thread(self, audit, jobs, clock, database) -> None:
+        signal = take_resume_signal("확인 못 함")[1]
+        make(audit, jobs, clock).plan(turn(), signal, closing=False).commit(posted=True, watching=False)
+
+        (queued,) = queued_contexts(database)
+        assert (queued.thread_ts, queued.text) == ("1700000001.000100", CONTINUE_TEXT)
+        (row,) = rows(audit)
+        assert (row["decision"], row["trigger"]) == ("queued", "deferral")
+
+    def test_at_the_cap_it_escalates_with_the_cause_and_queues_nothing(self, audit, jobs, clock, database) -> None:
+        last = turn(extra={AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}})
+        plan = make(audit, jobs, clock).plan(last, ResumeSignal(deferred=True), closing=False)
+        plan.commit(posted=True, watching=False)
+
+        assert queued_contexts(database) == []
+        notice = plan.with_notice("본문")
+        assert "2회를 모두 사용함" in notice and "다음 턴으로 미룬" in notice
+        assert rows(audit)[0]["skip_reason"] == "chain_limit"
+
+    def test_a_reply_without_deferral_queues_nothing(self, audit, jobs, clock, database) -> None:
+        signal = take_resume_signal("끝냄")[1]
+        make(audit, jobs, clock).plan(turn(), signal, closing=False).commit(posted=True, watching=False)
+        assert queued_contexts(database) == [] and rows(audit) == []
+
+    def test_a_watch_follow_up_turn_never_requeues_on_deferral(self, audit, jobs, clock, database) -> None:
+        followup = turn(extra={WATCH_FOLLOWUP_KEY: 1})
+        make(audit, jobs, clock).plan(followup, ResumeSignal(deferred=True), closing=False).commit(True, False)
+        assert queued_contexts(database) == []
+
+    def test_off_mode_never_queues(self, audit, jobs, clock, database) -> None:
+        make(audit, jobs, clock, "off").plan(turn(), ResumeSignal(deferred=True), closing=False).commit(True, False)
+        assert queued_contexts(database) == []
+
+
 class TestTag:
     def test_only_a_line_of_its_own_is_the_tag(self) -> None:
         assert take_continue_tag("남음\n[[CONTINUE]]\n") == ("남음", True)

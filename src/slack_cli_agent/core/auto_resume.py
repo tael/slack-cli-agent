@@ -23,7 +23,7 @@ from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import ABSORBED_FIELD, AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
-from .markers import is_closing_reply, take_ask_tag, take_continue_tag
+from .markers import is_closing_reply, is_deferral_reply, take_ask_tag, take_continue_tag
 from .timeout_answer import FirstAttempt, timeout_answer
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ MODE_SHADOW = "shadow"
 MODE_ON = "on"
 
 TRIGGER_CONTINUE_TAG = "continue_tag"
+TRIGGER_DEFERRAL = "deferral"
 TRIGGER_TIMEOUT = "timeout"
 TRIGGER_BUDGET_LEDGER = "budget_ledger"
 TRIGGER_INTERACTIVE_INCOMPLETE = "interactive_incomplete"
@@ -55,12 +56,15 @@ GUARD_LOG_TAIL_BYTES = 262144
 class ResumeSignal:
     continue_tag: bool = False
     asked: bool = False
+    deferred: bool = False
 
 
 def take_resume_signal(body: str) -> tuple[str, ResumeSignal]:
     """Strips `[[CONTINUE]]` and reports it with whether the same answer asks the owner."""
     clean, had_tag = take_continue_tag(body)
-    return clean, ResumeSignal(continue_tag=had_tag, asked=take_ask_tag(clean)[1])
+    return clean, ResumeSignal(
+        continue_tag=had_tag, asked=take_ask_tag(clean)[1], deferred=is_deferral_reply(clean),
+    )
 
 
 class TimeoutOutcome(NamedTuple):
@@ -77,6 +81,7 @@ class ResumeLimits:
 
 NOTICE_QUEUED = "남은 작업을 자동으로 이어서 진행함 ({n}/{cap})."
 NOTICE_CHAIN_SPENT = "자동 이어받기 {cap}회를 모두 사용함. 봇을 멘션해 '계속'이라고 보내면 이어서 진행함."
+NOTICE_DEFERRAL_CAUSE = " 남은 원인 : 마지막 답이 일을 다음 턴으로 미룬 채 끝났음."
 # A direct message needs no mention to reach the bot.
 NOTICE_CHAIN_SPENT_DM = "자동 이어받기 {cap}회를 모두 사용함. '계속'이라고 보내면 이어서 진행함."
 
@@ -251,10 +256,8 @@ class AutoResume:
     def _plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watch_tagged: bool) -> ResumePlan:
         if self._mode == MODE_OFF:
             return ResumePlan()
-        verdict = (
-            self._judge(turn, TRIGGER_CONTINUE_TAG, asked=signal.asked, closing=closing)
-            if signal.continue_tag else None
-        )
+        trigger = TRIGGER_CONTINUE_TAG if signal.continue_tag else TRIGGER_DEFERRAL if signal.deferred else ""
+        verdict = self._judge(turn, trigger, asked=signal.asked, closing=closing) if trigger else None
         # A tagged watch may still fail to register, so the resume is decided at commit; the notice
         # promises nothing until then.
         notice = self._notice(verdict) if self._mode == MODE_ON and verdict and not watch_tagged else ""
@@ -451,7 +454,8 @@ class AutoResume:
         if not verdict.skip_reason:
             return NOTICE_QUEUED.format(n=verdict.n, cap=cap)
         if verdict.skip_reason == "chain_limit" and verdict.n > cap:
-            return (NOTICE_CHAIN_SPENT_DM if direct else NOTICE_CHAIN_SPENT).format(cap=cap)
+            spent = (NOTICE_CHAIN_SPENT_DM if direct else NOTICE_CHAIN_SPENT).format(cap=cap)
+            return spent + NOTICE_DEFERRAL_CAUSE if verdict.trigger == TRIGGER_DEFERRAL else spent
         return ""
 
     def _shadow_verdict(

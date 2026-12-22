@@ -945,7 +945,8 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
     ) -> bool:
         if self._watch_queue is None:
             return False
-        followup = bool((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY))
+        followup_step = int((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY) or 0)
+        followup = followup_step > 0
         before = self._open_watch_msg_ts(ctx)
         try:
             self._watch_queue.enqueue(
@@ -957,7 +958,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 # The follow-up flag carries the one-per-chain cap forward.
                 extra={
                     **({"user": ctx.user} if ctx.user else {}),
-                    **({WATCH_FOLLOWUP_KEY: True} if followup else {}),
+                    **({WATCH_FOLLOWUP_KEY: followup_step} if followup else {}),
                 } or None,
                 # Pinned here rather than recomputed at check time: the channel
                 # config can change in between, and the result of the work sits
