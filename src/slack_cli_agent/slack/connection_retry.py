@@ -3,7 +3,8 @@
 slack_sdk's stock handler retries once on a reset, whatever the method. A reset
 can arrive after Slack already took the request, so resending a call that
 creates something (a message, an upload) can post it twice. Those methods are
-resent only when the failure proves nothing was sent.
+resent here only when the failure proves nothing was sent;
+chat.postMessage is checked and resent by verified_post.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def api_method_of(request: HttpRequest) -> str:
     return request.url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
 
 
-def _provably_unsent(error: Exception) -> bool:
+def provably_unsent(error: Exception) -> bool:
     return isinstance(error, URLError) and isinstance(error.reason, _NOT_SENT_REASONS)
 
 
@@ -73,7 +74,7 @@ class SlackConnectionRetryHandler(ConnectionErrorRetryHandler):
         if error is None:
             return False
         method = api_method_of(request)
-        if method in NON_IDEMPOTENT_METHODS and not _provably_unsent(error):
+        if method in NON_IDEMPOTENT_METHODS and not provably_unsent(error):
             retry = False
         else:
             retry = super().can_retry(state=state, request=request, response=response, error=error)

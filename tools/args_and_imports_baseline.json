@@ -151,7 +151,7 @@
     "src/slack_cli_agent/preflight/code_checks.py": 1,
     "src/slack_cli_agent/sim/runner.py": 1,
     "src/slack_cli_agent/slack/gateway.py": 3,
-    "src/slack_cli_agent/slack/web_client.py": 3,
+    "src/slack_cli_agent/slack/web_client.py": 2,
     "src/slack_cli_agent/supervise_cli.py": 9
   }
 }
