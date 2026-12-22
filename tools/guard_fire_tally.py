@@ -117,6 +117,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     ),
     "figurative.py": (Entry("FigurativeGuard", AUDIT, ("figurative_fix",)),),
     "finish_hook.py": (Entry("finish_hook", STOP, note="Stop hook blocks, one sub-row per finding"),),
+    "asked_check.py": (),
     "finish_review.py": (),
     "codex_finish_review.py": (_blind("codex_finish_review", "the rework is audited as a generic review row"),),
     "lite.py": (Entry("lite_shadow", LITE, note="one row per judged turn; a shadow log, not a decision"),),

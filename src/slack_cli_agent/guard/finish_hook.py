@@ -45,9 +45,9 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import hookkit, lite, lite_change, pending_ledger, plan_agent
+from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent
 from slack_cli_agent.guard.figurative import Precompute
-from slack_cli_agent.guard.finish_checks import plan_retried
+from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     Finding,
@@ -256,6 +256,28 @@ def _run_plan_check(
     if outcome.reason is None:
         return None, frozenset()
     return Finding(name="plan_check", detail=outcome.reason, guidance=outcome.reason), outcome.keys
+
+
+def _make_asked_judge() -> asked_check.AskedJudge:
+    return asked_check.AskedJudge()
+
+
+def _run_asked_check(
+    *, turn: Turn, state_dir: Path | None, budget: RewriteBudget, session_id: object,
+) -> list[str] | None:
+    """The unverified lines that answer an asked item, or None to leave the
+    lookup-failure finding as it is."""
+    if not (turn.has_transcript and budget.rule_open(asked_check.RULE) and not budget.exhausted
+            and budget.judge_fits() and gave_up(turn)):
+        return None
+    judge = _make_asked_judge()
+    asked = asked_check.judge_turn(judge, turn)
+    _log_verify(state_dir, {
+        "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""), "status": judge.status,
+        "lines": len(asked_check.unverified_lines(turn)), "asked": None if asked is None else len(asked),
+        "elapsed_sec": judge.elapsed,
+    }, name="finish-hook-asked.jsonl")
+    return asked
 
 
 def _make_output_check_judge(model: str) -> OutputCheckJudge:
@@ -648,17 +670,21 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         "model": verify_model, "session_id": session_id,
     }
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         plan_job = pool.submit(
             _run_plan_check, **judge_args, prior_keys=frozenset(_strings(state.get("plan_keys"))),
         )
         output_job = pool.submit(_run_plan_output_check, **judge_args)
+        asked_job = pool.submit(
+            _run_asked_check, turn=turn, state_dir=state_dir, budget=budget, session_id=session_id,
+        )
         findings = review(
             turn, budget=budget, claim_verifier=verifier, prior_flagged=prior_flagged, prior_drafts=prior_drafts,
         ) if turn.has_transcript else []
         elapsed = round(time.monotonic() - started, 1)
         plan_finding, plan_keys = _settled(plan_job, (None, frozenset()))
         output_finding = _settled(output_job, None)
+        findings = asked_check.narrow(findings, _settled(asked_job, None))
     extra = [f for f in (plan_finding, output_finding) if f is not None]
     final = settle([*findings, *extra], budget=budget, modes=resolve_rule_modes(os.environ))
     _spawn_output_record(
