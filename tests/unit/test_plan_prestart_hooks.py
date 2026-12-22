@@ -140,6 +140,7 @@ class TestPromptSubmit:
         assert pp.LATE_SEC - 0.01 <= clock.offset < pp.LATE_SEC + 1
         record = _record(transcript)
         assert record["status"] == "skipped" and record["prestart_status"] == pp.LATE_STATUS
+        assert record["delivery"] == pp.DELIVERY_LATE
         assert pp.claimed_by({pa.PRESTART_ENV: str(result_path)}) == pp.DELIVERY_LATE
 
     def test_a_running_plan_that_finishes_during_the_wait_is_delivered_without_a_planner_call(

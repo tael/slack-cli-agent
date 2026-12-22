@@ -212,7 +212,8 @@ def _drop_late(env: Mapping[str, str], transcript: str) -> str:
         _note(transcript, {"status": LATE_STATUS, "elapsed_sec": None})
         ps = plan_agent._plan_start()
         pending = plan_gate._read_plan(ps.plan_path(transcript), time.time()) or {}
-        ps._write_json(ps.plan_path(transcript), {**pending, "status": "skipped", "finished_at": time.time()})
+        dropped = {"status": "skipped", "delivery": DELIVERY_LATE, "finished_at": time.time()}
+        ps._write_json(ps.plan_path(transcript), {**pending, **dropped})
     return NO_PLAN_LINE
 
 
