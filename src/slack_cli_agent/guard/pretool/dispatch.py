@@ -53,6 +53,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("wrapper_bypass_guard", _PRETOOL + "wrapper_bypass_guard", True),
     # Rewrite only: the prefix never denies, so it sits after every Bash guard that judges the input as written.
     ("glob_nomatch_guard", _PRETOOL + "glob_nomatch_guard", True),
+    # Grep only in effect: a pattern or glob ripgrep cannot compile is rewritten or denied before the search.
+    ("grep_syntax_guard", _PRETOOL + "grep_syntax_guard", False),
     # Not Bash only: the apply-request marker can be written with Write too.
     ("commit_bypass_guard", _PRETOOL + "commit_bypass_guard", False),
     ("serial_read_guard", _PRETOOL + "serial_read_guard", False),

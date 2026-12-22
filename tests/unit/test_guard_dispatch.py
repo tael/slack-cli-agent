@@ -29,7 +29,7 @@ EXPECTED_ORDER = [
     "install_guard", "scan_guard",
     "sleep_poll_guard",
     "wide_grep_guard", "wrapper_bypass_guard", "glob_nomatch_guard",
-    "commit_bypass_guard", "serial_read_guard", "vault_write_guard",
+    "grep_syntax_guard", "commit_bypass_guard", "serial_read_guard", "vault_write_guard",
     "plan_scope_guard", "plan_agent_gate", "plan_gate", "delegation_guard",
     "agent_schema_guard", "brief_guard",
     "plan_steps",
