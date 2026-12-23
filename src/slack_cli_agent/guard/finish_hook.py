@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent
+from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent, plan_prestart
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_review import (
@@ -682,6 +682,8 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if _lite_skips_review(transcript_path, turn):
         block = _change_block(transcript_path, turn, str(payload.get("cwd") or ""))
         return block, OUTCOME_BLOCK if block else OUTCOME_ALLOW
+    if reason := plan_prestart.late_change_block(transcript_path):
+        return {"decision": "block", "reason": reason}, OUTCOME_BLOCK
     budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
     state = _read_state(budget_path)
     budget = _budget_from(state, os.environ)

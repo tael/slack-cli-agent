@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Mapping
@@ -57,6 +58,9 @@ CLAIM_SUFFIX = ".claimed"
 PASSED_SUFFIX = ".passed"
 #: Recorded on a lite verdict that arrived after a worker had already run.
 LATE_LITE_REASON = "작업자 뒤에 계획 도착"
+#: Plan-file keys: the change target of a demoted verdict, and the outcome of its parse at Stop.
+LATE_CHANGE_KEY = "late_change"
+LATE_CHECK_KEY = "late_change_check"
 #: A plan still running this long after the planner started is dropped and the main goes on without it.
 LATE_SEC = 25.0
 MAX_WAIT_SEC = 45.0
@@ -203,6 +207,8 @@ def _settled_record(
         "prestart_status": "ok", "prestart_elapsed_sec": result.get("elapsed_sec"),
     })
     if lite.is_lite(record) and after_worker:
+        if change := lite_change.change_id(record):
+            record[LATE_CHANGE_KEY] = change
         lite.keep_promoted(record, LATE_LITE_REASON)
     if lite.is_lite(record):
         record["started_at"] = pending.get("started_at") or time.time()
@@ -310,6 +316,46 @@ def deliver_after_worker(transcript: str, env: Mapping[str, str] | None = None) 
     record = _settled_record(transcript, result, delivery=DELIVERY_WORKER, wait_sec=0.0, after_worker=True)
     plan_agent_result.write(transcript, record)
     return _compact_context(transcript)
+
+
+def _late_change_target(
+    transcript: str, plan: Mapping[str, Any], env: Mapping[str, str],
+) -> lite_change.Target | None:
+    """The config a late lite verdict was about, whether a call settled that verdict or none did."""
+    if plan.get(LATE_CHANGE_KEY):
+        return lite_change.targets(env).get(str(plan[LATE_CHANGE_KEY]))
+    result = read(env)
+    found = plan_agent.planner_input(transcript)
+    if plan.get("status") not in ("pending", "skipped") or result is None or found is None:
+        return None
+    if result.get("status") != "ok" or not isinstance(result.get("plan"), dict):
+        return None
+    verdict = json.loads(json.dumps(result["plan"]))
+    lite.settle_type(verdict, {}, lite.current_request(found.request), env)
+    return lite_change.change_target(verdict, env)
+
+
+def late_change_block(transcript: str, env: Mapping[str, str] | None = None) -> str:
+    """The Stop block when the config of a late single-change verdict fails its loader parse; "" otherwise.
+
+    The main was never told it was a single change, so the parse runs here. It blocks once."""
+    source = env if env is not None else os.environ
+    if not transcript or not plan_agent.nowait_enabled(source):
+        return ""
+    path = plan_gate.plan_path(transcript)
+    plan = plan_gate._read_plan(path, time.time())
+    if plan is None or plan.get(LATE_CHECK_KEY) == "failed":
+        return ""
+    target = _late_change_target(transcript, plan, source)
+    if target is None:
+        return ""
+    try:
+        error = lite_change.run_verify(target)
+    except (OSError, subprocess.SubprocessError):
+        plan_agent._plan_start()._write_json(path, {**plan, LATE_CHECK_KEY: "error"})
+        return ""
+    plan_agent._plan_start()._write_json(path, {**plan, LATE_CHECK_KEY: "failed" if error else "ok"})
+    return lite_change.parse_failed_reason(target, error) if error else ""
 
 
 def wait_running(

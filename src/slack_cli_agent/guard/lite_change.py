@@ -21,6 +21,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
+from slack_cli_agent.guard.process_group import run_in_group
+
 CHANGE_OPEN_ENV = "SCA_LITE_CHANGE_OPEN"
 CHANGE_TARGETS_ENV = "SCA_LITE_CHANGE_TARGETS"
 #: Tiers that get the path; the pipeline sets the env only for these.
@@ -31,6 +33,7 @@ OWNER_TIERS = frozenset({"owner_trusted", "owner"})
 CHANGE_TOOL_LIMIT = 8
 CHANGE_ELAPSED_LIMIT_SEC = 90
 VERIFY_OK_TOKEN = "LITE_CHANGE_OK"
+VERIFY_TIMEOUT_SEC = 20.0
 EDIT_TOOLS = frozenset({"Edit", "MultiEdit"})
 FILE_TOOLS = frozenset({"Read", *EDIT_TOOLS})
 #: What the planner is told about each allowlisted id.
@@ -236,15 +239,37 @@ def is_verification(
     return tool_name == "Bash" and is_verify_command(str(tool_input.get("command") or ""), target)
 
 
-def verify_command(target: Target) -> str:
-    """The one-line loader parse the main runs: every channel entry through ChannelConfig.from_dict."""
-    body = (
+def _verify_body(target: Target) -> str:
+    return (
         "import json; from slack_cli_agent.config.channel import ChannelConfig; "
         f"d = json.load(open('{target.path}', encoding='utf-8')); "
         "[ChannelConfig.from_dict(k, v) for k, v in d.items() if isinstance(v, dict)]; "
         f"print('{VERIFY_OK_TOKEN}', len(d))"
     )
-    return f'{target.python} -c "{body}"'
+
+
+def verify_command(target: Target) -> str:
+    """The one-line loader parse the main runs: every channel entry through ChannelConfig.from_dict."""
+    return f'{target.python} -c "{_verify_body(target)}"'
+
+
+def run_verify(target: Target) -> str:
+    """Runs the loader parse here; "" when it passes, else the last error line."""
+    done = run_in_group(
+        [target.python, "-c", _verify_body(target)], input_text=None, timeout=VERIFY_TIMEOUT_SEC,
+    )
+    if done.returncode == 0 and VERIFY_OK_TOKEN in done.stdout:
+        return ""
+    lines = done.stderr.strip().splitlines()
+    return lines[-1] if lines else f"종료 코드 {done.returncode}"
+
+
+def parse_failed_reason(target: Target, error: str) -> str:
+    return (
+        f"[단건 변경 검증] 설정 파일 {target.path} 의 로더 파싱이 실패했다 : {error}\n"
+        f"파일을 고친 뒤 아래 명령으로 {VERIFY_OK_TOKEN} 를 확인하고 답한다. 고치지 못했으면 그대로 적는다\n"
+        f"명령 : {verify_command(target)}"
+    )
 
 
 def is_verify_command(command: str, target: Target) -> bool:

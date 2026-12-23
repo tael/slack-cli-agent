@@ -171,12 +171,12 @@ class PlanStageMixin:
     @staticmethod
     def _plan_prestart_fields(plan: Mapping[str, Any]) -> dict[str, Any]:
         """How the plan reached the main: absent without the option, "serial" when the prestart was not used."""
+        checked = plan.get("late_change_check")
+        fields: dict[str, Any] = {"plan_late_change_check": checked} if isinstance(checked, str) else {}
         status = plan.get("prestart_status")
         if not isinstance(status, str) or not status:
-            return {}
-        fields: dict[str, Any] = {
-            "plan_prestart_status": status, "plan_delivery": str(plan.get("delivery") or "serial"),
-        }
+            return fields
+        fields.update(plan_prestart_status=status, plan_delivery=str(plan.get("delivery") or "serial"))
         for key, name in (("prestart_elapsed_sec", "plan_prestart_sec"), ("wait_sec", "plan_wait_sec")):
             if isinstance(plan.get(key), (int, float)):
                 fields[name] = plan[key]
