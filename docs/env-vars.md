@@ -23,6 +23,7 @@
 | `SCA_RESEARCH_GEMINI_MODEL` | lookup 의 Gemini 조회 모델. 비면 gemini 엔진 설정의 model | `src/slack_cli_agent/config/research_routing.py` |
 | `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
+| `SCA_BREW_PREFIX` | bin 에 링크되지 않은 Homebrew Python 을 찾을 접두 경로. 기본 /opt/homebrew | `tools/venv-python.sh` |
 | `SCA_BUILD_COMMIT` | 빌드 커밋 SHA. 빌드 스탬프와 릴리스 스크립트·워크플로가 쓴다 | `.github/workflows/release.yml`, `src/slack_cli_agent/build_stamp.py`, `tools/build_release.sh` |
 | `SCA_CLAUDE_ACCOUNT_PIN` | 계정 순환이 이 호출의 계정을 지정. 동시 턴이 공유하는 CLAUDE_ACCOUNT_FILE 보다 우선한다 | `src/slack_cli_agent/engine/environment.py` |
 | `SCA_CLAUDE_ACCOUNT_STRICT` | 계정 순환이 켜진 턴에 세팅. 토큰 파일이 없으면 런처 토큰 대신 키체인 로그인을 쓴다 | `src/slack_cli_agent/engine/environment.py` |
@@ -76,6 +77,7 @@
 | `SCA_PUSH_FULL` | 1 이면 푸시 전 게이트가 빠른 게이트 대신 전체 unit 스위트와 type 을 돌린다 | `tools/prepush-tests.sh` |
 | `SCA_PYTEST_COVERAGE` | 0 이면 커버리지 없이 시험을 돌린다. 비면 Python 버전으로 정한다 | `.github/workflows/tests.yml`, `tools/checks.sh` |
 | `SCA_PYTEST_WORKERS` | pytest 병렬 워커 수(-n 값). 비면 checks.sh 가 기본을 쓴다 | `.github/workflows/tests.yml`, `tools/checks.sh`, `tools/prepush-tests.sh` |
+| `SCA_PYTHON` | 가상환경을 만들 인터프리터 경로. 비면 `.python-version` 판을 찾는다. 판이 다르면 거부한다 | `tools/venv-python.sh` |
 | `SCA_REQUEST_RECEIVED_AT` | 봇이 요청 처리를 시작한 epoch 초. 감사 경과 시간과 트레이스 스팬 시작에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/reliability/restart.py` |
 | `SCA_STATE_DIR` | 봇 상태 디렉터리. 엔진 환경에 넣어 가드 훅과 스킬 스크립트가 로그·원장 위치를 찾는다 | `scripts/deploy.sh`, `src/slack_cli_agent/assets/skills/block-kit/SKILL.md`, `src/slack_cli_agent/assets/skills/block-kit/references/environment.md`, `src/slack_cli_agent/assets/skills/slack-read/SKILL.md`, `src/slack_cli_agent/assets/skills/slack-read/scripts/slackread.py`, `src/slack_cli_agent/assets/skills/slack-upload/SKILL.md`, `src/slack_cli_agent/assets/skills/slack-upload/scripts/slackupload.py`, `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_checks.py`, `src/slack_cli_agent/guard/hookkit.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/posttool/output_cap.py`, `src/slack_cli_agent/guard/posttool/parallel_nudge.py`, `src/slack_cli_agent/guard/pretool/browser_route_guard.py`, `src/slack_cli_agent/guard/pretool/credential_read_guard.py`, `src/slack_cli_agent/reliability/channel_join.py` |
 | `SCA_TEST_TIME_FACTOR` | slow 표시 없는 시험의 1초 예산에 곱하는 하한 배수. 비면 1, 기계 부하(load/CPU 수)가 더 크면 그 값을 쓴다 | `.github/workflows/tests.yml`, `tools/prepush-tests.sh` |
