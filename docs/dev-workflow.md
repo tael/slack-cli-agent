@@ -1,6 +1,6 @@
 # 브랜치·배포·이슈 추적 규약
 
-CLAUDE.md 에 있던 절을 그대로 옮긴 문서다. 색인은 [AGENTS.md](/AGENTS.md) 에 있다.
+CLAUDE.md 에 있던 절을 그대로 옮긴 문서다. 색인은 [AGENTS.md](/AGENTS.md) 에 있다. 이슈 등록부터 종결까지의 절차는 [WORKFLOW.md](/WORKFLOW.md) 에 있다.
 
 ## 브랜치와 머지
 
