@@ -2,6 +2,10 @@
 
 종료 검수(finish review)를 덜 막게 만드는 변경을 PR 단계와 실행 단계에서 드러낸다.
 
+## 현재 상태
+
+`guard-gate` 워크플로는 아직 실행되지 않는다. GitHub 은 공개 저장소의 `pull_request_target` 을 기본 정책으로 차단해 실행이 `startup_failure` 로 끝나고 PR 에 체크가 생기지 않는다. 저장소 소유자가 이 트리거를 허용하는 Actions 정책을 설정해야 한다([GitHub 안내](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)).
+
 ## PR 검사 (`guard-gate`)
 
 `.github/workflows/guard-gate.yml` 이 `pull_request_target` 으로 돌고, 기본 브랜치의 `tools/guard_gate.py` 로 판정한다. PR 코드는 체크아웃도 실행도 하지 않고 GitHub API 로 읽어 `ast` 로만 해석한다.
@@ -37,7 +41,7 @@ owner 턴에 봇이 넣는 검증 상한 1 은 기본값으로 본다. 프로필
 
 ## 막지 못하는 것
 
-- 지금은 탐지만 한다. `guard-gate` 가 필수 체크가 아니라서 실패해도 머지된다
+- 정책 설정 전에는 PR 단계의 탐지가 없다. 설정 뒤에도 `guard-gate` 가 필수 체크가 아니면 실패해도 머지된다
 - 필수 체크로 등록해도 관리자 권한 토큰은 그 항목을 지울 수 있다
 - 함수 본문을 고쳐 약하게 만드는 변경은 말뭉치 행이 `test_rule_corpus.py` 에서 깨질 때만 잡힌다
 - `finish_checks.py`, `finish_hook.py`, `asked_check.py`, `finish_env_diff.py`, 환경 구성 코드는 감시 대상이 아니다
