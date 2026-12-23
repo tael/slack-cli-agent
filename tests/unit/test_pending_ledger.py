@@ -52,10 +52,11 @@ class TestLeftHit:
 
 
 class TestLeftPendingJudgment:
-    def test_blocks_owner_turn(self):
+    def test_records_owner_turn_without_blocking(self):
         turn = _owner(SHINJI_BLOCKER)
         assert finish_review.left_pending(turn) is not None
-        assert finish_review.decide(turn).action == "block"
+        assert finish_review.decide(turn).action == "allow"
+        assert finish_review.decide(turn, modes={"left_pending": "block"}).action == "block"
 
     def test_ask_tag_exempts(self):
         assert finish_review.left_pending(_owner(SHINJI_BLOCKER + "\n[[ASK]]")) is None

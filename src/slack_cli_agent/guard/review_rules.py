@@ -567,7 +567,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec("offer", "offer", OFFER_GUIDANCE),
     RuleSpec("deferred", "deferred", DEFERRED_GUIDANCE),
     RuleSpec("handoff", "handoff", HANDOFF_GUIDANCE),
-    RuleSpec("left_pending", "left_pending", LEFT_PENDING_GUIDANCE),
+    RuleSpec("left_pending", "left_pending", LEFT_PENDING_GUIDANCE, mode=MODE_LOG),
     RuleSpec("ledger_unworked", "ledger_unworked", LEDGER_UNWORKED_GUIDANCE, max_blocks=1),
     RuleSpec("denied_unretried", "denied_unretried", DENIED_UNRETRIED_GUIDANCE),
     RuleSpec("advisor_skipped", "advisor_skipped_check", ADVISOR_SKIPPED_GUIDANCE),
