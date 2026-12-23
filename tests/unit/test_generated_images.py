@@ -227,7 +227,7 @@ class TestPipeline:
         assert parts["publisher"].posted == []
         assert updates == [("C1", "1700000002.000200", "방 이미지예요")]
         assert outcome.posted_ts == "1700000002.000200"
-        assert client.replies_calls == 0
+        assert client.replies_calls == 1
         rec = parts["audit"].records[0]
         assert rec["answer_ts"] == "1700000002.000200"
         assert rec["answer_parts"] == ["1700000002.000200"]

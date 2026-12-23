@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.slack.tool_post import SlackToolPostMerger
 
 SELF_BOT = "B_SELF"
@@ -95,3 +97,37 @@ def test_if_the_overwrite_fails_it_has_none_posted_separately_and_records() -> N
     m, _, audits = _merger([PARENT, tool_post], fail_update=True)
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None
     assert audits[0]["kind"] == "tool_post_merge_failed"
+
+
+FILE_POST = {"ts": "1010.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}]}
+
+
+@pytest.mark.parametrize("subtype", [None, "file_share", "thread_broadcast"])
+@pytest.mark.parametrize("target_ts", [None, "1010.000100"])
+def test_a_person_writing_after_the_file_post_gets_the_answer_as_a_new_reply(subtype, target_ts) -> None:
+    follow_up = {"ts": "1020.000100", "user": "U_ASKER", "text": "합계도 알려줘", "subtype": subtype}
+    m, updates, audits = _merger([PARENT, FILE_POST, follow_up])
+    assert m.merge("C1", "1000.000001", 1005.0, "답", True, target_ts=target_ts) is None
+    assert updates == []
+    assert audits == []
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"ts": "1008.000100", "user": "U_ASKER", "text": "파일 글보다 먼저 쓴 말"},
+        {"ts": "1020.000100", "bot_id": "B_OTHER", "text": "다른 봇의 말"},
+        {"ts": "1020.000100", "bot_id": SELF_BOT, "text": "작업 중"},
+        {"ts": "1020.000100", "user": "U_ASKER", "subtype": "channel_join", "text": "참여"},
+    ],
+)
+def test_nothing_from_a_person_after_the_file_post_keeps_the_merge(later) -> None:
+    m, updates, _ = _merger([PARENT, FILE_POST, later])
+    assert m.merge("C1", "1000.000001", 1005.0, "답", True) == "1010.000100"
+    assert len(updates) == 1
+
+
+def test_an_unreadable_thread_posts_the_answer_separately_even_with_a_known_target() -> None:
+    m, updates, _ = _merger([], fail_read=True)
+    assert m.merge("C1", "1000.000001", 1005.0, "답", True, target_ts="1010.000100") is None
+    assert updates == []

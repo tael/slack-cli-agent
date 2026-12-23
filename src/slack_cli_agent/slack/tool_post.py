@@ -15,6 +15,9 @@ the text, leaving one reply that holds both.
 Engine-agnostic on purpose. Codex reports no tool names to the pipeline, so
 the trace is read from the thread itself: a message this bot posted during
 the turn that carries files.
+
+Once a person has written below the file message, the answer goes out as a
+new reply: written over the file it would sit above the question it answers.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+from slack_cli_agent.slack.message_kind import MessageKind
 
 from ..observability.audit import IncidentKind
 
@@ -64,6 +68,7 @@ class SlackToolPostMerger:
         self._is_self = is_self
         self._update = update
         self._audit = audit or (lambda **_: None)
+        self._kind = MessageKind()
 
     def find(self, channel: str, thread_ts: str, since: float) -> str | None:
         """The latest file message this bot posted in the thread since ``since``."""
@@ -91,12 +96,29 @@ class SlackToolPostMerger:
                 found = ts
         return found
 
+    def _person_wrote_after(self, channel: str, thread_ts: str, ts: str) -> bool:
+        """True also when the thread cannot be read: a second reply beats a buried one."""
+        try:
+            res = self._client.conversations_replies(
+                channel=channel, ts=thread_ts, oldest=ts, limit=REPLIES_LIMIT
+            )
+        except SLACK_CALL_ERRORS as exc:
+            log.warning("파일 게시 뒤 후속 말 확인 실패 channel=%s ts=%s : %s", channel, thread_ts, exc)
+            return True
+        return any(
+            self._kind.is_human(msg) and float(msg.get("ts") or 0) > float(ts)
+            for msg in (res or {}).get("messages") or []
+        )
+
     def merge(
         self, channel: str, thread_ts: str, since: float, body: str, rich: bool,
         target_ts: str | None = None,
     ) -> str | None:
         ts = target_ts or self.find(channel, thread_ts, since)
         if ts is None:
+            return None
+        if self._person_wrote_after(channel, thread_ts, ts):
+            log.info("파일 게시 뒤 후속 말이 있어 답을 새 답글로 올린다 channel=%s ts=%s", channel, ts)
             return None
         try:
             self._update(channel, ts, body, rich)
