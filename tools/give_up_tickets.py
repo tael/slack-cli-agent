@@ -3,6 +3,9 @@
 
     tools/give_up_tickets.py --log FILE [--log FILE ...] [--apply] [--daily-cap N] [--repo DIR] [--state FILE]
 
+The give_up class failed validation against labels. Keep to the dry run: do not pass --apply and do not
+schedule this tool until the classifier is fixed and validated.
+
 Without --apply it only prints the plan. A record is the last evidence line of one turn; only the
 give_up class counts. The cause comes from the first match of:
 
@@ -194,9 +197,11 @@ def run(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ap.add_argument("--log", type=Path, action="append", required=True, help="finish-hook-verify.jsonl 경로")
-    ap.add_argument("--apply", action="store_true", help="bd 에 실제로 쓴다. 없으면 계획만 출력한다")
+    ap.add_argument("--apply", action="store_true", help="bd 에 쓴다. 분류기 검증 실패라 사용 금지. 기본은 예행")
     ap.add_argument("--daily-cap", type=int, default=DEFAULT_CAP, help="하루에 새로 만드는 티켓 수 상한")
     ap.add_argument("--repo", type=Path, default=Path.cwd(), help="bd 저장소")
     ap.add_argument("--state", type=Path, default=DEFAULT_STATE)
