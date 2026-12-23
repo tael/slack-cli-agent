@@ -123,3 +123,14 @@ def _result(*rows: tuple[int, bool]) -> str:
 def test_judge_reads_the_verdict_per_line(stdout: str, expected: list[str] | None):
     judge = asked_check.AskedJudge(runner=_runner(stdout), executable="claude", env={})
     assert judge("질문", ["하나", "둘"]) == expected
+
+
+def test_judge_is_told_that_a_note_beside_the_missing_value_is_not_a_value():
+    sent: list[str] = []
+
+    def run(cmd, **kwargs):
+        sent.append(kwargs["input"])
+        return SimpleNamespace(stdout=_result((1, False)))
+
+    asked_check.AskedJudge(runner=run, executable="claude", env={})("질문", ["효과는 확인 못 함. 순위는 내 판단임"])
+    assert "확인하지 못했다고 말한 값만" in sent[0] and "내 판단이라는 밝힘" in sent[0]
