@@ -11,6 +11,7 @@ real LaunchAgents are untouched.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -138,3 +139,65 @@ def test_when_normal_it_passes_the_profile_directory_and_outputs_the_bot_list(tm
     assert f'--profile-dir "{profiles}"' in run_sh
     assert f'--profile-dir "{extra}"' in run_sh
     assert "bootstrap" in _launchctl_record(tmp_path)
+
+
+PINNED = (REPO / ".python-version").read_text(encoding="utf-8").strip()
+MINOR = ".".join(PINNED.split(".")[:2])
+
+
+def _fake_interpreter(path: Path, version: str) -> Path:
+    """Answers the version probe, and `-m venv DIR` leaves a venv that records its maker."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = (
+        f'if [ "$2" = "-c" ]; then echo {version}; exit 0; fi\n'
+        'mkdir -p "$3/bin"\n'
+        'echo "$0" > "$3/made-by"\n'
+        'for f in pip python slack-cli-agent; do printf "#!/bin/sh\\nexit 0\\n" > "$3/bin/$f"; '
+        'chmod +x "$3/bin/$f"; done\n'
+    )
+    return _stub(path, body)
+
+
+def _without_venv(tmp_path: Path) -> dict[str, str]:
+    env = _prepare(tmp_path)
+    shutil.rmtree(Path(env["HOME"]) / ".console")
+    env["CONSOLE_PROFILE_DIRS"] = str(_profile(tmp_path, "guchipachi"))
+    env["SCA_BREW_PREFIX"] = str(tmp_path / "brew")
+    return env
+
+
+def _maker(env: dict[str, str]) -> str:
+    return (Path(env["HOME"]) / ".console" / "venv" / "made-by").read_text(encoding="utf-8").strip()
+
+
+def test_new_venv_is_built_by_the_pinned_interpreter_on_path(tmp_path: Path) -> None:
+    env = _without_venv(tmp_path)
+    wanted = _fake_interpreter(tmp_path / "bin" / f"python{MINOR}", PINNED)
+
+    done = _runs(env, "8790")
+
+    assert done.returncode == 0, done.stderr
+    assert _maker(env).startswith(str(wanted))
+
+
+def test_an_unlinked_homebrew_interpreter_is_found(tmp_path: Path) -> None:
+    env = _without_venv(tmp_path)
+    keg = tmp_path / "brew" / "opt" / f"python@{MINOR}" / "bin" / f"python{MINOR}"
+    wanted = _fake_interpreter(keg, PINNED)
+
+    done = _runs(env, "8790")
+
+    assert done.returncode == 0, done.stderr
+    assert _maker(env).startswith(str(wanted))
+
+
+def test_another_version_is_refused_and_nothing_is_registered(tmp_path: Path) -> None:
+    env = _without_venv(tmp_path)
+    env["SCA_PYTHON"] = str(_fake_interpreter(tmp_path / "other-python", "3.0.0"))
+
+    done = _runs(env, "8790")
+
+    assert done.returncode != 0
+    assert PINNED in done.stderr
+    assert not (Path(env["HOME"]) / ".console" / "venv").exists()
+    assert "bootstrap" not in _launchctl_record(tmp_path)

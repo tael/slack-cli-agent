@@ -39,6 +39,10 @@ case "$ENGINE" in
   *) echo "모르는 엔진: $ENGINE"; exit 2 ;;
 esac
 
+# Resolved before anything is created: a missing interpreter must not leave a
+# Slack app behind with no bot.
+VENV_PYTHON=$("$REPO/tools/venv-python.sh")
+
 echo "== 1. 매니페스트"
 # Substitute only the two name slots in the canonical template. A manifest written
 # here would drift from the repo's canonical one.
@@ -171,7 +175,7 @@ open(f"{profile_dir}/{name}.json", "w", encoding="utf-8").write(
 PY
 
 echo "== 7. venv"
-python3 -m venv "$D/venv"
+"$VENV_PYTHON" -m venv "$D/venv"
 "$D/venv/bin/pip" -q install -e "$REPO"
 
 echo

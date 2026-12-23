@@ -187,7 +187,9 @@ move_checkout() {
   date +%s > "$STATE/moved-at"
   say "${head:0:7} -> ${want:0:7}"
   if [ -d "$CO/.venv" ]; then
-    (cd "$CO" && "$(command -v uv || echo "$HOME/.local/bin/uv")" sync --frozen --extra dev >/dev/null 2>&1) \
+    # The existing interpreter is named so that a .python-version change never
+    # rebuilds the venv under running bots; switching interpreters is manual.
+    (cd "$CO" && "$(command -v uv || echo "$HOME/.local/bin/uv")" sync --frozen --extra dev --python "$CO/.venv/bin/python" >/dev/null 2>&1) \
       || say "uv sync 실패"
   fi
   rm -f "$STATE/last-notice"

@@ -48,7 +48,10 @@ mkdir -p "$D/logs" "$HOME/Library/LaunchAgents"
 # The venv installs this repo as editable. If it was installed from another path,
 # reinstall; otherwise it keeps reading code from a deleted worktree.
 if [ ! -x "$D/venv/bin/slack-cli-agent" ] || [ "$(cat "$D/repo" 2>/dev/null)" != "$REPO" ]; then
-  [ -x "$D/venv/bin/python" ] || python3 -m venv "$D/venv"
+  if [ ! -x "$D/venv/bin/python" ]; then
+    VENV_PYTHON=$("$REPO/tools/venv-python.sh")
+    "$VENV_PYTHON" -m venv "$D/venv"
+  fi
   "$D/venv/bin/pip" install -q -e "$REPO"
   echo "$REPO" > "$D/repo"
 fi

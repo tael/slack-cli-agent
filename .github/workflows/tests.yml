@@ -33,7 +33,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: 의존성 설치 (uv.lock 고정)
-        run: uv sync --locked --extra dev --python 3.11
+        run: uv sync --locked --extra dev --python 3.15.3
 
       - name: 린트
         run: tools/checks.sh lint
@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.14"]
+        python-version: ["3.11", "3.15.3"]
     env:
       # Matrix jobs can share one workspace; a per-version env dir avoids the
       # ".venv: File exists" race seen on 2026-11-27.
@@ -84,7 +84,7 @@ jobs:
       # developer machine; a 0.03s test was seen stalling for 3s there. The local run,
       # where the budget is tight, is where a test gets fixed or marked slow.
       SCA_TEST_TIME_FACTOR: "5"
-      # Coverage on 3.11 kills threads at start (tools/checks.sh test); the 3.14
+      # Coverage on 3.11 kills threads at start (tools/checks.sh test); the other
       # job reports coverage for the same code.
       SCA_PYTEST_COVERAGE: ${{ matrix.python-version == '3.11' && '0' || '1' }}
     steps:
@@ -154,7 +154,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: 의존성 설치 (uv.lock 고정)
-        run: uv sync --locked --extra dev --python 3.14
+        run: uv sync --locked --extra dev --python 3.15.3
 
       - name: macOS 전용 시험
         run: tools/checks.sh test tests/unit/test_register_launchd.py tests/unit/test_cli_init.py tests/unit/test_slack_credentials.py tests/unit/test_profile_lookup.py -n 0

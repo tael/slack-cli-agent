@@ -73,10 +73,11 @@ def test_the_push_gate_checks_the_merged_tree() -> None:
     assert "--conflicts" in gate
 
 
-def test_the_local_interpreter_is_pinned_to_the_supported_floor() -> None:
+def test_ci_tests_both_the_supported_floor_and_the_pinned_interpreter() -> None:
     pinned = (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip()
     floor = floor_python((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pinned == floor
+    workflow = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert f'python-version: ["{floor}", "{pinned}"]' in workflow
 
 
 def _scratch_repo(tmp_path: Path) -> Path:

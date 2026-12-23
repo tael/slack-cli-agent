@@ -40,7 +40,7 @@
 
     git clone https://github.com/tael/slack-cli-agent.git
     cd slack-cli-agent
-    python3 -m venv .venv
+    python3.15 -m venv .venv      # .python-version 에 고정한 판. 봇 가상환경도 같은 판으로 만든다
     .venv/bin/pip install -e ".[dev]"
 
 `[dev]` 없이 설치하면 실행은 되지만 테스트 도구(pytest, pytest-xdist, mypy, ruff)가

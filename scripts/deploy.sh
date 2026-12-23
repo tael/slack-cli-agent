@@ -194,7 +194,11 @@ if [ "$ops_branch" != "main" ] && [ "$ops_branch" != "HEAD" ]; then
 fi
 git -C "$OPS_DIR" config core.hooksPath .beads/hooks || die "운영 체크아웃에 훅을 걸지 못했다"
 say "    $moved : main $(ops rev-parse --short HEAD)"
-(cd "$OPS_DIR" && "$UV" sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
+# The existing interpreter is named so that a .python-version change never
+# rebuilds the venv under running bots; switching interpreters is manual.
+keep_python=()
+[ -x "$OPS_DIR/.venv/bin/python" ] && keep_python=(--python "$OPS_DIR/.venv/bin/python")
+(cd "$OPS_DIR" && "$UV" sync --frozen --extra dev ${keep_python[@]+"${keep_python[@]}"} >/dev/null) || die "운영 가상환경을 맞추지 못했다"
 for ((i = 0; i < ${#r_prefix[@]}; i++)); do
   moved_to="$(remote "$i" move "${r_checkout[$i]}" "$target" 2>&1)" \
     || die "원격 체크아웃을 옮기지 못했다 : ${r_prefix[$i]} ${r_checkout[$i]} - $moved_to"

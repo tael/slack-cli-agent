@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -75,7 +74,7 @@ def _ctx(slug: str, **kwargs: Any) -> CompositionContext:
 
 
 def _common_prefix(a: str, b: str) -> int:
-    return len(os.path.commonprefix([a, b]))
+    return next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
 
 
 def test_two_channels_share_a_longer_system_prompt_prefix(tmp_path: Path) -> None:
