@@ -1,8 +1,8 @@
 """PreToolUse guard: an investigating worker gets a brief with concrete targets and a stop condition.
 
 A thin brief makes probe, analyst and lookup workers read wide. A brief that
-names no file target (a path with an extension, ``path:line``, a URL, or a
-quoted search term) or no stop condition (stop on first hit, a call limit) is denied
+names no file target (a path with an extension, ``path:line``, a URL, a read
+command, or a quoted search term) or no stop condition (stop on first hit, a call limit) is denied
 once per request with a fixed reason; the second attempt goes through, so the
 guard cannot loop. The plan's branch sources, when present, are listed as
 candidate targets. Other workers (handoff, coder, ...) and the planner are never touched.
@@ -56,8 +56,10 @@ REASON = (
 
 
 def has_target(prompt: str) -> bool:
-    """True when the prompt has a ``target:`` line, names a file target, a URL or a search term."""
+    """True when the prompt has a ``target:`` line, names a file target, a URL, a read command or a search term."""
     if agent_schema_guard.labelled(prompt, "target") or _URL.search(prompt):
+        return True
+    if agent_schema_guard.has_read_command(prompt):
         return True
     for match in _FILE.finditer(prompt):
         if not _VERSION.fullmatch(match.group(0)):

@@ -178,3 +178,13 @@ def test_brief_with_schema_field_lines_is_not_denied_for_missing_keywords(tmp_pa
 def test_empty_schema_field_lines_still_count_as_missing() -> None:
     assert not brief_guard.has_stop("stop_condition:\n")
     assert not brief_guard.has_target("target:\n")
+
+
+def test_read_command_is_a_target() -> None:
+    prompt = "범위: gh pr list --state merged --limit 20 / 목표: 리드타임 / 조회: 찾으면 멈춘다"
+    assert brief_guard.missing_parts(prompt) == []
+
+
+def test_forbidden_command_is_not_a_target() -> None:
+    prompt = "범위: 운영 기록 전체 / 금지: gh pr list 실행 / 조회: 찾으면 멈춘다"
+    assert brief_guard.missing_parts(prompt) == ["조회 대상"]

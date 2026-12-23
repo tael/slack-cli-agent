@@ -263,3 +263,69 @@ def test_numbered_header_without_a_value_is_still_missing(brief: str) -> None:
 def test_label_after_a_sentence_end_passes() -> None:
     prompt = "범위: Bash 한 번. 목표: 시각 확인. 종료 조건: 얻으면 멈춘다. 반환: 시각 한 줄."
     assert agent_schema_guard.missing_fields({"subagent_type": "probe", "prompt": prompt}) == []
+
+
+_NO_RETURN = "범위: `modelUsage` / 종료: 찾으면 멈춘다 / "
+_STOP_ONLY = "\n종료 조건: 확인되면 멈춘다."
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "원문을 그대로 인용해 돌려줘.",
+        "PR 당 한 줄로 돌려 줘.",
+        "결과는 표로 정리해 돌려주세요.",
+        "실패한 파일 목록을 반환해라.",
+        "src/a.py:10-40 을 읽고 켜짐 여부만 알려줘.",
+        "모델명과 호출 건수를 보고해.",
+        "각 PR 의 번호와 상태를 항목당 한 줄씩 반환한다.",
+    ],
+)
+def test_unlabelled_return_sentence_counts_as_output_format(sentence: str) -> None:
+    assert agent_schema_guard.missing_fields({"prompt": _NO_RETURN + sentence}) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "원인을 확인해서 돌려줘.",
+        "알아보고 알려줘.",
+        "이 함수가 목록을 돌려주는지 확인한다.",
+        "이 함수는 None 을 반환한다.",
+        "목록을 읽는다. 끝나면 돌려줘.",
+        "목록을 만들지 말고 확인만 해.",
+        "<형식: 한 줄>로 돌려줘.",
+    ],
+)
+def test_sentence_without_a_stated_shape_is_not_an_output_format(sentence: str) -> None:
+    assert agent_schema_guard.missing_fields({"prompt": _NO_RETURN + sentence}) == ["output_format"]
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        "조회: (1) gh pr list --state merged --limit 20 --json number,mergedAt",
+        "gh pr view 12 --json state 로 확인",
+        "확인 방법: gh run list --limit 5",
+        "git log --oneline -3 을 실행",
+        "`gh api repos/o/r/pulls` 를 읽는다",
+    ],
+)
+def test_read_command_counts_as_target(lookup: str) -> None:
+    prompt = f"{lookup}\n반환: 한 줄{_STOP_ONLY}"
+    assert agent_schema_guard.missing_fields({"prompt": prompt}) == []
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        "gh 로 PR 상태를 확인한다",
+        "git 기록을 훑는다",
+        "github pr list 화면을 본다",
+        "금지: git log, gh pr list 실행",
+        "gh pr merge 12 를 실행",
+    ],
+)
+def test_prose_about_a_tool_is_not_a_target(lookup: str) -> None:
+    prompt = f"{lookup}\n반환: 한 줄{_STOP_ONLY}"
+    assert agent_schema_guard.missing_fields({"prompt": prompt}) == ["target"]
