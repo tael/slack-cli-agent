@@ -52,6 +52,8 @@ def test_real_leftover_still_blocks(answer: str) -> None:
         '- **불필요한 재조회 축소** (#12) : 묻지 않은 항목의 "확인 못 함" 은 다시 조회하지 않음',
         "- 완수 : 끊긴 작업을 이어갈 때 재계획·중복 조회를 안 함, 시험 평균 43초에서 31초",
         "- 변경 내용(#12) : 이미 본 파일은 다시 확인하지 않음",
+        '- **안 물어본 "확인 못 함" 항목은 재조회 안 함** : 시험 2회에서 답이 각각 121초, 97초 늦어진 원인이었음',
+        "- 묻지 않은 항목은 다시 조회하지 않음",
     ],
 )
 def test_described_skip_of_a_lookup_passes(answer: str) -> None:
@@ -68,6 +70,9 @@ def test_described_skip_of_a_lookup_passes(answer: str) -> None:
         "- 시험할 때 본 CI 결과는 다시 조회하지 않았음",
         "- PR 체크 화면은 직접 조회하지 않음",
         "- 열린 PR 목록은 지시대로 다시 조회하지 않음 (#12)",
+        "- 묻지 않은 항목은 이번에 다시 조회하지 않음",
+        "- 안 물어본 것 : CI 상태는 다시 확인하지 않음",
+        "- CI 상태는 재조회 안 함",
     ],
 )
 def test_real_skipped_lookup_still_blocks(answer: str) -> None:

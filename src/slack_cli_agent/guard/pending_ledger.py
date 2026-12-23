@@ -58,6 +58,8 @@ _LEFT_AS_OBJECT_RE = re.compile(
 _EXPLAINS_RE = re.compile(r"\(#\d+\)|\bPR\b|[가-힣] 때(?!문)")
 #: A lookup the code avoids repeating, in the present tense.
 _SKIPS_REPEAT_RE = re.compile(r"(?:다시|중복|재조회)[^\n.]{0,20}?(?:않음|않는다|안\s?함|안\s?한다)")
+#: The skipped lookup is of items nobody asked about, which names a rule rather than this answer's work.
+_SKIPS_UNASKED_RE = re.compile(r"(?:묻지\s?않은|안\s?물어\s?본)[^\n.:]{0,20}?(?:다시|중복|재조회)")
 _OWN_TURN_RE = re.compile(r"이번|아직|직접|지시대로|다음\s?(?:턴|번에)|내일|나중|추후")
 _BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 
@@ -66,9 +68,13 @@ def _explains(line: str) -> bool:
     return bool(_EXPLAINS_RE.search(line)) and not _OWN_TURN_RE.search(line)
 
 
+def _skips_unasked(line: str) -> bool:
+    return bool(_SKIPS_UNASKED_RE.search(line)) and not _OWN_TURN_RE.search(line)
+
+
 def describes_skip(line: str) -> bool:
     """True when `line` says the code skips a repeat lookup, not that this answer skipped one."""
-    return bool(_SKIPS_REPEAT_RE.search(line)) and _explains(line)
+    return bool(_SKIPS_REPEAT_RE.search(line)) and (_explains(line) or _skips_unasked(line))
 
 
 def left_hit(text: str) -> str | None:
