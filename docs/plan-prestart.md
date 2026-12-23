@@ -2,6 +2,8 @@
 
 프로필 `settings` 에 `"plan_prestart": true` 를 넣으면 켠다. 기본은 꺼짐이고, 꺼져 있으면 훅 출력과 동작이 이전과 같다.
 
+`settings.plan_effort` 에 `low` 같은 effort 단계를 넣으면 planner 호출(미리 시작과 직렬 모두)에 `--effort` 로 넘긴다. 비어 있거나 모르는 값이면 넘기지 않는다.
+
 ## 동작
 
 - 켜는 조건: 옵션 on, 위임 가능한 턴, 계획 흐름 on, 응답 엔진이 claude

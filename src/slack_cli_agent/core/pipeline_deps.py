@@ -79,6 +79,8 @@ class PlanOptions:
     # (engine, session id, cwd the engine ran in) -> plan file path.
     plan_file: Callable[[str, str, Path | None], Path | None] | None = None
     plan_prestart: bool = False
+    # --effort of the planner call (SCA_PLAN_EFFORT); empty keeps the CLI default.
+    plan_effort: str = ""
     # True opens the lite type to the real path (SCA_LITE_OPEN).
     lite_open: bool = False
     # Env of the single-change lite path (guard/lite_change.env_for); empty keeps it closed.

@@ -48,6 +48,7 @@
 | `SCA_PAYMENT_GUARD` | 결제 가드가 이름으로 보호할 대상(settings.payment_guard 의 JSON). 비면 이름으로 보호하는 규칙은 꺼지고 이름이 필요 없는 규칙만 남는다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/payment_config.py` |
 | `SCA_PENDING_LEDGER` | 턴 사이 미결 원장 연결. 0 이면 끈다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pending_ledger.py` |
 | `SCA_PLAN_CHECK_MAX_BLOCKS` | 플랜 확인으로 종료 훅이 막을 수 있는 최대 횟수 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
+| `SCA_PLAN_EFFORT` | 플래너 호출의 `--effort`. 없으면 CLI 기본값 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_agent.py` |
 | `SCA_PLAN_FORCE_PARALLEL` | 비어 있지 않고 0 이 아니면 병렬 갈래를 강제한다 | `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_INTAKE` | 1 이면 플래너가 의도·가정·확인 항목까지 쓴다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_INTAKE_CHECK` | 1 이면 종료 훅이 플랜의 확인 항목을 결과와 대조한다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |

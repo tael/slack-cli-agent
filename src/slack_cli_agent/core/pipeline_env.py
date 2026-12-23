@@ -10,6 +10,7 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..auth.policy import EFFORT_LEVELS
 from ..config.channel import (
     ChannelConfig,
     advisor_enabled,
@@ -25,6 +26,7 @@ from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OU
 from ..guard.lite import LITE_OPEN_ENV
 from ..guard.lite_change import OWNER_TIERS
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
+from ..guard.plan_agent import EFFORT_ENV as PLAN_EFFORT_ENV
 from ..guard.plan_short import SHORT_CALL_ENV
 from ..guard.plan_short import kind as short_kind
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
@@ -68,6 +70,10 @@ _PEOPLE_MEMO_SEC = 10.0
 
 _People = tuple[tuple[str, str], ...]
 _PeopleKey = tuple[str, str, str]
+
+
+def _plan_effort_env(effort: str) -> dict[str, str]:
+    return {PLAN_EFFORT_ENV: effort} if effort in EFFORT_LEVELS else {}
 
 
 def _gemini_shadow_env(text: str) -> dict[str, str]:
@@ -123,6 +129,7 @@ class EngineEnvMixin:
         _plan_gate_responses: int
         _plan_workflows: Mapping[str, str]
         _plan_intake: bool
+        _plan_effort: str
         _plan_refine: str
         _plan_intake_inject: bool
         _plan_steps: bool
@@ -248,6 +255,7 @@ class EngineEnvMixin:
             return {}
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
         env.update(self._short_call_env(routed))
+        env.update(_plan_effort_env(self._plan_effort))
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
         # Installed skills are sources too; without them the planner names systems it cannot reach.
         sources = self._plan_sources(tools, skills)

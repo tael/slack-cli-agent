@@ -461,6 +461,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_DELEGATION_GUARD",
         # guard/plan_start: planner model override (default haiku).
         "SCA_PLAN_MODEL",
+        # guard/plan_agent: --effort of the planner call.
+        "SCA_PLAN_EFFORT",
         # guard/plan_start: JSON {workflow id: description} the planner
         # classifies the request into.
         "SCA_PLAN_WORKFLOWS",

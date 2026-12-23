@@ -224,7 +224,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._plan_gate_responses = plan.plan_gate_responses
         self._plan_workflows = dict(plan.plan_workflows or {})
         self._plan_intake = plan.plan_intake
-        self._plan_refine = plan.plan_refine
+        self._plan_refine, self._plan_effort = plan.plan_refine, plan.plan_effort
         self._plan_intake_inject = plan.plan_intake_inject
         self._plan_steps = plan.plan_steps
         self._plan_skills_dir = plan.plan_skills_dir

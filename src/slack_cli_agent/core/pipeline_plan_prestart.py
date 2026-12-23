@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..guard.plan_agent import PRESTART_ENV, recorded_status
+from ..guard.plan_agent import EFFORT_ENV, PRESTART_ENV, recorded_status
 from ..guard.plan_short import short_call
 from ..guard.plan_start import (
     DEFAULT_MODEL,
@@ -66,7 +66,7 @@ class PlanStageMixin:
         model = env.get(PLAN_MODEL_ENV) or DEFAULT_MODEL
         runner = self._oneshot_claude(
             prompt, model=model, env=claude_env, json_schema=schema, executable=claude_executable(binary, claude_env),
-            cwd=turn.workdir,
+            cwd=turn.workdir, effort=env.get(EFFORT_ENV, ""),
         )
         early = env.get(PRESTART_ENV)
         prestart = PlanPrestart(
@@ -114,8 +114,10 @@ class PlanStageMixin:
         return recent_context(str(transcript), request) if transcript is not None else ""
 
     @staticmethod
-    def _oneshot_claude(prompt: str, **kwargs: Any) -> OneShotClaude:
-        return OneShotClaude(prompt, timeout_sec=TIMEOUT_SEC, **kwargs)
+    def _oneshot_claude(prompt: str, *, effort: str = "", **kwargs: Any) -> OneShotClaude:
+        runner = OneShotClaude(prompt, timeout_sec=TIMEOUT_SEC, **kwargs)
+        runner.use_effort(effort)
+        return runner
 
     def _plan_workflow_fields(
         self, session_id: str | None, *, workdir: Path | None, start: float,

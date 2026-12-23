@@ -27,7 +27,7 @@ def _pipeline() -> Any:
     fake = SimpleNamespace(
         _plan_gate_responses=3, _can_delegate=lambda tools: True, _plan_flow_on=lambda tier, config: True,
         _plan_skills_dir=None, _plan_workflows={}, _plan_intake=False, _lite_open=False, _lite_env={},
-        _route_activation=SimpleNamespace(workflows=False), _plan_refine="", _plan_steps=False,
+        _route_activation=SimpleNamespace(workflows=False), _plan_refine="", _plan_steps=False, _plan_effort="",
         _short_call_env=lambda routed: {}, _plan_sources=lambda tools, skills: [],
     )
     fake._plan_gate_applies = MethodType(EngineEnvMixin._plan_gate_applies, fake)

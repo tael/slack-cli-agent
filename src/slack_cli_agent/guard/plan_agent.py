@@ -34,6 +34,8 @@ PLANNER_FIRST_LINE = (
 )
 #: Path of the bot-written prestart result file (guard/plan_prestart); absent means off.
 PRESTART_ENV = "SCA_PLAN_PRESTART"
+#: --effort of the planner call; absent keeps the CLI default.
+EFFORT_ENV = "SCA_PLAN_EFFORT"
 #: Same as plan_gate.GUIDANCE_ENV: JSON list of {name, form} of the `when:` documents this turn carries.
 GUIDANCE_ENV = "SCA_TURN_GUIDANCE"
 GUIDANCE_HEAD = "[이번 턴 적용 지침 : 답 형식은 이 지침을 따른다]"
@@ -184,8 +186,10 @@ def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
         ps.delegation_enabled(env), ps.workflow_candidates(env), ps.intake_enabled(env), sources,
         ps.refine_mode(env), ps.intake_schema(env), steps, env,
     )
+    effort = env.get(EFFORT_ENV, "")
     return {
         "description": PLANNER_DESCRIPTION, "prompt": prompt, "model": PLANNER_MODEL, "tools": [],
+        **({"effort": effort} if effort else {}),
     }
 
 

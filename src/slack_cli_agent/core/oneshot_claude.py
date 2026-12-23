@@ -79,6 +79,11 @@ class OneShotClaude:
     def command(self) -> list[str]:
         return list(self._command)
 
+    def use_effort(self, effort: str) -> None:
+        """Pass --effort on the run; "" keeps the CLI default."""
+        if effort:
+            self._command += ["--effort", effort]
+
     def run(self) -> OneShotResult:
         started = time.monotonic()
         with self._lock:

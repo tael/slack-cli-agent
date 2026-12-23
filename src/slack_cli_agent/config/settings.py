@@ -423,6 +423,9 @@ class RuntimeSettings:
     # begins, and the hooks hand the finished plan to the main instead of a serial planner call.
     # Needs plan_flow. Passed as SCA_PLAN_PRESTART.
     plan_prestart: bool = False
+    # --effort of the planner call, prestart and serial alike. "" leaves the CLI default, as does
+    # any value outside auth/policy.EFFORT_LEVELS. Passed as SCA_PLAN_EFFORT.
+    plan_effort: str = ""
     # Opens the planner's lite type to the real path. Off keeps the judgment as a shadow record
     # only (guard/lite). Passed as SCA_LITE_OPEN.
     lite_open: bool = False
