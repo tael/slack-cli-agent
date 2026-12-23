@@ -1,4 +1,4 @@
-"""The step card is its own channel setting; the agent status follows `progress` alone."""
+"""The step card is its own channel setting, and no turn sets Slack's agent status."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from slack_cli_agent.observability.progress import (
     fail_sink,
     set_sink_eta,
 )
-from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink, StatusWithCardProgressSink
+from slack_cli_agent.slack.progress import NoProgressSink
 
 
 class StatusClient:
@@ -41,8 +41,7 @@ class StatusClient:
         return {"ts": kwargs["ts"]}
 
     def api_call(self, method: str, json: dict[str, Any]) -> dict[str, Any]:
-        assert method == "agents.sessions.setStatus"
-        self.status_calls.append(json["status"])
+        self.status_calls.append(method)
         return {"ok": True}
 
 
@@ -90,10 +89,10 @@ class TestProgressCardSetting:
     def test_the_card_setting_turns_it_off(self) -> None:
         assert channel_progress_card_enabled(_channel(progress_card=False)) is False
 
-    def test_card_off_still_sets_the_native_status_and_posts_no_card(self, tmp_path: Path) -> None:
+    def test_card_off_shows_nothing(self, tmp_path: Path) -> None:
         client = StatusClient()
         _run(_wiring(client, {"C1": _channel(progress_card=False)}, tmp_path), "C1")
-        assert client.status_calls == ["processing", "active"]
+        assert client.status_calls == []
         assert client.posted == []
         assert client.updated == []
 
@@ -106,7 +105,7 @@ class TestProgressCardSetting:
         sink.append([IDLE_TEXT])
         sink.append(["명령 실행 중"])
         sink.close()
-        assert client.status_calls == ["processing", "active"]
+        assert client.status_calls == []
         assert len(client.posted) == 1
         assert _card_of(client.posted[0])["type"] == "task_card"
         sent = json.dumps(client.posted + client.updated, ensure_ascii=False)
@@ -122,7 +121,7 @@ class TestProgressCardSetting:
         sink.append([IDLE_TEXT])
         fail_sink(sink)
         sink.close()
-        assert client.status_calls == ["processing", "active"]
+        assert client.status_calls == []
         assert client.posted == []
         assert client.updated == []
 
@@ -136,12 +135,9 @@ class TestProgressCardSetting:
         assert [item["elements"][0]["text"] for item in items] == ["coder", "└ 명령 실행 중"]
 
     def test_a_sink_without_a_card_ignores_card_calls(self) -> None:
-        client = StatusClient()
-        sink = StatusWithCardProgressSink(lambda: SlackAgentStatusProgressSink(client, "C1", "1.0"), None)
+        sink = NoProgressSink()
         sink.open(START_TEXT)
         sink.append(["x"])
-        sink.set_eta("곧")
-        sink.fail()
+        set_sink_eta(sink, "곧")
+        fail_sink(sink)
         sink.close()
-        assert client.status_calls == ["processing", "active"]
-        assert client.posted == []

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import threading
 import time
 from pathlib import Path
@@ -30,11 +29,9 @@ from slack_cli_agent.slack.progress import (
     MAX_LINES,
     FallbackProgressSink,
     ProgressStreamUnavailable,
-    SlackAgentStatusProgressSink,
     SlackProgressSink,
     SlackStreamingProgressSink,
     SlackTaskCardProgressSink,
-    StatusWithCardProgressSink,
 )
 
 
@@ -557,60 +554,31 @@ class TestTaskCardWorkers:
         assert len(client.updated) == 1
 
 
-class StatusClient(FakeClient):
-    def __init__(self, fail_status: bool = False, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.status_calls: list[str] = []
-        self._fail_status = fail_status
-
-    def api_call(self, method: str, json: dict[str, Any]) -> dict[str, Any]:
-        if self._fail_status:
-            raise SlackClientError("invalid_arguments")
-        assert method == "agents.sessions.setStatus"
-        self.status_calls.append(json["status"])
-        return {"ok": True}
-
-
-def _pill_and_card(client: StatusClient) -> StatusWithCardProgressSink:
-    return StatusWithCardProgressSink(
-        lambda: SlackAgentStatusProgressSink(client, "C1", "1.0"),
-        lambda: FallbackProgressSink(
-            lambda: SlackTaskCardProgressSink(client, "C1", "1.0"),
-            lambda: SlackProgressSink(client, "C1", "1.0"),
-        ),
+def _card(client: FakeClient) -> FallbackProgressSink:
+    return FallbackProgressSink(
+        lambda: SlackTaskCardProgressSink(client, "C1", "1.0"),
+        lambda: SlackProgressSink(client, "C1", "1.0"),
     )
 
 
-class TestStatusWithCardProgressSink:
-    def test_pill_and_card_are_open_together_and_both_come_down_on_close(self) -> None:
-        client = StatusClient()
-        sink = _pill_and_card(client)
+class TestCardWithPlainFallback:
+    def test_the_finished_card_stays_with_its_steps(self) -> None:
+        client = FakeClient()
+        sink = _card(client)
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
-        assert client.status_calls == ["processing"]
         assert _card_of(client.posted[0])["type"] == "task_card"
         assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
         sink.close()
-        assert client.status_calls == ["processing", "active"]
         assert client.deleted == []
         card = _card_of(client.updated[-1])
         assert card["status"] == "complete"
         assert card["title"] == DONE_TITLE
         assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
 
-    def test_failed_pill_leaves_the_card_running(self) -> None:
-        client = StatusClient(fail_status=True)
-        sink = _pill_and_card(client)
-        sink.open(START_TEXT)
-        sink.append(["파일 읽는 중"])
-        assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
-        sink.close()
-        assert client.deleted == []
-        assert _card_of(client.updated[-1])["status"] == "complete"
-
     def test_failed_request_leaves_the_card_as_error_with_its_steps(self) -> None:
-        client = StatusClient()
-        sink = _pill_and_card(client)
+        client = FakeClient()
+        sink = _card(client)
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
         sink.fail()
@@ -622,30 +590,19 @@ class TestStatusWithCardProgressSink:
         assert client.deleted == []
 
     def test_plain_fallback_lines_are_still_deleted_on_close(self) -> None:
-        client = StatusClient(fail_blocks=True)
-        sink = _pill_and_card(client)
+        client = FakeClient(fail_blocks=True)
+        sink = _card(client)
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
         sink.fail()
         sink.close()
         assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
 
-    def test_pill_without_a_thread_is_skipped_and_card_still_opens(self) -> None:
-        client = StatusClient()
-        sink = StatusWithCardProgressSink(
-            lambda: SlackAgentStatusProgressSink(client, "D1", ""),
-            lambda: SlackTaskCardProgressSink(client, "D1", ""),
-        )
-        sink.open(START_TEXT)
-        assert client.status_calls == []
-        assert len(client.posted) == 1
-
-    def test_rejected_card_falls_back_to_plain_lines_beside_the_pill(self) -> None:
-        client = StatusClient(fail_blocks=True)
-        sink = _pill_and_card(client)
+    def test_rejected_card_falls_back_to_plain_lines(self) -> None:
+        client = FakeClient(fail_blocks=True)
+        sink = _card(client)
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
-        assert client.status_calls == ["processing"]
         assert "blocks" not in client.posted[-1]
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중"
 
@@ -767,72 +724,6 @@ class TestFallbackProgressSink:
         sink.open(START_TEXT)
         assert client.started == []
         assert client.posted[0]["text"] == START_TEXT
-
-
-class _StatusClient:
-    def __init__(self, fail: bool = False) -> None:
-        self.calls: list[tuple[str, dict]] = []
-        self.fail = fail
-
-    def api_call(self, method: str, json: dict) -> dict:
-        self.calls.append((method, json))
-        if self.fail:
-            raise SlackClientError("invalid_arguments")
-        return {"ok": True}
-
-
-def test_agent_status_sink_turns_status_on_and_off_without_posting() -> None:
-    from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink
-
-    client = _StatusClient()
-    sink = SlackAgentStatusProgressSink(client, "C1", "111.1")
-    sink.open("확인하는 중")
-    sink.append(["파일 읽는 중"])
-    sink.close()
-    sink.close()
-    assert [c[1]["status"] for c in client.calls] == ["processing", "active"]
-    assert all(c[0] == "agents.sessions.setStatus" for c in client.calls)
-    assert client.calls[0][1] == {"channel_id": "C1", "thread_ts": "111.1", "status": "processing"}
-
-
-def test_agent_status_sink_needs_thread() -> None:
-    from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink
-
-    with pytest.raises(ProgressStreamUnavailable):
-        SlackAgentStatusProgressSink(_StatusClient(), "D1", "")
-
-
-def test_agent_status_rejected_falls_back() -> None:
-    from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink
-
-    backup = FakeSink()
-    sink = FallbackProgressSink(
-        lambda: SlackAgentStatusProgressSink(_StatusClient(fail=True), "C1", "111.1"),
-        lambda: backup,
-    )
-    sink.open("확인하는 중")
-    sink.append(["파일 읽는 중"])
-    sink.close()
-    assert backup.opened == ["확인하는 중"]
-    assert backup.lines == ["파일 읽는 중"]
-    assert backup.closed == 1
-
-
-def test_agent_status_logs_success_and_failure(caplog: pytest.LogCaptureFixture) -> None:
-    from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink
-
-    caplog.set_level(logging.INFO, logger="slack_cli_agent.slack.progress")
-    sink = SlackAgentStatusProgressSink(_StatusClient(), "C1", "111.1")
-    sink.open("확인하는 중")
-    sink.close()
-    assert "에이전트 상태 설정 : status=processing C1:111.1" in caplog.text
-    assert "에이전트 상태 설정 : status=active C1:111.1" in caplog.text
-
-    caplog.clear()
-    failing = SlackAgentStatusProgressSink(_StatusClient(fail=True), "C1", "111.1")
-    with pytest.raises(SlackClientError):
-        failing.open("확인하는 중")
-    assert "에이전트 상태 설정 실패 : status=processing C1:111.1 invalid_arguments" in caplog.text
 
 
 class SlowOpenSink(FakeSink):

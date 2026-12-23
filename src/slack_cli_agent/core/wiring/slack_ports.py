@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -30,10 +29,9 @@ from ...slack.participants import ThreadParticipants
 from ...slack.progress import (
     DeferredCardSink,
     FallbackProgressSink,
-    SlackAgentStatusProgressSink,
+    NoProgressSink,
     SlackProgressSink,
     SlackTaskCardProgressSink,
-    StatusWithCardProgressSink,
 )
 from ...slack.publisher import MessagePublisher
 from ...slack.reactions import (
@@ -112,26 +110,22 @@ class SlackPortsWiring:
         """Progress display, built for every bot. Which channels actually get
         one is the `progress` flag in channels.json, read per request.
 
-        The agent status shows whenever progress is on. The task card is a
-        separate `progress_card` channel setting; the card is posted at the
-        first real step. The rewrite sink replaces the card, so a workspace
-        that rejects task_card still gets the plain step lines."""
+        The task card is a separate `progress_card` channel setting, posted at
+        the first real step. Slack's agent status is not used: setting it on a
+        DM message opens that message's thread. The rewrite sink replaces the
+        card, so a workspace that rejects task_card still gets the plain step
+        lines."""
         app = self._app
 
-        def card_factory(channel: str, thread_ts: str) -> Callable[[], ProgressSink]:
+        def sink_factory(channel: str, thread_ts: str, _user: str) -> ProgressSink:
+            if not channel_progress_card_enabled(app._channels.get(channel)):
+                return NoProgressSink()
             # The finished card stays with its steps expanded; its title names
             # it the step record, not a second answer.
-            return lambda: DeferredCardSink(FallbackProgressSink(
+            return DeferredCardSink(FallbackProgressSink(
                 lambda: SlackTaskCardProgressSink(app._client, channel, thread_ts, app._profile.display_name),
                 lambda: SlackProgressSink(app._client, channel, thread_ts, app._profile.display_name),
             ))
-
-        def sink_factory(channel: str, thread_ts: str, _user: str) -> ProgressSink:
-            with_card = channel_progress_card_enabled(app._channels.get(channel))
-            return StatusWithCardProgressSink(
-                lambda: SlackAgentStatusProgressSink(app._client, channel, thread_ts),
-                card_factory(channel, thread_ts) if with_card else None,
-            )
 
         def build() -> ProgressCoordinator:
             return ProgressCoordinator(

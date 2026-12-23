@@ -1,10 +1,7 @@
 """Shows progress as one Slack message while the engine runs.
 
-Four implementations, picked at runtime rather than by config:
+Three implementations, picked at runtime rather than by config:
 
-- SlackAgentStatusProgressSink turns on Slack's agent status (a "<app> is working"
-  line) and off again. Nothing is posted to the thread. This is what
-  the bot uses first.
 - SlackTaskCardProgressSink posts a task_card block and rewrites it with
   chat.update. The card carries the current step as its title and the
   finished steps as a bulleted list.
@@ -28,7 +25,6 @@ rather than as an answer.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import uuid
@@ -262,60 +258,6 @@ class SlackTaskCardProgressSink:
         }
 
 
-class SlackAgentStatusProgressSink:
-    """One request's progress shown as Slack's agent status.
-
-    Puts nothing in the thread: agents.sessions.setStatus turns on the
-    status line Slack draws under the thread and turns it off again, so
-    the thread ends up holding the answer alone without a delete.
-
-    The status takes only Slack's own values (active, processing,
-    suspended, closed); a free-text step label comes back as
-    invalid_arguments, so append() is a no-op and the step lines are not
-    shown. Needs the app's agent feature;
-    a workspace without it raises on open() and FallbackProgressSink drops
-    to the task card.
-    """
-
-    def __init__(self, client: Any, channel: str, thread_ts: str) -> None:
-        if not thread_ts:
-            raise ProgressStreamUnavailable(f"상태를 걸 스레드가 없다 : {channel}")
-        self._client = client
-        self._channel = channel
-        self._thread_ts = thread_ts
-        self._on = False
-
-    def open(self, text: str) -> None:
-        self._set("processing")
-        self._on = True
-
-    def append(self, lines: Sequence[str]) -> None:
-        return None
-
-    def close(self) -> None:
-        if not self._on:
-            return
-        self._on = False
-        # A status left on is worse reported than raised; _set already logged it.
-        with contextlib.suppress(Exception):
-            self._set("active")
-
-    def _set(self, status: str) -> None:
-        try:
-            self._client.api_call("agents.sessions.setStatus", json={
-                "channel_id": self._channel,
-                "thread_ts": self._thread_ts,
-                "status": status,
-            })
-        except SLACK_CALL_ERRORS as exc:
-            log.warning(
-                "에이전트 상태 설정 실패 : status=%s %s:%s %s",
-                status, self._channel, self._thread_ts, exc,
-            )
-            raise
-        log.info("에이전트 상태 설정 : status=%s %s:%s", status, self._channel, self._thread_ts)
-
-
 class ProgressStreamUnavailable(RuntimeError):
     """Raised when this request has nowhere to stream into.
 
@@ -474,8 +416,7 @@ class FallbackProgressSink:
 class DeferredCardSink:
     """Holds the card back until there is a real step line.
 
-    The start and idle lines only say the bot is working, which the agent
-    status already shows, so they never reach the card.
+    The start and idle lines name no step, so they never reach the card.
     """
 
     def __init__(self, card: ProgressSink) -> None:
@@ -509,58 +450,14 @@ class DeferredCardSink:
             self._card.close()
 
 
-class StatusWithCardProgressSink:
-    """Agent status and the step card shown together.
-
-    The status line says the bot is working; the card, built by card_factory,
-    carries the step lines. A None card_factory means no card: the status
-    alone shows the request is running. A status that cannot be set is dropped for the
-    rest of the request and the card carries on alone, so losing the agent
-    feature costs the status line and nothing else. card_factory's own
-    fallback (card to plain lines) is left to the sink it returns.
-    """
-
-    def __init__(
-        self,
-        status_factory: Callable[[], ProgressSink],
-        card_factory: Callable[[], ProgressSink] | None,
-    ) -> None:
-        self._status: ProgressSink | None
-        try:
-            self._status = status_factory()
-        except _SINK_ERRORS as exc:  # see ProgressSink
-            log.debug("에이전트 상태를 쓸 수 없다, 카드만 연다 : %s", exc)
-            self._status = None
-        self._card: ProgressSink | None = card_factory() if card_factory is not None else None
+class NoProgressSink:
+    """Shows nothing. For a channel with the step card off, whose log hook still runs."""
 
     def open(self, text: str) -> None:
-        if self._status is not None:
-            try:
-                self._status.open(text)
-            except _SINK_ERRORS as exc:
-                log.info("에이전트 상태 실패, 카드만 쓴다 : %s", exc)
-                self._status = None
-        if self._card is not None:
-            self._card.open(text)
+        return None
 
     def append(self, lines: Sequence[str]) -> None:
-        if self._card is not None:
-            self._card.append(lines)
-
-    def fail(self) -> None:
-        if self._card is not None:
-            fail_sink(self._card)
-
-    def set_eta(self, text: str, *, final: bool = False) -> None:
-        if self._card is not None:
-            set_sink_eta(self._card, text, final=final)
+        return None
 
     def close(self) -> None:
-        # Both are closed even if the first raises: a status left on or a card
-        # left standing is worse than a swallowed error.
-        try:
-            if self._status is not None:
-                self._status.close()
-        finally:
-            if self._card is not None:
-                self._card.close()
+        return None

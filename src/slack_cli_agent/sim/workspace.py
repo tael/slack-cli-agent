@@ -336,9 +336,6 @@ class SimWorkspace:
             return SimResponse(ok=True)
         return getattr(self, name)(**dict(params or json or {}))  # type: ignore[no-any-return]
 
-    def agents_sessions_setStatus(self, **_: Any) -> SimResponse:
-        return SimResponse(ok=True)
-
     def _record_unknown(self, name: str) -> None:
         with self._lock:
             if name not in self.unknown_calls:

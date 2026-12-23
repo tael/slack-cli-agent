@@ -189,9 +189,8 @@ class ChannelConfig:
     """Whether to show progress for long-running work. A channel that wants a
     quiet thread turns it off."""
     progress_card: bool = DEFAULT_PROGRESS_CARD
-    """Whether progress also posts the step card next to the agent status. The
-    card appears only once there is a real step. Turning it off keeps the
-    status line and the log hook."""
+    """Whether progress posts the step card. The card appears only once there is
+    a real step. Turning it off keeps the log hook."""
     bot_mentions: bool = False
     """Whether this bot may call another bot by mention. Off by default: a
     mention another bot posts wakes this one, so two bots naming each other
