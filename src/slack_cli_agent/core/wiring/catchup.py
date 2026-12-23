@@ -4,10 +4,12 @@ the retry of channels that could not be swept."""
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ...engine.mcp_health import broken_mcp_servers
+from ...guard.finish_env_diff import alert_loosened
 from ...reliability.catchup import CatchupService, RetryStatus, StuckCause
 from ...reliability.connection import ConnectionCatchupCoordinator
 from ...reliability.outage import OutageTracker
@@ -120,12 +122,23 @@ class CatchupWiring:
         loop instead would hold the first claim back.
         """
         catchup = StartupCatchup(lambda: self.startup_tick(worker))
+        alert = StartupCatchup(self.alert_loosened_env, passes=1)
+
+        def tick() -> None:
+            alert.tick()
+            catchup.tick()
+
         return PeriodicRunner(
-            catchup.tick,
+            tick,
             self._app._settings.catchup_grace_sec + 5,
             name="startup_catchup",
             initial_delay_sec=0.0,
         )
+
+    def alert_loosened_env(self) -> None:
+        app = self._app
+        if app._profile.owner_user_id:
+            alert_loosened(os.environ, app._notify_owner)
 
     def startup_tick(self, worker: Worker) -> None:
         report = worker.catch_up(self._app.channel_ids())

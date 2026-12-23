@@ -22,6 +22,7 @@ from ..engine.environment import ACCOUNT_PIN_ENV
 from ..engine.invokers import EngineInvoker
 from ..engine.tool_selection import ToolSelection
 from ..guard import pending_ledger as _ledger
+from ..guard.finish_env_diff import VERIFY_ONE_BLOCK_TIERS
 from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
 from ..guard.lite import LITE_OPEN_ENV
 from ..guard.lite_change import OWNER_TIERS
@@ -214,7 +215,7 @@ class EngineEnvMixin:
         }
 
     #: Tiers whose turn the Stop hook's model verify blocks at most once.
-    VERIFY_ONE_BLOCK_TIERS: frozenset[str] = frozenset({"owner_trusted", "owner"})
+    VERIFY_ONE_BLOCK_TIERS: frozenset[str] = VERIFY_ONE_BLOCK_TIERS
 
     def _verify_cap_env(self, tier: str) -> dict[str, str]:
         """SCA_FINISH_VERIFY_MAX_BLOCKS for guard/finish_review

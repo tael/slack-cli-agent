@@ -78,6 +78,7 @@ def _blind(name: str, note: str) -> Entry:
 SUPPORT: tuple[str, ...] = (
     "__init__.py",
     "base.py",
+    "finish_env_diff.py",
     "pipeline.py",
     "hookkit.py",
     "repeat_deny.py",

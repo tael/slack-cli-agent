@@ -48,6 +48,7 @@ from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control
 from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent, plan_prestart
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
+from slack_cli_agent.guard.finish_env_diff import loosened
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     RULE_SPECS,
@@ -509,6 +510,16 @@ def _log_decision(
         })
 
 
+def _log_loosened_env(state_dir: Path | None, session_id: object) -> None:
+    """Records the env overrides under which this Stop is reviewed more loosely than by default."""
+    with contextlib.suppress(Exception):
+        found = loosened(os.environ)
+        if found:
+            _log_verify(state_dir, {
+                "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""), "env_loosened": found,
+            })
+
+
 def _record_ledger(state_dir: Path | None, session_id: object, answer: str) -> None:
     """The shipped answer's open items become the next turn's ledger. An
     `[[ASK]]` answer waits on an approval the owner gives, so it leaves none."""
@@ -667,6 +678,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         turn = replace(turn, knowledge=knowledge)
 
     state_dir = _state_dir(payload)
+    _log_loosened_env(state_dir, session_id)
     turn = replace(
         turn,
         short_call=short_call(os.environ),

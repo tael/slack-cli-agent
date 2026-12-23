@@ -10,6 +10,9 @@ rules:
       # issue_comment re-triggers a review. The gate job lets only commenters with
       # write access through and the review job never checks out fork code.
       - claude-review.yml
+      # pull_request_target keeps the gate on the default branch. The job checks out
+      # that branch only and reads the pull request through the API as data.
+      - guard-gate.yml
   artipacked:
     ignore:
       # The review action runs git in this checkout, so credentials stay as they are.
