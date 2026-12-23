@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import ClassVar, TextIO
@@ -10,6 +11,8 @@ from typing import ClassVar, TextIO
 from .config.operator_mcp import inherit_operator_mcp
 from .config.paths import default_profile_dirs
 from .config.profile import Profile
+from .engine.claude_sdk import SDK_OPTION
+from .guard.claude_call import export_sdk_calls
 
 
 class CliCommand(ABC):
@@ -59,6 +62,7 @@ class ProfileAwareCommand(CliCommand):
     def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
         search_dirs = _search_dirs(args.profile_dir)
         profile = inherit_operator_mcp(Profile.load(args.profile, search_dirs))
+        export_sdk_calls(profile.primary_engine.options.get(SDK_OPTION) is True, os.environ)
         return self.execute_with_profile(profile, args, stdout)
 
     @abstractmethod

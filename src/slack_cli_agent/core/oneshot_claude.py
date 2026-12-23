@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..guard.claude_call import HelperProcess, start_claude
+
 #: A one-shot run reads its own cache write back never, and the auto-memory
 #: index of the work directory is not its input.
 ONE_SHOT_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
@@ -72,7 +74,7 @@ class OneShotClaude:
             *(["--json-schema", json.dumps(json_schema)] if json_schema is not None else []),
         ]
         self._lock = threading.Lock()
-        self._proc: subprocess.Popen[str] | None = None
+        self._proc: HelperProcess | None = None
         self._cancelled = False
 
     @property
@@ -90,15 +92,14 @@ class OneShotClaude:
             if self._cancelled:
                 return OneShotResult(cancelled=True)
             try:
-                self._proc = self._popen(
-                    self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, start_new_session=True, env=self._env, cwd=self._cwd,
+                self._proc = start_claude(
+                    self._command, env=self._env, timeout=self._timeout, cwd=self._cwd, popen=self._popen,
                 )
             except OSError as exc:
                 return OneShotResult(error=type(exc).__name__, elapsed_sec=time.monotonic() - started)
             proc = self._proc
         try:
-            out, _ = proc.communicate(input=self._prompt, timeout=self._timeout)
+            out, _ = proc.communicate(self._prompt, timeout=self._timeout)
         except subprocess.TimeoutExpired:
             self._kill_group(proc)
             proc.communicate()
@@ -121,7 +122,7 @@ class OneShotClaude:
             self._kill_group(proc)
 
     @staticmethod
-    def _kill_group(proc: subprocess.Popen[str]) -> None:
+    def _kill_group(proc: HelperProcess) -> None:
         for attempt in range(KILL_GROUP_ROUNDS):
             if attempt:
                 time.sleep(KILL_GROUP_GAP_SEC)

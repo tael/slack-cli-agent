@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..guard.process_group import run_in_group
+from ..guard.claude_call import run_claude
 from .gitcheckout import GitRunner
 
 log = logging.getLogger(__name__)
@@ -139,7 +139,7 @@ def run_model(prompt: str, timeout: float) -> str:
         "",
     ]
     env = {**os.environ, "DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    done = run_in_group(cmd, input_text=prompt, timeout=timeout, env=env)
+    done = run_claude(cmd, input_text=prompt, timeout=timeout, env=env)
     if done.returncode != 0:
         raise subprocess.SubprocessError(f"모델 호출 종료 코드 {done.returncode}")
     return done.stdout

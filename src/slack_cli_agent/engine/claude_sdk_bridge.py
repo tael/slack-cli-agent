@@ -186,8 +186,12 @@ class SdkRun(Transport):
 def run_turn(
     launch: Launch, prompt: str, on_stdout_line: Callable[[str], None] | None = None,
 ) -> StreamedProcess:
-    """One process per turn. A process that ended before taking the prompt is returned with its exit code."""
-    run = SdkRun(launch, on_stdout_line)
+    """One process per turn."""
+    return finish_turn(SdkRun(launch, on_stdout_line), prompt)
+
+
+def finish_turn(run: SdkRun, prompt: str) -> StreamedProcess:
+    """Hands the prompt over and collects. A process that ended before taking it is returned with its exit code."""
     delivered = False
     try:
         run.send_prompt(prompt)

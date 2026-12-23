@@ -44,6 +44,7 @@ from typing import Any
 from slack_cli_agent.core.markers import strip_control_tags
 from slack_cli_agent.guard import finish_checks, vocab
 from slack_cli_agent.guard import review_rules as rules
+from slack_cli_agent.guard.claude_call import run_claude
 from slack_cli_agent.guard.finish_checks import (
     _CURRENT_SLACK_LINE_RE,
     _DOC_PATH_RE,
@@ -107,7 +108,6 @@ from slack_cli_agent.guard.finish_checks import (
 )
 from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.pretool.plan_gate import GUIDE_RULE, OUTPUT_DROP, OUTPUT_KEEP, guide_section, intake_view
-from slack_cli_agent.guard.process_group import run_in_group
 
 __all__ = [
     "CODE_MARKERS_FILE",
@@ -475,7 +475,7 @@ class ModelClaimVerifier:
 def _run_killable(
     cmd: Sequence[str], *,
     input: str | None,  # noqa: A002 - subprocess.run's name
-    capture_output: bool, text: bool, timeout: float | None,
+    capture_output: bool, text: bool, timeout: float,
     env: Mapping[str, str] | None,
 ) -> subprocess.CompletedProcess[str]:
     """subprocess.run that kills the whole process group on timeout.
@@ -483,8 +483,8 @@ def _run_killable(
     subprocess.run kills only the direct child and leaves claude's own
     children running, which keeps the hook waiting past the timeout.
     """
-    del capture_output  # always captured
-    return run_in_group(cmd, input_text=input, timeout=timeout, env=env, text=text)
+    del capture_output, text  # always captured as text
+    return run_claude(cmd, input_text=input or "", timeout=timeout, env=env)
 
 
 def resolve_verify_settings(env: Mapping[str, str]) -> tuple[bool, str]:
