@@ -106,8 +106,8 @@ remote_state() {
 }
 
 dev() { git -C "$DEV_DIR" "$@"; }
-# The script's own git calls skip the hooks: post-checkout runs bd, whose
-# failure would fail a checkout that has already moved the tree.
+# The script's own git calls skip the hooks: reference-transaction would refuse
+# to move main to a rollback target that only a tag or this checkout holds.
 ops() { git -C "$OPS_DIR" -c core.hooksPath=/dev/null "$@"; }
 
 begin "대상 커밋 확인"

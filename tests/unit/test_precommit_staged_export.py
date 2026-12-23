@@ -56,7 +56,7 @@ def _repo(tmp_path: Path) -> Path:
 
 
 def _commit(repo: Path) -> subprocess.CompletedProcess[str]:
-    # A PATH without bd keeps the beads block of the hook out of the test.
+    # A minimal PATH keeps the developer's shell tools out of the hook run.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["PATH"] = f"{Path(shutil.which('git') or '/usr/bin/git').parent}:/usr/bin:/bin"
     return subprocess.run(
@@ -110,7 +110,30 @@ def test_a_commit_that_stages_nothing_skips_the_export(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
 
 
-def test_the_beads_markers_stay_in_the_hook() -> None:
-    text = HOOK.read_text(encoding="utf-8")
-    assert "--- BEGIN BEADS INTEGRATION" in text
-    assert "--- END BEADS INTEGRATION" in text
+def _tracked_hooks() -> list[Path]:
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z", ".beads/hooks"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=CEILING_SEC,
+        ).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        # An export has no .git, and holds only tracked files.
+        return sorted(HOOK.parent.iterdir())
+    return sorted(REPO_ROOT / name for name in out.split("\0") if name)
+
+
+def test_the_tracked_hooks_are_the_project_gates_only() -> None:
+    names = [path.name for path in _tracked_hooks()]
+    assert names == ["commit-msg", "pre-commit", "pre-push", "reference-transaction"]
+
+
+def test_every_tracked_hook_is_executable_and_free_of_beads() -> None:
+    for hook in _tracked_hooks():
+        assert os.access(hook, os.X_OK), hook.name
+        text = hook.read_text(encoding="utf-8")
+        assert "BEADS" not in text, hook.name
+        assert "bd hooks" not in text, hook.name
