@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ..guard import plan_agent
+from ..guard import main_direct, plan_agent
 from ..guard.plan_start import BRANCH_RULE, SHORT_RULE
 from .sections import CompositionContext, PromptSection, flow_applies
 
@@ -20,6 +20,22 @@ FLOW_MAIN_ONLY_LINES = (
     "- 갈래는 메인이 도구 호출을 묶어 부른다\n"
 )
 
+
+#: Step 3 lines of a single-loop turn (guard/main_direct), followed by the
+#: worker list of flow_delegation_note.md.
+FLOW_MAIN_DIRECT_LINES = (
+    "- 의존이 없는 조회는 첫 응답에 전부 묶어 메인이 직접 부른다. Read, Grep, Glob, 조회용 Bash, 웹과 MCP 조회가 "
+    "여기에 든다. 원천이 셋이면 한 응답에 도구 호출 셋 이상을 함께 낸다. "
+    "한 원천을 다 본 뒤 다음 원천으로 넘어가지 않는다\n"
+    "- 앞 결과가 있어야 정해지는 조회만 다음 응답으로 미룬다. 요청을 채울 만큼 나오면 바로 답한다\n"
+    "- 작업자는 읽을 파일이 많거나 오래 걸리는 조사, 쓰기, 커밋·푸시처럼 실행이 필요한 일에만 부른다. "
+    "명령 몇 번으로 끝나는 조회는 맡기지 않는다\n"
+    "- 조회는 병렬로 돌리고 쓰기는 한 흐름에 둔다. 같은 파일에 두 갈래가 쓰지 않게 한다\n"
+    "- 작업자 지시문에는 target:, stop_condition:, output_format: 세 줄과 목표, 금지 조건을 적는다. "
+    "서로 독립인 작업자는 한 응답에 함께 띄우고 `run_in_background` 는 false 로 둔다\n"
+    "- 작업자 고르기\n"
+)
+_WORKER_LINE = re.compile(r'^\s+- .*subagent_type="\w+"')
 
 #: Slot in flow_note.md for PLANNER_FIRST_LINE; a state-dir copy without it gets the line appended.
 PLANNER_SLOT = "PLANNER_FIRST"
@@ -55,6 +71,12 @@ def registered_lines(text: str, workers: tuple[str, ...]) -> str:
     )
 
 
+def single_loop_lines(delegation_note: str) -> str:
+    """The single-loop step 3: its own rules, then the note's one-line worker entries."""
+    workers = [line for line in delegation_note.splitlines() if _WORKER_LINE.match(line)]
+    return FLOW_MAIN_DIRECT_LINES + "".join(f"{line}\n" for line in workers)
+
+
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
@@ -64,11 +86,12 @@ class FlowSection(PromptSection):
     delegation lines (flow_delegation_note.md) only on a turn whose tool list
     has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
     the same flow_applies.
-    `enabled` comes from the profile setting `plan_flow`.
+    `enabled` comes from the profile setting `plan_flow`, `main_direct` from `main_direct_reads`.
     """
 
-    def __init__(self, enabled: bool = True) -> None:
+    def __init__(self, enabled: bool = True, *, main_direct: bool = False) -> None:
         self._enabled = enabled
+        self._main_direct = main_direct
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return self._enabled and flow_applies(
@@ -84,6 +107,8 @@ class FlowSection(PromptSection):
             library.text("FLOW_DELEGATION_NOTE").rstrip("\n") + "\n"
             if ctx.delegation else FLOW_MAIN_ONLY_LINES
         )
+        if main_direct.applies(self._main_direct, ctx.turn_tier, ctx.delegation):
+            lines = single_loop_lines(lines)
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
         slot = f"<<{PLANNER_SLOT}>>\n"

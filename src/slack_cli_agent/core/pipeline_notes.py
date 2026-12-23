@@ -50,7 +50,7 @@ def reach_under(
 
 
 def tier_note_retarget(
-    principal: Principal, tier: str, delegation: bool = False,
+    principal: Principal, tier: str, delegation: bool = False, main_direct: bool = False,
 ) -> Callable[[EngineRequest, EngineCapabilities], EngineRequest]:
     """Rewrites the tier note for the engine that actually runs the request.
 
@@ -60,7 +60,7 @@ def tier_note_retarget(
     A request carries only two possible notes, read-only or its acting tools,
     so whichever is not the running engine's is replaced by the one that is.
     """
-    section = TurnTierSection()
+    section = TurnTierSection(main_direct)
 
     def note(reach: tuple[bool, tuple[str, ...]]) -> str:
         return section.render(CompositionContext(

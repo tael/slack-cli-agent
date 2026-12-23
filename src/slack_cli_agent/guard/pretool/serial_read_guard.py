@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import (
         delegation_enabled,
@@ -58,7 +58,7 @@ try:
     )
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import (
         delegation_enabled,
@@ -185,7 +185,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if verdict != "deny":
         return None
     return hookkit.GuardResult(
-        deny=build_reason(run, delegation_enabled()),
+        deny=build_reason(run, delegation_enabled() and not main_direct.enabled()),
         rule_id="serial_read_run",
         match=f"count={run} limit={int(_env_number('SERIAL_READ_RUN', DEFAULT_RUN))}",
     )

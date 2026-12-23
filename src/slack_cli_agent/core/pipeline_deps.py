@@ -85,6 +85,8 @@ class PlanOptions:
     plan_effort: str = ""
     # True opens the lite type to the real path (SCA_LITE_OPEN).
     lite_open: bool = False
+    # The main runs lookups itself on an owner or delegated turn (guard/main_direct).
+    main_direct_reads: bool = False
     # Env of the single-change lite path (guard/lite_change.env_for); empty keeps it closed.
     lite_change_env: Mapping[str, str] = field(default_factory=dict)
     # Which router workflows branch onto an existing path (routing/route_activation); default none.

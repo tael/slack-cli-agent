@@ -439,6 +439,9 @@ class RuntimeSettings:
     # An owner DM that is only a greeting is answered by one short tool-less haiku call, without the
     # engine session, planner, retrieval or model review (core/greeting). A failed call takes the usual path.
     greeting_fast_path: bool = True
+    # On an owner or delegated turn that has workers, the main runs lookups itself, several in one response,
+    # and keeps workers for long or wide work (guard/main_direct). Off sends every call to a worker.
+    main_direct_reads: bool = True
     # Workflow ids of the rule router (routing/workflow_router) that branch the turn onto an existing
     # path (routing/route_activation). Empty keeps the router record-only.
     route_active: tuple[str, ...] = ()

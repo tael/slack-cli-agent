@@ -456,6 +456,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # The turn's tool list has Agent or Task, so guard hooks and the
         # planner may name the profile's subagents.
         "AGENT_DELEGATION",
+        # guard/main_direct: tools the turn's workers hold, whose lookups the main may run itself.
+        "SCA_MAIN_DIRECT",
         # guard/pretool/main_direct_guard: paths of this request's attached images.
         "SCA_ATTACHED_IMAGES",
         # guard/pretool/plan_gate: the bot's skill names, so skill branches go to a worker that runs them.

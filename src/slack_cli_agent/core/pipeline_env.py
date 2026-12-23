@@ -21,6 +21,7 @@ from ..engine.base import (
 from ..engine.environment import ACCOUNT_PIN_ENV
 from ..engine.invokers import EngineInvoker
 from ..engine.tool_selection import ToolSelection
+from ..guard import main_direct
 from ..guard import pending_ledger as _ledger
 from ..guard.finish_env_diff import VERIFY_ONE_BLOCK_TIERS
 from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
@@ -142,6 +143,7 @@ class EngineEnvMixin:
         _plan_intake_inject: bool
         _plan_steps: bool
         _lite_open: bool
+        _main_direct_reads: bool
         _lite_env: Mapping[str, str]
         _route_activation: RouteActivation
         _plan_skills_dir: Path | None
@@ -325,25 +327,35 @@ class EngineEnvMixin:
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
         return self._plan_sources(tools, skills)
 
-    def _delegation_env(self, tools: ToolSelection) -> dict[str, str]:
+    def _delegation_env(self, tools: ToolSelection, tier: str = "") -> dict[str, str]:
         """AGENT_DELEGATION for the guard hooks and the planner, set when
-        _can_delegate. Independent of PLAN_GATE."""
+        _can_delegate, and MAIN_DIRECT_ENV on a single-loop turn. Independent of PLAN_GATE."""
         if not self._can_delegate(tools):
             return {}
         # The names let the planner offer only workers this profile registers
         # (plan_start.registered_workers).
-        return {AGENT_DELEGATION_ENV: ",".join(self._worker_names()) or "1"}
+        agents = self._workers()
+        env = {AGENT_DELEGATION_ENV: ",".join(agents) or "1"}
+        if main_direct.applies(self._main_direct_reads, tier, True):
+            env[main_direct.MAIN_DIRECT_ENV] = main_direct.env_value(
+                agents, with_skill=main_direct.SKILL_TOOL in tools.names,
+                mcp=tuple(name for name in tools.names if name.startswith("mcp__")),
+            )
+        return env
 
     def _worker_names(self) -> tuple[str, ...]:
         """The subagent names of the engine's profile; () on a test double."""
+        return tuple(self._workers())
+
+    def _workers(self) -> Mapping[str, Any]:
         engine = self._engine
         if not isinstance(engine, AgentTableEngine):
-            return ()
+            return {}
         try:
             agents = engine.agent_table()
         except (AttributeError, ConfigError):
-            return ()
-        return tuple(agents) if isinstance(agents, Mapping) else ()
+            return {}
+        return agents if isinstance(agents, Mapping) else {}
 
     def _owner_name(self) -> str:
         if not self._owner_user_id:

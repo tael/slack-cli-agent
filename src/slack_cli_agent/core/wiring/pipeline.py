@@ -80,7 +80,7 @@ class PipelineWiring:
                     plan_result=app._read_plan_result, plan_file=app._plan_file_path,
                     plan_prestart=app._settings.plan_prestart, plan_effort=app._settings.plan_effort,
                     plan_prestart_wait=app._settings.plan_prestart_wait,
-                    lite_open=app._settings.lite_open,
+                    lite_open=app._settings.lite_open, main_direct_reads=app._settings.main_direct_reads,
                     lite_change_env=lite_change.env_for(
                         app._settings.lite_change_open, {"channels.json": app._profile.paths.channels}, sys.executable,
                     ),

@@ -38,14 +38,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, main_direct, plan_agent
     from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, main_direct, plan_agent
     from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
@@ -189,6 +189,8 @@ def decide(
         return "off", None
     if plan_gate.threshold_from_env() <= 0 or not plan_gate.delegation_from_env():
         return "off", None
+    if main_direct.enabled():
+        return "single_loop", None
     if data.get("agent_id"):
         return "subagent", None
     name = str(data.get("tool_name") or "")

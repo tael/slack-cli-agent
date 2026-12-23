@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from slack_cli_agent.guard import hookkit, lite_change
+    from slack_cli_agent.guard import hookkit, lite_change, main_direct
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite_change
+    from slack_cli_agent.guard import hookkit, lite_change, main_direct
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_gate"
@@ -528,6 +528,8 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
     if plan is None:
         return "no_plan", ""
     delegation = delegation_from_env()
+    # A single-loop main runs the plan's lookups itself; approval steps still go to the executor.
+    assign = delegation and not main_direct.enabled()
     status = plan.get("status")
     if status == "pending":
         return "pending", ""
@@ -557,8 +559,8 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
         pass
     finally:
         os.close(fd)
-    force = force_parallel_from_env() or delegation
-    body = render_compact(plan) if compact else render(plan, delegation, force, intake)
+    force = force_parallel_from_env() or assign
+    body = render_compact(plan) if compact else render(plan, assign, force, intake)
     return "inject", "\n\n".join(part for part in (body, steps) if part)
 
 

@@ -230,7 +230,7 @@ class RequestPipeline(
         self._plan_workflows = dict(plan.plan_workflows or {})
         self._plan_intake, self._plan_prestart_wait = plan.plan_intake, plan.plan_prestart_wait
         self._plan_refine, self._plan_effort = plan.plan_refine, plan.plan_effort
-        self._plan_intake_inject = plan.plan_intake_inject
+        self._plan_intake_inject, self._main_direct_reads = plan.plan_intake_inject, plan.main_direct_reads
         self._plan_steps = plan.plan_steps
         self._plan_skills_dir = plan.plan_skills_dir
         self._plan_intake_check = plan.plan_intake_check
@@ -536,7 +536,7 @@ class RequestPipeline(
                     ctx.channel, config, tier,
                     advisor_active=self._advisor_active(ctx, principal, config, delegation),
                 ),
-                **self._plan_gate_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools),
+                **self._plan_gate_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools, tier),
                 **self._verify_cap_env(tier), **self._steering_env(tier),
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn

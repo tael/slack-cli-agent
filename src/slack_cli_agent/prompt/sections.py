@@ -14,7 +14,7 @@ from .code_terms import CODE_TERM_NOTE
 from .knowledge import KNOWLEDGE_FIXED, KNOWLEDGE_FIXED_COMMON
 from .owner_rules import OWNER_SELF_RESOLVE as OWNER_SELF_RESOLVE
 from .self_lookup import VENV_LOOKUP_NOTE
-from .turn_reach import reach_note
+from .turn_reach import SingleLoopAware, reach_note
 
 if TYPE_CHECKING:
     from ..config.profile import Profile
@@ -1074,7 +1074,7 @@ TIER_NOTES: Mapping[str, str] = {
     TurnTier.READONLY: "조회 전용 점검 턴",
 }
 
-class TurnTierSection(PromptSection):
+class TurnTierSection(SingleLoopAware, PromptSection):
     """States this turn's permission tier on every turn.
 
     The model only sees the tools it got, so without this it reads a tool out
@@ -1093,7 +1093,7 @@ class TurnTierSection(PromptSection):
         return ctx.turn_tier in TIER_NOTES
 
     def render(self, ctx: CompositionContext) -> str:
-        reach = reach_note(ctx.turn_reads_only, ctx.turn_acting_tools, ctx.delegation)
-        lookup = self._LOOKUP_DELEGATED if ctx.delegation else self._LOOKUP_FIRST
+        reach = reach_note(ctx.turn_reads_only, ctx.turn_acting_tools, ctx.delegation, self.single_loop(ctx))
+        lookup = self._LOOKUP_DELEGATED if ctx.delegation and not self.single_loop(ctx) else self._LOOKUP_FIRST
         rule = self._RULE if ctx.is_chat else f"{self._RULE}. {lookup}"
         return f"[이 턴 권한 : {TIER_NOTES[ctx.turn_tier]}. {reach}. {rule}]"

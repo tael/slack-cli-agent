@@ -33,6 +33,7 @@ class WarmStageMixin:
     _retrieval_config: Callable[[], RetrievalConfig] | None
     _retrieval_index: IndexCache
     _composer: Any
+    _main_direct_reads: bool
 
     if TYPE_CHECKING:
         def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
@@ -116,7 +117,7 @@ class WarmStageMixin:
             request, prompt="" if prompt is None else with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge, engine_env=self._engine_env_with_guidance(turn),
-            retarget=tier_note_retarget(turn.principal, tier, delegation),
+            retarget=tier_note_retarget(turn.principal, tier, delegation, self._main_direct_reads),
         )
 
     def _finish_prepare(self, turn: _Turn) -> _Turn:

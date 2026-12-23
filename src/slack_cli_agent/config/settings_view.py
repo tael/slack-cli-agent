@@ -56,6 +56,7 @@ READABLE_SETTINGS: Mapping[str, Callable[[Any], bool]] = {
     "fast_ack_min_chars": _number,
     "mid_turn_steering": _flag,
     "greeting_fast_path": _flag,
+    "main_direct_reads": _flag,
 }
 
 
