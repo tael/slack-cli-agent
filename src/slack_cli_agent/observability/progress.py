@@ -31,6 +31,8 @@ START_TEXT = "작업 중"
 # Emitted when there's been no new tool call for a while, so a long
 # generation-only stretch doesn't look like it stalled.
 IDLE_TEXT = "아직 작업 중"
+# Label for the engine writing its reply, which is not a step of work.
+WRITING_TEXT = "답 쓰는 중"
 DEFAULT_LABEL = "확인하는 중"
 
 # Step ledger label as written by progress_hook.step_label: "2/5 <title>".
@@ -75,8 +77,8 @@ TOOL_LABELS: Sequence[tuple[str, str]] = (
     ("file_change", "파일 고치는 중"),
     ("web_search", "웹 찾는 중"),
     ("mcp_tool_call", "조회 중"),
-    ("agent_message", "답 쓰는 중"),
-    ("agent_response", "답 쓰는 중"),
+    ("agent_message", WRITING_TEXT),
+    ("agent_response", WRITING_TEXT),
     # agy: step_update.tool_name. The first matching prefix wins, so browser_subagent must come before browser_.
     ("browser_subagent", "따로 조사 돌리는 중"),
     ("invoke_subagent", "따로 조사 돌리는 중"),
@@ -301,8 +303,8 @@ def channel_progress_enabled(config: ChannelConfig | None) -> bool:
 
 
 def channel_progress_card_enabled(config: ChannelConfig | None) -> bool:
-    """Whether the step card is posted. Read from its own key, so a channel
-    that sets progress=true still gets no card unless it asks for one."""
+    """Whether the step card may be posted. Read from its own key, so a channel
+    can drop the card and keep the agent status."""
     if config is None:
         return ChannelConfig(channel_id="").progress_card
     return bool(config.progress_card)

@@ -38,7 +38,14 @@ from typing import Any
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 from ..core.channel_kind import is_direct_message_channel
-from ..observability.progress import ProgressSink, WorkerLine, fail_sink, set_sink_eta
+from ..observability.progress import (
+    IDLE_TEXT,
+    WRITING_TEXT,
+    ProgressSink,
+    WorkerLine,
+    fail_sink,
+    set_sink_eta,
+)
 
 log = logging.getLogger(__name__)
 
@@ -457,6 +464,43 @@ class FallbackProgressSink:
         # Replayed before open() so the new card's first post carries it.
         set_sink_eta(self._sink, self._eta)
         self._sink.open("\n".join(self._lines))
+
+
+class StepsOnlyProgressSink:
+    """Posts the wrapped display at the first step of work, holding only steps.
+
+    The agent status already says the bot is working, so the start and idle
+    lines are dropped, and a turn that does no work posts nothing.
+    """
+
+    def __init__(self, sink: ProgressSink) -> None:
+        self._sink = sink
+        self._opened = False
+
+    def open(self, text: str) -> None:
+        """Nothing to post yet: the first line only says the bot is working."""
+
+    def append(self, lines: Sequence[str]) -> None:
+        steps = [line for line in lines if line != IDLE_TEXT]
+        if not self._opened:
+            if all(line == WRITING_TEXT for line in steps):
+                return
+            self._opened = True
+            # Worker lines go through append() so the card can group them.
+            lead = next((i for i, line in enumerate(steps) if isinstance(line, WorkerLine)), len(steps)) or 1
+            self._sink.open("\n".join(steps[:lead]))
+            steps = steps[lead:]
+        if steps:
+            self._sink.append(steps)
+
+    def fail(self) -> None:
+        fail_sink(self._sink)
+
+    def set_eta(self, text: str, *, final: bool = False) -> None:
+        set_sink_eta(self._sink, text, final=final)
+
+    def close(self) -> None:
+        self._sink.close()
 
 
 class StatusWithCardProgressSink:
