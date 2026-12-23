@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from slack_cli_agent.guard import hookkit
-from slack_cli_agent.guard.pretool import agent_cap
+from slack_cli_agent.guard.pretool import agent_cap, agent_schema_guard, brief_guard
 from slack_cli_agent.guard.pretool import main_direct_guard as guard
 
 DELEGATING = {"AGENT_DELEGATION": "lookup,analyst,handoff"}
@@ -87,3 +87,28 @@ class TestAgentCapReached:
     def test_without_a_transcript_the_delegate_reason_stays(self) -> None:
         result = _verdict("Grep")
         assert result is not None and "맞는 작업자에게" in result.deny
+
+
+class TestImageReadNamesTheDelegation:
+    PATH = "/state/attachments/1700000000.000100/iOS_이미지.jpg"
+
+    def _deny(self, path: str, env: dict[str, str] | None = None, tool: str = "Read") -> str:
+        data = {"tool_name": tool, "tool_input": {"file_path": path}}
+        result = guard.check(hookkit.Call(data, env or DELEGATING))
+        assert result is not None
+        return result.deny
+
+    def test_the_brief_lines_in_the_reason_pass_the_brief_guards(self) -> None:
+        deny = self._deny(self.PATH)
+        assert "lookup" in deny and f"target: {self.PATH}" in deny
+        brief = deny[deny.index("target: "):]
+        call: dict[str, object] = {"subagent_type": "lookup", "prompt": brief}
+        assert agent_schema_guard.missing_fields(call) == []
+        assert brief_guard.missing_parts(brief) == []
+
+    @pytest.mark.parametrize("path", ["/repo/a.py", "/repo/notes.md"])
+    def test_other_files_get_no_image_brief(self, path: str) -> None:
+        assert "target: " not in self._deny(path)
+
+    def test_no_image_brief_without_the_lookup_worker(self) -> None:
+        assert "target: " not in self._deny(self.PATH, env={"AGENT_DELEGATION": "handoff"})

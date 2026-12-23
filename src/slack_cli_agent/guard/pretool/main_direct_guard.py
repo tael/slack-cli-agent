@@ -37,6 +37,15 @@ REASON = (
     "의존이 없는 일은 한 응답에 Agent 호출을 함께 낸다"
 )
 
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"})
+#: Passes the worker brief guards as written.
+IMAGE_BRIEF = (
+    "\n이미지 판독은 lookup 에게 맡긴다. 지시문에 아래 세 줄을 그대로 넣는다 :\n"
+    "target: {path}\n"
+    "stop_condition: 이미지를 읽으면 멈춘다\n"
+    "output_format: 화면 종류 한 줄, 보이는 글자 전문, 글자 외 시각 요소, 판독 불가 부분"
+)
+
 #: Denial once the agent cap is reached: no worker can be called, so the main
 #: finishes from the evidence it has instead of searching on its own.
 CAPPED_REASON = (
@@ -44,6 +53,15 @@ CAPPED_REASON = (
     "메인은 도구를 직접 부르지 않는다. "
     "직접 조회하지 말고 지금까지 확보한 근거만으로 최종 답을 바로 쓴다. 확인하지 못한 부분은 답에 미확인으로 적는다."
 )
+
+
+def _image_brief(call: hookkit.Call, workers: str) -> str:
+    """Ready-made lookup brief for a denied image Read; empty for any other call."""
+    path = str(call.tool_input.get("file_path") or "")
+    image = call.tool_name == "Read" and Path(path).suffix.lower() in IMAGE_SUFFIXES
+    if not image or "lookup" not in workers.split(", "):
+        return ""
+    return IMAGE_BRIEF.format(path=path)
 
 
 def _workers(raw: str) -> str:
@@ -100,6 +118,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         reason += lite_change.DIRECT_REASON_TAIL.format(
             path=lite_change.resolve(target.path), command=lite_change.verify_command(target),
         )
+    reason += _image_brief(call, workers)
     return hookkit.GuardResult(deny=reason, rule_id="main_direct", match=call.tool_name)
 
 
