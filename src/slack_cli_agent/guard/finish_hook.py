@@ -49,7 +49,7 @@ from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pendi
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_env_diff import loosened
-from slack_cli_agent.guard.finish_evidence import end_class, turn_evidence
+from slack_cli_agent.guard.finish_evidence import turn_evidence
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     RULE_SPECS,
@@ -534,7 +534,6 @@ def _log_evidence(
             _log_verify(state_dir, {
                 "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
                 "candidates": candidates, **found, "turn": found["turn"] or turn_key,
-                "end_class_unvalidated": end_class(str(payload.get("last_assistant_message") or ""), found),
             })
 
 
