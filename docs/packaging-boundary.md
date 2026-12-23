@@ -187,6 +187,7 @@ claude 엔진 턴에 기본 작업자를 싣는다. 프로필의 `agents.<이름
     data_dir, attach_dir        명부 파일, 첨부 보관
     owner_user_id, owner_dm     소유자
     troubleshoot_channel        보고 채널
+    audit_channel               선택. 재기동 결과 보고를 먼저 보낼 채널
     plugins                     조직 전용 확장 모듈 경로
     usage_check_command         사용량 확인 명령. 판정과 알림은 그 명령이 한다
     settings                    RuntimeSettings 덮어쓰기

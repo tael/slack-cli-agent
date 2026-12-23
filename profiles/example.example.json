@@ -25,6 +25,8 @@
   "owner_user_id": "U00000000",
   "controller_user_ids": [],
   "troubleshoot_channel": "C00000000",
+  "_comment_audit_channel": "선택. 업데이트·재기동 결과 보고를 먼저 보낼 채널. 비었거나 게시에 실패하면 troubleshoot_channel, 그다음 소유자 DM",
+  "audit_channel": "",
   "_comment_bot_names": "call_names 는 사람이 문장에서 이 봇을 부르는 이름, other_bot_names 는 이 봇이 일을 넘기는 다른 봇 이름. 그림자 라우터와 위임 주장 audit 이 쓴다. 빈 문자열은 거부한다",
   "call_names": [
     "예시봇"

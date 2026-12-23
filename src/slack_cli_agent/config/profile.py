@@ -34,7 +34,7 @@ KNOWN_KEYS = frozenset(
         "name", "display_name", "primary_engine", "fallback_engine",
         "state_dir", "work_root", "data_dir", "attach_dir", "launch_label",
         "owner_user_id", "co_owner_user_ids", "controller_user_ids", "trusted_delegate_bots",
-        "troubleshoot_channel", "owner_dm",
+        "troubleshoot_channel", "audit_channel", "owner_dm",
         "credentials_file",
         "plugins", "usage_check_command", "agent_greeting", "agent_prompts",
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
@@ -438,6 +438,8 @@ class Profile:
     owner_user_id: str
     troubleshoot_channel: str
     owner_dm: str = ""
+    #: Where the supervisor posts its restart report first. Optional.
+    audit_channel: str = ""
     #: Bot accounts whose requests this bot accepts. Acceptance only: their
     #: turns are GENERAL unless delegation_ledger vouches for the message.
     controller_user_ids: frozenset[str] = frozenset()
@@ -653,6 +655,7 @@ class Profile:
             owner_user_id=str(data.get("owner_user_id", "")),
             troubleshoot_channel=str(data.get("troubleshoot_channel", "")),
             owner_dm=str(data.get("owner_dm", "")),
+            audit_channel=str(data.get("audit_channel", "")),
             controller_user_ids=frozenset(str(u) for u in (data.get("controller_user_ids") or ()) if u),
             trusted_delegate_bots=(
                 frozenset(str(u) for u in raw_trusted if u)

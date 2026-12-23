@@ -155,22 +155,22 @@ def _installed_head() -> tuple[str, bool]:
 
 
 def _admin_sender(profile: Profile) -> Callable[[str], object]:
-    """Posts the restart report to the admin channel (troubleshoot_channel),
-    falling back to the owner DM when it is unset or the post fails."""
+    """Posts the restart report to audit_channel, then troubleshoot_channel,
+    falling back to the owner DM when neither is set or every post fails."""
     owner = _owner_dm_sender(profile)
 
     def send(text: str) -> None:
-        channel = profile.troubleshoot_channel
-        if channel:
+        # dict.fromkeys: the same channel in both keys is tried only once.
+        for channel in dict.fromkeys((profile.audit_channel, profile.troubleshoot_channel)):
+            if not channel:
+                continue
             try:
                 web_client(resolver_for(profile).bot_token()).chat_postMessage(
                     channel=channel, text=text
                 )
                 return
-            except Exception:  # fall back to the owner DM so the report is not lost
-                logging.getLogger(__name__).exception(
-                    "admin 채널 재기동 보고 실패, 소유자 DM 으로 보낸다"
-                )
+            except Exception:  # try the next target so the report is not lost
+                logging.getLogger(__name__).exception("재기동 보고 게시 실패 : %s", channel)
         owner(text)
 
     return send

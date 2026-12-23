@@ -324,6 +324,7 @@ class Profile:
     owner_user_id: str
     troubleshoot_channel: str
     owner_dm: str = ""
+    audit_channel: str = ""
     plugins: tuple[str, ...] = ()
 
     @classmethod
