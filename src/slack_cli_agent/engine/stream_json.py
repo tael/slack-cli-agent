@@ -173,6 +173,10 @@ def run_until_result(
     return StreamJsonRun(cmd, cwd, timeout, env, settled, on_stdout_line).result()
 
 
+def user_message_line(prompt: str) -> str:
+    return json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}, ensure_ascii=False)
+
+
 class StreamJsonRun:
     """One engine process, started now; `result()` collects it.
 
@@ -247,14 +251,21 @@ class StreamJsonRun:
     def pid(self) -> int:
         return self._process.pid
 
+    def send_prompt(self, prompt: str) -> None:
+        self.send(user_message_line(prompt))
+
     def send(self, text: str) -> None:
-        """Writes one stdin line; OSError when the process is already gone."""
+        """Writes the prompt's stdin line; OSError when the process is already gone."""
+        self.write_line(text)
+        self._timing.mark_sent()
+
+    def write_line(self, text: str) -> None:
+        """Writes one stdin line that is not the prompt, so silence is not counted from it."""
         stdin = self._process.stdin
         if stdin is None:
             raise OSError("엔진 입력 파이프가 없다")
         stdin.write(text if text.endswith("\n") else text + "\n")
         stdin.flush()
-        self._timing.mark_sent()
 
     def close_input(self) -> None:
         stdin = self._process.stdin

@@ -29,6 +29,16 @@ from slack_cli_agent.engine.turn_cancel import TurnCancel, holding_cancel
 
 FORMAT = ["--output-format", "stream-json", "--verbose"]
 
+#: The CLI's side of the SDK connection: answers initialize, then waits for the prompt.
+HANDSHAKE = """
+import json, sys
+asked = json.loads(sys.stdin.readline())
+assert asked["request"]["subtype"] == "initialize"
+print(json.dumps({"type": "control_response", "response": {
+    "subtype": "success", "request_id": asked["request_id"], "response": {"commands": []}}}), flush=True)
+PROMPT = json.loads(sys.stdin.readline())["message"]["content"]
+"""
+
 SCRIPT_OK = """
 import json, os, sys
 def emit(event):
@@ -38,7 +48,8 @@ emit({"type": "assistant", "message": {"role": "assistant", "model": "m",
                                        "content": [{"type": "text", "text": "draft"}]}})
 emit({"type": "result", "subtype": "success", "is_error": False, "session_id": "s", "num_turns": 1,
       "duration_ms": 5, "duration_api_ms": 4, "usage": {"input_tokens": 1},
-      "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " home=" + os.environ.get("HOME", "-")})
+      "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " home=" + os.environ.get("HOME", "-")
+                + " prompt=" + PROMPT + " args=" + " ".join(sys.argv[1:])})
 """
 
 SCRIPT_UNTYPED_EVENT = """
@@ -68,8 +79,23 @@ time.sleep(60)
 """
 
 
-def _cmd(script: str) -> list[str]:
-    return [sys.executable, "-c", script, *FORMAT]
+SCRIPT_REFUSES_TO_START = """
+import sys
+sys.stderr.write("No conversation found")
+sys.exit(3)
+"""
+
+SCRIPT_NEVER_CONNECTS = """
+import time
+time.sleep(60)
+"""
+
+
+def _cmd(tmp_path: Path, script: str, handshake: str = HANDSHAKE) -> list[str]:
+    body = tmp_path / "fake_cli.py"
+    body.write_text(handshake + script, encoding="utf-8")
+    binary = write_fake(tmp_path / "claude", f'exec {sys.executable} {body} "$@"\n')
+    return [str(binary), "-p", *FORMAT, "--", "hello"]
 
 
 def _engine(tmp_path: Path, options: dict[str, object]) -> ClaudeEngine:
@@ -90,16 +116,24 @@ def _request(workdir: Path, *, interactive_session: bool = False) -> EngineReque
     )
 
 
-def _run(engine: ClaudeEngine, script: str, tmp_path: Path, timeout: float = 30.0, **kw):
+def _run(
+    engine: ClaudeEngine, script: str, tmp_path: Path, timeout: float = 30.0, handshake: str = HANDSHAKE, **kw,
+):
     transport = SdkTransport(engine.result_is_final)
-    done = transport.run(_cmd(script), str(tmp_path), timeout, kw.pop("env", {"PATH": "/usr/bin:/bin"}), **kw)
+    env = kw.pop("env", {"PATH": "/usr/bin:/bin"})
+    done = transport.run(_cmd(tmp_path, script, handshake), str(tmp_path), timeout, env, **kw)
     return engine.parse(done.stdout, done.stderr, done.returncode), done
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _bridge_imported() -> None:
-    """Import the SDK bridge once so no test pays the cold import inside its call phase."""
-    importlib.import_module("slack_cli_agent.engine.claude_sdk_bridge")
+    """Import the bridge and what the SDK itself imports on connect, so no test pays for it in its call phase."""
+    for name in (
+        "slack_cli_agent.engine.claude_sdk_bridge", "claude_agent_sdk._internal.query",
+        "claude_agent_sdk._internal.session_resume", "claude_agent_sdk._internal.session_store_validation",
+        "claude_agent_sdk._internal.transport.subprocess_cli", "claude_agent_sdk._internal.message_parser",
+    ):
+        importlib.import_module(name)
 
 
 @pytest.fixture
@@ -115,7 +149,8 @@ def test_a_turn_through_the_sdk_parses_like_a_plain_stream(
 
     assert response.ok
     assert "entry=sdk-py" in response.body
-    assert "claude-agent-sdk" not in caplog.text
+    assert "prompt=hello" in response.body
+    assert response.body.endswith("args=" + " ".join([*FORMAT, "--input-format", "stream-json"]))
     assert "claude-agent-sdk" not in caplog.text
     assert "home=-" in response.body
     assert [json.loads(line)["type"] for line in done.stdout.splitlines()] == ["system", "assistant", "result"]
@@ -142,6 +177,53 @@ def test_a_process_that_ends_without_a_result_returns(engine: ClaudeEngine, tmp_
     assert "init" in done.stdout
 
 
+def test_a_process_that_refuses_to_start_returns_its_exit_code_and_error(
+    engine: ClaudeEngine, tmp_path: Path,
+) -> None:
+    response, done = _run(engine, SCRIPT_REFUSES_TO_START, tmp_path, handshake="")
+
+    assert not response.ok
+    assert done.returncode == 3
+    assert "No conversation found" in done.stderr
+
+
+@pytest.mark.slow
+def test_a_process_that_never_connects_is_ended_at_the_deadline(engine: ClaudeEngine, tmp_path: Path) -> None:
+    with pytest.raises(Exception, match="timed out") as raised:
+        _run(engine, SCRIPT_NEVER_CONNECTS, tmp_path, timeout=1.0, handshake="")
+
+    assert type(raised.value).__name__ == "TimeoutExpired"
+
+
+def test_a_prompt_larger_than_the_pipe_arrives_whole(engine: ClaudeEngine, tmp_path: Path) -> None:
+    script = """
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s",
+                  "result": "length " + str(len(PROMPT)), "usage": {"input_tokens": 1}}), flush=True)
+"""
+    cmd = [*_cmd(tmp_path, script)[:-1], "가" * 300_000]
+
+    done = SdkTransport(engine.result_is_final).run(cmd, str(tmp_path), 30.0, {"PATH": "/usr/bin:/bin"})
+
+    assert engine.parse(done.stdout, done.stderr, done.returncode).body == "length 300000"
+
+
+def test_control_lines_are_dropped_and_events_that_mention_them_are_kept() -> None:
+    bridge = importlib.import_module("slack_cli_agent.engine.claude_sdk_bridge")
+    kept = json.dumps({"type": "assistant", "text": '"control_response"'}) + "\n"
+    dropped = json.dumps({"type": "control_response", "response": {}}) + "\n"
+
+    assert bridge.without_control_lines(dropped + kept) == kept
+
+
+def test_no_session_thread_outlives_the_turn(engine: ClaudeEngine, tmp_path: Path) -> None:
+    _run(engine, SCRIPT_OK, tmp_path)
+
+    mine = [t for t in threading.enumerate() if t.name in {"sdk-session", "sdk-output-end"}]
+    for thread in mine:
+        thread.join(10)
+    assert [t for t in mine if t.is_alive()] == []
+
+
 def test_progress_lines_still_reach_the_engine_callback(engine: ClaudeEngine, tmp_path: Path) -> None:
     seen: list[str] = []
 
@@ -150,13 +232,16 @@ def test_progress_lines_still_reach_the_engine_callback(engine: ClaudeEngine, tm
     assert len(seen) == 3
 
 
-def test_the_sdk_argv_is_the_engine_argv() -> None:
-    cmd = ["claude", "-p", *FORMAT, "--", "prompt"]
+def test_the_sdk_argv_drops_the_print_flag_and_the_prompt() -> None:
+    cmd = ["claude", "-p", *FORMAT, "--append-system-prompt", "-p", "--", "prompt"]
 
-    assert sdk_argv(cmd) == cmd
-    assert sdk_argv(cmd) is not cmd
+    assert sdk_argv(cmd) == [
+        "claude", *FORMAT, "--append-system-prompt", "-p", "--input-format", "stream-json",
+    ]
     with pytest.raises(ValueError, match="stream-json"):
         sdk_argv(["claude", "-p", "--output-format", "json", "--", "prompt"])
+    with pytest.raises(ValueError, match="-p"):
+        sdk_argv(["claude", *FORMAT, "--", "prompt"])
 
 
 def test_the_env_is_exactly_the_engine_env_plus_the_marker() -> None:
@@ -170,19 +255,21 @@ def test_the_spawned_process_gets_that_env_and_no_inherited_one(
     seen: dict[str, object] = {}
 
     class SpyRun(StreamJsonRun):
-        def __init__(self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any) -> None:
+        def __init__(
+            self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any, **kw: Any,
+        ) -> None:
             seen["env"] = dict(env or {})
             seen["argv"] = cmd
-            super().__init__(cmd, cwd, timeout, env, *rest)
+            super().__init__(cmd, cwd, timeout, env, *rest, **kw)
 
     monkeypatch.setattr("slack_cli_agent.engine.claude_sdk_bridge.StreamJsonRun", SpyRun)
     monkeypatch.setenv("SDK_LEAK_PROBE", "leaked")
-    cmd = _cmd(SCRIPT_OK)
+    cmd = _cmd(tmp_path, SCRIPT_OK)
 
     SdkTransport(engine.result_is_final).run(cmd, str(tmp_path), 30.0, {"PATH": "/usr/bin:/bin", "A": "1"})
 
     assert seen["env"] == {"PATH": "/usr/bin:/bin", "A": "1", "CLAUDE_CODE_ENTRYPOINT": "sdk-py"}
-    assert seen["argv"] == cmd
+    assert seen["argv"] == sdk_argv(cmd)
 
 
 @pytest.mark.slow
@@ -232,7 +319,7 @@ def test_a_missing_sdk_runs_the_turn_as_plain_stream_json(
     monkeypatch.setattr("slack_cli_agent.engine.claude_sdk.importlib.import_module", refuse)
 
     with caplog.at_level("WARNING"):
-        response, _ = _run(engine, SCRIPT_OK, tmp_path)
+        response, _ = _run(engine, SCRIPT_OK, tmp_path, handshake="PROMPT = 'argv'")
 
     assert response.ok
     assert "claude-agent-sdk" in caplog.text
@@ -269,11 +356,20 @@ WARM_FAKE = r'''
 import json, os, sys
 args = sys.argv[1:]
 streamed = "--input-format" in args
-prompt = json.loads(sys.stdin.readline())["message"]["content"] if streamed else args[-1]
+if streamed:
+    line = json.loads(sys.stdin.readline())
+    if line["type"] == "control_request":
+        print(json.dumps({"type": "control_response", "response": {
+            "subtype": "success", "request_id": line["request_id"], "response": {}}}), flush=True)
+        line = json.loads(sys.stdin.readline())
+    prompt = line["message"]["content"]
+else:
+    prompt = args[-1]
 print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s", "num_turns": 1,
                   "duration_ms": 5, "duration_api_ms": 4, "usage": {"input_tokens": 1},
-                  "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " prompt=" + prompt}), flush=True)
+                  "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " print=" + str("-p" in args)
+                  + " prompt=" + prompt}), flush=True)
 if streamed:
     sys.stdin.read()
 '''
@@ -300,18 +396,24 @@ def warm_rig(tmp_path: Path):
     return engine, runner, workdir
 
 
-def _refuse_the_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_warm_sdk_turn_is_a_hit_on_an_sdk_session(warm_rig) -> None:
+    engine, runner, workdir = warm_rig
+
+    runner.warm_up(engine, _request(workdir))
+    response = runner.run(engine, dataclasses.replace(_request(workdir), prompt="question"))
+
+    assert response.ok
+    assert response.raw[WARM_RAW_KEY] == {"hit": True, "miss": ""}
+    assert response.body == "entry=sdk-py print=False prompt=question"
+
+
+def test_a_warm_turn_without_the_package_still_runs(warm_rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, runner, workdir = warm_rig
+
     def refuse(name: str) -> object:
-        raise AssertionError(f"imported {name}")
+        raise ImportError(name)
 
     monkeypatch.setattr("slack_cli_agent.engine.claude_sdk.importlib.import_module", refuse)
-
-
-def test_a_warm_sdk_turn_is_a_hit_and_never_loads_the_bridge(
-    warm_rig, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine, runner, workdir = warm_rig
-    _refuse_the_bridge(monkeypatch)
 
     runner.warm_up(engine, _request(workdir))
     response = runner.run(engine, dataclasses.replace(_request(workdir), prompt="question"))
@@ -319,8 +421,19 @@ def test_a_warm_sdk_turn_is_a_hit_and_never_loads_the_bridge(
     assert response.ok
     assert response.raw[WARM_RAW_KEY] == {"hit": True, "miss": ""}
     assert "prompt=question" in response.body
-    # The early process was started without the SDK marker, and the match did not call that a mismatch.
-    assert "entry= " in response.body
+
+
+def test_an_unclaimed_warm_session_ends_with_its_process(warm_rig) -> None:
+    engine, runner, workdir = warm_rig
+    before = set(threading.enumerate())
+    runner.warm_up(engine, _request(workdir))
+    started = [t for t in threading.enumerate() if t not in before and t.name == "sdk-session"]
+    assert len(started) == 1
+
+    runner.cancel_warm("req-1")
+    started[0].join(10)
+
+    assert not started[0].is_alive()
 
 
 def test_a_warm_mismatch_runs_the_sdk_transport_with_the_marker(
@@ -330,10 +443,12 @@ def test_a_warm_mismatch_runs_the_sdk_transport_with_the_marker(
     seen: dict[str, Mapping[str, str]] = {}
 
     class SpyRun(StreamJsonRun):
-        def __init__(self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any) -> None:
-            if "--input-format" not in cmd:
-                seen["env"] = dict(env or {})
-            super().__init__(cmd, cwd, timeout, env, *rest)
+        def __init__(
+            self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any, **kw: Any,
+        ) -> None:
+            seen["env"] = dict(env or {})
+            seen["argv"] = {"cmd": " ".join(cmd)}
+            super().__init__(cmd, cwd, timeout, env, *rest, **kw)
 
     monkeypatch.setattr("slack_cli_agent.engine.claude_sdk_bridge.StreamJsonRun", SpyRun)
 
@@ -344,7 +459,8 @@ def test_a_warm_mismatch_runs_the_sdk_transport_with_the_marker(
     assert response.ok
     assert response.raw[WARM_RAW_KEY]["hit"] is False
     assert response.raw[WARM_RAW_KEY]["miss"].startswith("mismatch_")
-    assert "entry=sdk-py" in response.body
+    assert "entry=sdk-py print=False" in response.body
+    assert "another system" in seen["argv"]["cmd"]
     assert seen["env"]["CLAUDE_CODE_ENTRYPOINT"] == "sdk-py"
 
 

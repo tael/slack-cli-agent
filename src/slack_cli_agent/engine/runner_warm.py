@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .stream_json import StreamJsonRun
 from .turn_id import with_default_turn_id
 from .warm import MISS_NO_WARM_FORM, MISS_START_FAILED, WARM_TURNS, WarmCapable, WarmTurn, warm_block_reason
 
@@ -60,9 +59,7 @@ class WarmUpMixin:
                 WARM_TURNS.note_miss(request.request_id, MISS_NO_WARM_FORM)
                 return
             env = self._engine_env(policy, source, engine, request)
-            process = StreamJsonRun(
-                argv, str(request.workdir), timeout, env, engine.result_is_final, stdin_input=True,
-            )
+            process = engine.start_warm(request, argv, timeout, env)
         except Exception:
             self._drop_knowledge_file(knowledge_file)
             WARM_TURNS.note_miss(request.request_id, MISS_START_FAILED)

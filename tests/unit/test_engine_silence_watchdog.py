@@ -40,8 +40,8 @@ class FakeProcess:
         self.sent: list[str] = []
         self.cancelled_with: list[str] = []
 
-    def send(self, line: str) -> None:
-        self.sent.append(line)
+    def send_prompt(self, prompt: str) -> None:
+        self.sent.append(prompt)
 
     def result(self, silence_limit: float | None = None, on_silent: Any = None) -> Any:
         self.limit = silence_limit

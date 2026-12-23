@@ -5,13 +5,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from slack_cli_agent.core.errors import ConfigError
-from slack_cli_agent.engine.stream_json import StreamJsonTransport
+from slack_cli_agent.engine.stream_json import StreamJsonRun, StreamJsonTransport
 from slack_cli_agent.engine.warm import MISS_INTERACTIVE, MISS_PREWARM_OFF, MISS_STREAM_JSON_OFF
 from slack_cli_agent.prompt.sections import is_silent
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from slack_cli_agent.engine.base import EngineRequest
     from slack_cli_agent.engine.transport import Transport
+    from slack_cli_agent.engine.warm import WarmProcess
 
 STREAM_JSON_OPTION = "stream_json"
 PREWARM_OPTION = "prewarm"
@@ -54,6 +57,12 @@ class StreamJsonTurnMixin:
         if not self.stream_json_enabled(request) or len(cmd) < 3 or cmd[-2] != "--":
             return None
         return [*cmd[:-2], "--input-format", "stream-json"]
+
+    def start_warm(
+        self, request: EngineRequest, argv: list[str], timeout: float, env: Mapping[str, str],
+    ) -> WarmProcess:
+        """Starts the `warm_form` argv; the prompt follows through the returned process."""
+        return StreamJsonRun(argv, str(request.workdir), timeout, env, self.result_is_final, stdin_input=True)
 
     def can_warm(self, request: EngineRequest) -> bool:
         return self.stream_json_enabled(request) and self._option_on(PREWARM_OPTION)

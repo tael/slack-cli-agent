@@ -25,15 +25,17 @@
 - 계획 선기동(plan_prestart) 턴은 결과 파일 경로를 미리 정해 미리 띄운 프로세스 환경에 싣는다
 - 확인: 로그 `미리 띄운 엔진에 프롬프트를 전달한다 : ... 기동 후 N초`(N 이 pre_engine 과 겹친 시간), audit `time_breakdown.startup_sec` 이 줄어든다
 
-## SDK 경유 (sdk)
+## SDK 실행 (sdk)
 
-- 프로필 `primary_engine.options.sdk` 가 JSON `true` 인 type `claude` 프로필은 턴을 `claude-agent-sdk` 로 읽는다(기본 꺼짐, 문자열 `"true"` 는 꺼짐)
+- 프로필 `primary_engine.options.sdk` 가 JSON `true` 인 type `claude` 프로필은 턴을 `claude-agent-sdk` 의 `ClaudeSDKClient` 로 실행한다(기본 꺼짐, 문자열 `"true"` 는 꺼짐). `claude -p` 를 쓰지 않는다
 - 새 엔진 type 이 아니라 옵션인 이유: claude 이름이 설정 파일·환경 정책·트랜스크립트 리더·파이프라인 여러 곳에 묶여 있다
-- 명령줄은 `stream_json` 과 같고(`--output-format stream-json --verbose`), 환경은 엔진 환경 그대로에 `CLAUDE_CODE_ENTRYPOINT=sdk-py` 만 더한다. `os.environ` 을 잇지 않고 SDK 번들 CLI 도 쓰지 않는다
-- 턴마다 프로세스 하나: `asyncio.run` 안에서 SDK 클라이언트가 연결해 result 까지 읽고 끊는다. 원시 이벤트 줄이 그대로 stdout 으로 돌아가 `ClaudeEngine.parse` 는 달라지지 않는다
-- 기한·취소·프로세스 그룹 종료는 `StreamJsonRun` 이 맡는다(다른 엔진 턴과 같음)
-- 우선순위: 대화형(`dm_session`) > sdk > stream_json.
-- 프로필 옵션 `sdk`가 켜진 턴도 `prewarm` 옵션이 켜져 있으면 prewarm 프로세스를 사용함. SDK를 거치지 않고 `stream-json` 입력으로 직접 실행하므로 `claude-agent-sdk`를 로드하지 않으며, `prewarm` 옵션이 꺼져 있으면 미스 사유는 `prewarm_off`임.
-- prewarm 프로세스 환경에는 `CLAUDE_CODE_ENTRYPOINT=sdk-py`가 없음. 이 변수를 포함한 실행과 제외한 실행을 같은 명령으로 각 1회 비교한 결과 `init` 이벤트와 `rate_limit_event` 내용이 동일했고, 차이는 `init`의 `startup_timing.entrypoint` 자기 보고 값(`sdk-py`·`sdk-cli`)과 세션·시각 등 매 실행 값뿐이었음. 이에 따라 prewarm 턴에는 해당 변수를 넣지 않으며, 불일치·재시도로 prewarm 프로세스를 사용하지 못하고 SDK 경로로 실행할 때만 적용됨.
-- 설치: `uv sync --extra sdk`. 패키지가 없거나 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 과 같은 경로로 턴을 돌린다
-- 확인: 해당 턴 raw 의 init 이벤트 `apiKeySource`
+- 명령줄: 엔진이 만든 인자에서 `-p` 와 끝의 프롬프트를 빼고 `--input-format stream-json` 을 붙인다(`sdk_argv`). 나머지 인자는 `stream_json` 과 같다
+- 순서(`engine/claude_sdk_bridge.py` 의 `SdkRun`): 프로세스 시작 -> `connect()` 의 initialize 교환 -> `query()` 로 프롬프트 전달 -> 출력 끝까지 읽기 -> `disconnect()`. 세션은 전용 스레드의 이벤트 루프에서 돈다
+- SDK 기본 transport 를 쓰지 않는 이유: `os.environ` 을 상속하고 프로세스 그룹을 나누지 않는다. `StreamJsonRun` 위의 transport 를 써서 환경(엔진 환경에 `CLAUDE_CODE_ENTRYPOINT=sdk-py` 만 추가)·기한·취소·그룹 종료가 다른 엔진 턴과 같다
+- 응답은 원본 이벤트 줄을 `ClaudeEngine.parse` 가 읽어 만든다. 연결 교환 줄(`control_*`)은 계정 정보가 들어 있고 턴의 출력이 아니라서 뺀다
+- 우선순위: 대화형(`dm_session`) > sdk > stream_json
+- `prewarm` 도 켜져 있으면 사전기동 프로세스가 SDK 세션이다. 프롬프트를 만드는 동안 연결까지 마치고 `query()` 만 남긴다. 사전기동을 못 쓴 턴은 같은 `SdkRun` 을 새로 만든다
+- 연결에 실패하면: 사전기동은 `write_failed` 로 새로 띄우고, 새로 띄운 턴은 프로세스의 종료코드와 stderr 를 그대로 돌려준다
+- 설치: `uv sync --extra sdk`. 패키지를 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 경로로 턴을 돌린다
+- 확인: 세션 transcript 의 `entrypoint` 가 `sdk-py`(`claude -p` 는 `sdk-cli`), audit request 행의 `warm_hit`
+- 되돌리기: 프로필에서 `sdk` 를 지우고 재기동

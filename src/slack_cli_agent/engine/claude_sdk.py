@@ -1,14 +1,15 @@
-"""The ClaudeEngine side of the SDK-driven turn: the profile option and the transport it selects.
+"""The ClaudeEngine side of the SDK-driven turn: the profile option, the argv and the transport it selects.
 
 The option rides on type `claude` instead of a type of its own because the
 claude name is matched in many places (settings file, environment policy,
-transcript reader, pipeline). Output stays stream-json and the argv is the one
-the engine already builds; the SDK only carries the events in.
+transcript reader, pipeline). The flags are the ones the engine already
+builds; the SDK opens the connection, sends the prompt and reads the events.
 """
 
 from __future__ import annotations
 
 import importlib
+import itertools
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from slack_cli_agent.engine.stream_json import SettledCheck, run_until_result
 if TYPE_CHECKING:
     from slack_cli_agent.engine.base import EngineRequest
     from slack_cli_agent.engine.transport import Transport
+    from slack_cli_agent.engine.warm import WarmProcess
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ SDK_OPTION = "sdk"
 ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT"
 ENTRYPOINT_VALUE = "sdk-py"
 BRIDGE_MODULE = "slack_cli_agent.engine.claude_sdk_bridge"
+PRINT_FLAG = "-p"
 
 
 def sdk_env(env: Mapping[str, str] | None) -> dict[str, str]:
@@ -36,12 +39,13 @@ def sdk_env(env: Mapping[str, str] | None) -> dict[str, str]:
 
 
 def sdk_argv(cmd: list[str]) -> list[str]:
-    """The argv the SDK run uses: exactly the engine's, which already asks for stream-json events."""
-    if "--output-format" not in cmd or cmd[cmd.index("--output-format") + 1 : cmd.index("--output-format") + 2] != [
-        "stream-json"
-    ]:
+    """The engine's `<binary> -p ... -- <prompt>` as the SDK starts it: no print flag, the prompt over stdin."""
+    if len(cmd) < 4 or cmd[1] != PRINT_FLAG or cmd[-2] != "--":
+        raise ValueError("SDK 턴의 명령은 `<실행 파일> -p ... -- <프롬프트>` 형태여야 한다")
+    flags = cmd[2:-2]
+    if ("--output-format", "stream-json") not in itertools.pairwise(flags):
         raise ValueError("SDK 턴의 명령에는 --output-format stream-json 이 있어야 한다")
-    return list(cmd)
+    return [cmd[0], *flags, "--input-format", "stream-json"]
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,15 @@ class Launch:
     settled: SettledCheck
 
 
+def load_bridge() -> Any | None:
+    """The module that needs the optional `sdk` extra, or None when it cannot be imported."""
+    try:
+        return importlib.import_module(BRIDGE_MODULE)
+    except ImportError:
+        log.warning("claude-agent-sdk 를 불러오지 못해 stream-json 경로로 턴을 돌린다", exc_info=True)
+        return None
+
+
 @dataclass
 class SdkTransport:
     """Runs one turn through claude-agent-sdk; without the package it runs as the stream-json option would."""
@@ -65,13 +78,11 @@ class SdkTransport:
         self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
         on_stdout_line: Callable[[str], None] | None = None,
     ) -> StreamedProcess:
-        try:
-            bridge = importlib.import_module(BRIDGE_MODULE)
-        except ImportError:
-            log.warning("claude-agent-sdk 를 불러오지 못해 stream-json 경로로 턴을 돌린다", exc_info=True)
+        bridge = load_bridge()
+        if bridge is None:
             return run_until_result(cmd, cwd, timeout, env, self.settled, on_stdout_line)
         launch = Launch(sdk_argv(cmd), cwd, timeout, sdk_env(env), self.settled)
-        result: StreamedProcess = bridge.run_turn(launch, on_stdout_line)
+        result: StreamedProcess = bridge.run_turn(launch, cmd[-1], on_stdout_line)
         return result
 
 
@@ -79,7 +90,7 @@ class SdkTurnMixin(StreamJsonTurnMixin):
     """Needs `spec` and `wants_interactive` from the engine it is mixed into."""
 
     def sdk_enabled(self, request: EngineRequest) -> bool:
-        """The profile option is exactly true and the turn runs as -p, which is the only mode that reads it."""
+        """The profile option is exactly true and the turn is not an interactive one."""
         return self._option_on(SDK_OPTION) and not cast("Any", self).wants_interactive(request)
 
     def stream_json_enabled(self, request: EngineRequest) -> bool:
@@ -89,3 +100,17 @@ class SdkTurnMixin(StreamJsonTurnMixin):
         if self.sdk_enabled(request):
             return SdkTransport(self.result_is_final)
         return super().transport_for(request)
+
+    def warm_form(self, cmd: list[str], request: EngineRequest) -> list[str] | None:
+        form = super().warm_form(cmd, request)
+        return sdk_argv(cmd) if form is not None and self.sdk_enabled(request) else form
+
+    def start_warm(
+        self, request: EngineRequest, argv: list[str], timeout: float, env: Mapping[str, str],
+    ) -> WarmProcess:
+        bridge = load_bridge() if self.sdk_enabled(request) else None
+        if bridge is None:
+            return super().start_warm(request, argv, timeout, env)
+        launch = Launch(argv, str(request.workdir), timeout, sdk_env(env), self.result_is_final)
+        process: WarmProcess = bridge.SdkRun(launch)
+        return process

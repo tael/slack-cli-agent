@@ -44,8 +44,8 @@ class _Engine:
     def warm_form(self, cmd: list[str], request: Any) -> list[str] | None:
         return None
 
-    def result_is_final(self, stdout: str) -> bool:
-        return False
+    def start_warm(self, request: Any, argv: list[str], timeout: float, env: Any) -> Any:
+        raise AssertionError("the stage never starts the process itself")
 
 
 class _Stage(WarmStageMixin):

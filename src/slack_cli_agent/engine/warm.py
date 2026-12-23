@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
-import json
 import logging
 import subprocess
 import threading
@@ -26,12 +25,29 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from ..core.audit_warm import WARM_RAW_KEY
 from ..guard.finish_review import KNOWLEDGE_FILE_ENV
 from .signal_ledger import SOURCE_SILENCE_WATCHDOG
-from .stream_json import EngineSilent, StreamJsonRun
+from .stream_json import EngineSilent
 
 if TYPE_CHECKING:
     from .base import Engine, EngineRequest, EngineResponse
+    from .stream import StreamedProcess
 
 log = logging.getLogger(__name__)
+
+
+class WarmProcess(Protocol):
+    """An engine process that waits for its prompt (StreamJsonRun, or SdkRun over it)."""
+
+    @property
+    def pid(self) -> int: ...
+
+    def send_prompt(self, prompt: str) -> None:
+        """OSError or ValueError when the prompt cannot be delivered."""
+
+    def result(
+        self, silence_limit: float | None = None, on_silent: Callable[[float], None] | None = None,
+    ) -> StreamedProcess: ...
+
+    def cancel(self, source: str = ...) -> None: ...
 
 
 @runtime_checkable
@@ -47,7 +63,9 @@ class WarmCapable(WarmGate, Protocol):
 
     def warm_form(self, cmd: list[str], request: EngineRequest) -> list[str] | None: ...
 
-    def result_is_final(self, stdout: str) -> bool: ...
+    def start_warm(
+        self, request: EngineRequest, argv: list[str], timeout: float, env: Mapping[str, str],
+    ) -> WarmProcess: ...
 
 
 #: Why a request's engine start did not take over an early process. These are the values of the audit
@@ -112,17 +130,13 @@ WARM_SILENCE_REPORT_SEC = 60.0
 VOLATILE_ENV = frozenset({"TURN_DEADLINE", "TURN_DEADLINE_MONO", KNOWLEDGE_FILE_ENV})
 
 
-def user_message_line(prompt: str) -> str:
-    return json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}, ensure_ascii=False)
-
-
 def _stable(env: Mapping[str, str]) -> dict[str, str]:
     return {name: value for name, value in env.items() if name not in VOLATILE_ENV}
 
 
 @dataclass
 class WarmTurn:
-    process: StreamJsonRun
+    process: WarmProcess
     argv: list[str]
     env: Mapping[str, str]
     knowledge: str
@@ -177,7 +191,7 @@ class WarmTurn:
 
         try:
             try:
-                self.process.send(user_message_line(cmd[-1]))
+                self.process.send_prompt(cmd[-1])
             except (OSError, ValueError):
                 log.warning("미리 띄운 엔진에 프롬프트를 쓰지 못해 버리고 새로 띄운다 : pid=%d", self.process.pid)
                 self.process.cancel()
