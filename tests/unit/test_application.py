@@ -332,7 +332,7 @@ class TestWiring:
         assert app.worker("worker-2")._worker_id == "worker-2"
 
     def test_reaction_marker_goes_into_pipeline(self, app: Application) -> None:
-        """Without it no in-progress or done reaction is ever added."""
+        """Without it a closed or replaced watch can keep its watch mark."""
         assert app.pipeline()._reactions is not None
 
     def test_pipeline_knows_owner_id(self, app: Application) -> None:
