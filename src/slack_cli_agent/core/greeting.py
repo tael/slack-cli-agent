@@ -26,7 +26,7 @@ EFFORT = "low"
 TIMEOUT_SEC = 6.0
 MAX_PROMPT_BYTES = 3000
 MAX_REPLY_CHARS = 300
-#: A one-line greeting needs no thinking, and thinking adds about half a second.
+#: A one-line greeting needs no thinking.
 CALL_ENV = {"MAX_THINKING_TOKENS": "0"}
 RULES = (
     "# 이번 턴\n\n"
