@@ -436,6 +436,9 @@ class RuntimeSettings:
     # runs the main directly, without workers or a model review (guard/lite_change). Off restores
     # the old path. Independent of lite_open.
     lite_change_open: bool = True
+    # An owner DM that is only a greeting is answered by one short tool-less haiku call, without the
+    # engine session, planner, retrieval or model review (core/greeting). A failed call takes the usual path.
+    greeting_fast_path: bool = True
     # Workflow ids of the rule router (routing/workflow_router) that branch the turn onto an existing
     # path (routing/route_activation). Empty keeps the router record-only.
     route_active: tuple[str, ...] = ()

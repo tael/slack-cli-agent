@@ -160,6 +160,11 @@ class SessionManager:
             key, expected_session_id, engine, actual_session_id, self._now()
         )
 
+    def last_turn_at(self, key: SessionKey) -> float:
+        """When this conversation's last engine turn started or was adopted; 0 without a session."""
+        record = self._store.get(key)
+        return record.updated_at if record is not None else 0.0
+
     def touch(self, key: SessionKey, seen_ts: str) -> None:
         self._store.touch(key, seen_ts)
 

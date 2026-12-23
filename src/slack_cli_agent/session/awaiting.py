@@ -38,6 +38,13 @@ class AwaitingPort(Protocol):
         row may still physically exist until the next write."""
 
 
+@runtime_checkable
+class ChannelAwaitingPort(Protocol):
+    def asked_since(self, channel: str, since: float) -> bool:
+        """Whether any thread of the channel was marked awaiting at or after
+        `since` and has not aged out."""
+
+
 class SqliteAwaitingStore(SqliteRepository):
     def __init__(
         self,
@@ -71,3 +78,12 @@ class SqliteAwaitingStore(SqliteRepository):
         if row is None:
             return False
         return (self._now() - float(row["marked_at"])) < self._max_age_sec
+
+    def asked_since(self, channel: str, since: float) -> bool:
+        row = self._fetch_one(
+            "SELECT MAX(marked_at) AS latest FROM awaiting_replies WHERE channel = ?", (channel,),
+        )
+        if row is None or row["latest"] is None:
+            return False
+        latest = float(row["latest"])
+        return latest >= since and (self._now() - latest) < self._max_age_sec

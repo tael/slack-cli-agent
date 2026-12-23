@@ -10,7 +10,7 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -41,7 +41,6 @@ from ..engine.tool_selection import ToolSelection
 from ..engine.turn_cancel import turn_stopped
 from ..guard.base import GuardContext
 from ..guard.mentions import (
-    Recipient,
     RecipientResolver,
 )
 from ..guard.watch import (
@@ -70,13 +69,12 @@ from ..slack.gate import ResponseGate
 from ..slack.transcribe import transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
-from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
+from .auto_resume import AutoResume, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
 from .context import RequestContext
 from .errors import ConfigError, PartialPostError
 from .failure_notice import failure_notice
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
-from .intake_ack import IntakeAck
 from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
 from .mcp_routing import encode_servers, select_mcp_servers
 from .meta_turn import meta_turn_for
@@ -96,6 +94,7 @@ from .pipeline_deps import (
     WatchPorts,
 )
 from .pipeline_env import EngineEnvMixin
+from .pipeline_greeting import GreetingStageMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_plan_prestart import PlanStageMixin
 from .pipeline_ports import (
@@ -126,6 +125,9 @@ from .turn_contention import RETRIEVAL_LOCK, TimedLock, turn_contention_fields
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
+from .turn_state import _AnswerFields, _Delivery
+from .turn_state import _Draft as _Draft
+from .turn_state import _Turn as _Turn
 
 log = logging.getLogger(__name__)
 
@@ -166,7 +168,9 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
 
-class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin, WarmStageMixin):
+class RequestPipeline(
+    EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin, WarmStageMixin, GreetingStageMixin,
+):
     def __init__(
         self,
         *,
@@ -187,6 +191,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
         self._retrieval_lock = TimedLock(RETRIEVAL_LOCK)
         self._session_turns = SessionTurnLocks()
+        self._greeting, self._greeting_replies = policy.greeting, {}
         self._post_corrector = policy.post_corrector
         self._figurative_env = policy.figurative_env
         self._pending_ledger, self._payment_guard_env = policy.pending_ledger, policy.payment_guard_env
@@ -391,6 +396,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         _answer_posted.set(False)
         if (skipped := self._begin_turn(ctx)) is not None:
             return skipped
+        if (greeted := self._greet(ctx)) is not None:
+            return greeted
         turn = self._prepare(ctx)
         try:
             self._run_engine(turn)
@@ -649,7 +656,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._auto_resume.take_reservation(ctx, turn.start)
         return HandleOutcome(ok=False, failure=failure, resumed=timeout.resumed, answered=timeout.answered)
 
-
     def _settle_session(self, turn: _Turn) -> None:
         """Keeps the session the engine answered on and reruns a silence the turn owes an answer."""
         ctx, key = turn.ctx, turn.key
@@ -781,7 +787,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             self._append_ledger(ctx, delivery.body)
         self._audit_handoff_claim(ctx, unfootered_body, turn.response, turn.decision)
         self._record_delegation(ctx, turn.principal, draft.recipient, delivery.parts, delivery.body)
-        if delivery.body == body:
+        if delivery.body == body and not turn.fast_path:
             self._correct_after_post(ctx, turn.principal, unfootered_body, with_footer, delivery.parts, turn.rich)
 
         self._record(
@@ -857,7 +863,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # reply. Writing the answer over it keeps one reply holding both the
         # file and the answer. flat replies go to the channel, not the thread
         # the tool posted into, so they post as usual.
-        if self._tool_post_merger is not None and not turn.flat and self._tool_post_may_exist(turn, image_ts):
+        mergeable = not (turn.flat or turn.fast_path)
+        if self._tool_post_merger is not None and mergeable and self._tool_post_may_exist(turn, image_ts):
             if image_ts:
                 # The upload just ran; the thread may not list its message yet.
                 posted_ts = self._tool_post_merger.merge(
@@ -1063,6 +1070,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             # The history above is length-capped; the ledger keeps the early steps.
             if scope == SessionScope.THREAD and (ledger := self._ledger_prefix(ctx)):
                 transcript = f"{ledger}\n\n{transcript}"
+        transcript = self._with_greeting_note(self._session_key(ctx, scope), decision.resume, transcript)
         # The body keeps Slack's <@ID> markup, as past transcript lines do;
         # who was called goes in the bracketed head (CalledNames). A body with
         # names put in makes the model copy the bare name into its reply,
@@ -1481,106 +1489,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             )
         except Exception as exc:  # noqa: BLE001 — an audit-log failure must not mask the original processing failure
             log.warning("최소 감사 기록 실패 : %s", exc)
-
-
-@dataclass
-class _Turn:
-    """One request's state, handed from each stage of `_handle` to the next."""
-
-    ctx: RequestContext
-    start: float
-    # Wall clock alone can't distinguish "actually slow" from "device slept".
-    mono_start: float
-    stages: StageMarks
-    principal: Principal
-    model: str
-    effort: str
-    config: ChannelConfig | None
-    workdir: Path
-    rich: bool
-    # flat_reply: a top-level message is answered at top level, a thread reply in its thread.
-    flat: bool
-    # Thread reply that is also sent to the channel (broadcast_reply).
-    broadcast: bool
-    channel_mode: str
-    channel_slug: str
-    chat_level: str
-    scope: str
-    tier: str
-    tools: ToolSelection
-    delegation: bool
-    key: SessionKey
-    fingerprint: str
-    decision: SessionDecision
-    run_id: str
-    mcp_selection: frozenset[str] | None
-    progress_log: Path | None
-    request: EngineRequest
-    reach: tuple[bool, tuple[str, ...]]
-    context_reset: bool
-    context_reset_reason: str
-    # Rendered retrieval excerpts, their paths and the audit fields. Worked out
-    # once: the new-session retry composes again and must not search again.
-    excerpts: str = ""
-    excerpt_paths: tuple[str, ...] = ()
-    retrieval_audit: dict[str, Any] = field(default_factory=dict)
-    plan_prestart_audit: dict[str, Any] = field(default_factory=dict)
-    auto_resume_audit: dict[str, Any] = field(default_factory=dict)
-    # The run_id of the attempt before a session reset, kept so its
-    # background work stays watched after the retry mints a new name.
-    earlier_run_id: str = ""
-    ack: IntakeAck | None = None
-    response: EngineResponse = field(init=False)
-    # Every engine call that may have run tools for this answer: the render
-    # check reads them together, since a rerun can post what the first
-    # call only rendered, or render what the first call never touched.
-    calls: list[EngineResponse] = field(default_factory=list)
-    engine_start: float = 0.0
-    engine_end: float = 0.0
-    elapsed: float = 0.0
-    mono_elapsed: float = 0.0
-    timing: RequestTiming | None = None
-
-    @property
-    def broadcast_kwargs(self) -> dict[str, bool]:
-        """Passed to the publisher only when broadcast_reply is on, so the
-        default call stays what it was."""
-        return {"broadcast": True} if self.broadcast else {}
-
-
-@dataclass(frozen=True)
-class _Draft:
-    """The answer after guards and control tags, before it is rendered for Slack."""
-
-    body: str
-    watch_desc: str
-    watch_due_raw: str | None
-    closing: bool
-    had_nowatch: bool
-    recipient: Recipient | None
-    resume: ResumeSignal
-
-
-@dataclass(frozen=True)
-class _Delivery:
-    posted: bool
-    # The thread parent the answer went under, "" when nothing went up.
-    ts: str
-    # The answer's own message ts, one per chunk.
-    parts: tuple[str, ...]
-    # What the posted message holds, after the publisher's own rewrites.
-    body: str
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class _AnswerFields:
-    """What a posted reply leaves in its audit row for the review paths."""
-
-    body: str
-    question: str
-    parts: tuple[str, ...]
-
 
 
 _Posted = TypeVar("_Posted")

@@ -1,0 +1,164 @@
+"""Greeting stage of RequestPipeline: a greeting-only owner DM is answered by one tool-less call.
+
+The engine session is neither opened nor touched. Its next turn reads the owner's greeting from
+Slack as an unseen message, and gets the reply sent here from `_greeting_note`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from ..auth.principal import Principal
+from ..config.channel import channel_is_rich, channel_slug, reply_is_flat
+from ..engine.base import EngineRequest, EngineResponse
+from ..engine.tool_selection import ToolSelection
+from ..engine.turn_cancel import turn_stopped
+from ..guard.plan_short import is_call_only
+from ..observability.stage_marks import StageMarks
+from ..session.awaiting import ChannelAwaitingPort
+from ..session.manager import SessionDecision, SessionManager
+from ..session.ports import SessionKey
+from .auto_resume import is_synthetic_request, take_resume_signal
+from .channel_kind import is_direct_message_channel
+from .context import RequestContext, is_continuation
+from .greeting import EFFORT, MODEL
+from .ports import HandleOutcome
+from .session_turns import scope_for
+from .turn_decisions import is_owner_dm_turn
+from .turn_state import _Draft, _Turn
+
+if TYPE_CHECKING:
+    from ..guard.mentions import Recipient
+    from ..observability.request_timing import RequestTiming
+    from ..session.awaiting import AwaitingPort
+    from .pipeline_ack import TurnBasis
+    from .pipeline_ports import AuditPort, ChannelLookupPort
+
+FAST_PATH = "greeting"
+FALLBACK_KIND = "greeting_fallback"
+
+
+def is_greeting_message(ctx: RequestContext) -> bool:
+    """A person's DM whose whole text is one listed greeting, with nothing attached."""
+    return (
+        is_direct_message_channel(ctx.channel) and not ctx.from_bot
+        and not (ctx.files or ctx.missed_files or ctx.unfurl_attachments)
+        and not is_synthetic_request(ctx) and not is_continuation(ctx)
+        and "<" not in ctx.text and is_call_only(ctx.text, ())
+    )
+
+
+class GreetingStageMixin:
+    _audit: AuditPort
+    _awaiting: AwaitingPort | None
+    _channels: ChannelLookupPort
+    _default_workdir: Path
+    _greeting: Callable[[str], EngineResponse] | None
+    _greeting_replies: dict[SessionKey, list[str]]
+    _monotonic: Callable[[], float]
+    _new_request_id: Callable[[], str]
+    _new_run_id: Callable[[], str]
+    _now: Callable[[], float]
+    _request_timing: Any
+    _sessions: SessionManager
+
+    if TYPE_CHECKING:
+        def _turn_basis(self, ctx: RequestContext) -> TurnBasis: ...
+        def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey: ...
+        def _resolve_recipient(self, body: str, ctx: RequestContext) -> tuple[str, bool, Recipient | None]: ...
+        def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome: ...
+        def _finish_stopped(self, turn: _Turn) -> HandleOutcome: ...
+        def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
+        def _timing_stamp(self) -> float: ...
+
+    def _greet(self, ctx: RequestContext) -> HandleOutcome | None:
+        """The outcome of a greeting answered here, or None for the usual path. Nothing is posted before a None."""
+        if self._greeting is None or not is_greeting_message(ctx):
+            return None
+        start, mono_start = self._now(), self._monotonic()
+        stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
+        basis = self._turn_basis(ctx)
+        key = self._session_key(ctx, scope_for(ctx.channel, basis.config))
+        if not is_owner_dm_turn(basis.principal, ctx.channel) or self._owes_decision(ctx, key):
+            return None
+        stages.mark("turn_basis")
+        turn = self._greeting_turn(ctx, basis, key, (start, mono_start, stages))
+        turn.engine_start = self._timing_stamp()
+        turn.response = self._greeting(ctx.text)
+        turn.engine_end = self._timing_stamp()
+        turn.calls = [turn.response]
+        stages.mark("engine")
+        turn.elapsed = self._now() - start
+        turn.mono_elapsed = self._monotonic() - mono_start
+        turn.timing = self._time_breakdown(turn)
+        call_ms = round(turn.response.elapsed * 1000)
+        turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms}
+        if turn_stopped():
+            return self._finish_stopped(turn)
+        draft = self._greeting_draft(turn) if turn.response.ok else None
+        if draft is None:
+            self._audit.record(
+                FALLBACK_KIND, channel=ctx.channel, thread_ts=ctx.thread_ts, message_ts=ctx.ts,
+                reason=turn.response.failure_reason or "no_recipient", call_ms=call_ms,
+            )
+            return None
+        outcome = self._publish(turn, draft)
+        if outcome.posted_ts:
+            self._greeting_replies.setdefault(key, []).append(draft.body)
+        return outcome
+
+    def _owes_decision(self, ctx: RequestContext, key: SessionKey) -> bool:
+        """Whether the bot's last turn in this DM ended on a question.
+
+        A DM message is its own thread, so the mark sits on an earlier message's thread.
+        """
+        if self._awaiting is None:
+            return False
+        if not isinstance(self._awaiting, ChannelAwaitingPort):
+            return True
+        return self._awaiting.asked_since(ctx.channel, self._sessions.last_turn_at(key))
+
+    def _greeting_turn(
+        self, ctx: RequestContext, basis: TurnBasis, key: SessionKey, clock: tuple[float, float, StageMarks],
+    ) -> _Turn:
+        principal: Principal = basis.principal
+        config = basis.config
+        start, mono_start, stages = clock
+        workdir = ((config.workdir if config else None) or self._default_workdir).resolve()
+        tools = ToolSelection.forbid_all()
+        return _Turn(
+            ctx=ctx, start=start, mono_start=mono_start, stages=stages, principal=principal,
+            model=MODEL, effort=EFFORT, config=config, workdir=workdir, rich=channel_is_rich(config),
+            flat=reply_is_flat(config, ctx.ts, ctx.thread_ts), broadcast=bool(config and config.broadcast_reply),
+            channel_mode=config.mode if config else "default", channel_slug=channel_slug(ctx.channel, config),
+            chat_level=config.chat if config else "normal", scope=key.scope, tier=basis.tier, tools=tools,
+            delegation=False, key=key, fingerprint="",
+            decision=SessionDecision(session_id="", resume=False, rebuild_full=False, after_ts=None),
+            run_id=self._new_run_id(), mcp_selection=None, progress_log=None,
+            request=EngineRequest(
+                prompt=ctx.text, system_prompt="", session_id=None, resume=False, model=MODEL, effort=EFFORT,
+                workdir=workdir, tools=tools, trust_level=principal.trust, request_id=self._new_request_id(),
+                turn_tier=basis.tier,
+            ),
+            reach=(False, ()), context_reset=False, context_reset_reason="",
+        )
+
+    def _greeting_draft(self, turn: _Turn) -> _Draft | None:
+        """The call has no control tags to give, so the recipient is the asker by construction."""
+        body, blocked, recipient = self._resolve_recipient(f"{turn.response.body}\n[[RECIPIENT:ASKER]]", turn.ctx)
+        if blocked or not body.strip():
+            return None
+        return _Draft(
+            body=body, watch_desc="", watch_due_raw=None, closing=False, had_nowatch=True,
+            recipient=recipient, resume=take_resume_signal("")[1],
+        )
+
+    def _with_greeting_note(self, key: SessionKey, resumed: bool, transcript: str) -> str:
+        """A resumed session is not shown the bot's own messages, and it never saw these replies."""
+        replies = self._greeting_replies.pop(key, [])
+        if not resumed or not replies:
+            return transcript
+        note = "[위 인사에 이 봇이 이미 보낸 답]\n" + "\n".join(replies)
+        return f"{transcript}\n\n{note}" if transcript else note

@@ -91,6 +91,8 @@ class PlanStageMixin:
 
     def _plan_audit_fields(self, turn: _Turn, session_id: str | None, *, start: float) -> dict[str, Any]:
         """Plan fields of the request row, with a stage build failure taking precedence."""
+        if turn.fast_path:
+            return dict(turn.fast_path)
         return {
             **self._plan_workflow_fields(session_id, workdir=turn.workdir, start=start),
             **turn.plan_prestart_audit,

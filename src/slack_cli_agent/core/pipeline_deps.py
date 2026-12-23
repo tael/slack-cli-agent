@@ -17,7 +17,7 @@ from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.tools import ToolPolicy
 from ..config.channel import ChannelConfig
-from ..engine.base import Engine
+from ..engine.base import Engine, EngineResponse
 from ..engine.runner import EngineInvoker
 from ..guard.figurative import FigurativeGuard
 from ..guard.pipeline import GuardPipeline
@@ -221,6 +221,8 @@ class TurnPolicy:
     # Read every turn, so the retrieval block can be switched off without a
     # restart. None never retrieves.
     retrieval_config: Callable[[], RetrievalConfig] | None = None
+    # settings.greeting_fast_path: answers a greeting-only owner DM (core/greeting). None keeps the usual path.
+    greeting: Callable[[str], EngineResponse] | None = None
     # settings.figurative_after_post: the figurative check runs after the
     # post and fixes the message in place. None keeps it in the guards.
     post_corrector: FigurativeGuard | None = None

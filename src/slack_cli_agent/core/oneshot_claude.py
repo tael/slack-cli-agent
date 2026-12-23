@@ -86,6 +86,10 @@ class OneShotClaude:
         if effort:
             self._command += ["--effort", effort]
 
+    def use_system_prompt(self, text: str) -> None:
+        """Replace the CLI's own system prompt on the run."""
+        self._command += ["--system-prompt", text]
+
     def run(self) -> OneShotResult:
         started = time.monotonic()
         with self._lock:
