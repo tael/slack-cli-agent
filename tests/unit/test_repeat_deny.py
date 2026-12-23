@@ -10,10 +10,12 @@ from slack_cli_agent.guard import hookkit, repeat_deny
 from slack_cli_agent.guard.pretool import profile_edit_guard
 
 
-def _reason(tmp_path: Path, turn: str, session: str = "s1") -> str:
+def _reason(tmp_path: Path, turn: str, session: str = "s1", agent: str = "") -> str:
     env = {"SCA_STATE_DIR": str(tmp_path), "TURN_ID": turn}
     command = "slack-cli-agent profile get --profile a"
     data = {"session_id": session, "tool_name": "Bash", "tool_input": {"command": command}}
+    if agent:
+        data["agent_id"] = agent
     guards = [hookkit.Guard(profile_edit_guard.NAME, profile_edit_guard.check)]
     reply: Any = hookkit.run_guards(guards, hookkit.Call(data, env))
     return str(reply["hookSpecificOutput"]["permissionDecisionReason"])
@@ -34,6 +36,19 @@ def test_other_turn_or_session_starts_clean(tmp_path: Path) -> None:
         _reason(tmp_path, "C1:1.0")
     assert _reason(tmp_path, "C1:2.0").startswith(profile_edit_guard.MARKER)
     assert _reason(tmp_path, "C1:1.0", session="s2").startswith(profile_edit_guard.MARKER)
+
+
+def test_each_worker_counts_only_its_own_denials(tmp_path: Path) -> None:
+    _reason(tmp_path, "C1:1.0", agent="a1")
+    _reason(tmp_path, "C1:1.0", agent="a2")
+    assert _reason(tmp_path, "C1:1.0", agent="a3").startswith(profile_edit_guard.MARKER)
+    assert _reason(tmp_path, "C1:1.0").startswith(profile_edit_guard.MARKER)
+
+
+def test_a_worker_repeating_gets_the_notice(tmp_path: Path) -> None:
+    _reason(tmp_path, "C1:1.0", agent="a1")
+    _reason(tmp_path, "C1:1.0", agent="a1")
+    assert _reason(tmp_path, "C1:1.0", agent="a1").startswith("[같은 가드가 이 턴에서 2번")
 
 
 def test_log_tail_is_bounded(tmp_path: Path, monkeypatch: Any) -> None:

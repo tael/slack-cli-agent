@@ -3,6 +3,8 @@
 A guard that keeps refusing the same turn gets retried by the engine until the
 turn budget is gone. The guard log already records each denial, so the runner
 reads its bounded tail and prefixes the next denial of that guard and turn.
+The main loop and each worker count apart: the notice tells its reader to stop,
+and a worker has not seen the denials another one received.
 """
 
 from __future__ import annotations
@@ -26,12 +28,15 @@ def turn_of(env: Mapping[str, str]) -> str:
     return env.get(TURN_ENV, "").strip()
 
 
-def _same_turn(record: Mapping[str, Any], session: object, guard: str, turn: str) -> bool:
+def _same_turn(
+    record: Mapping[str, Any], session: object, guard: str, turn: str, agent: str
+) -> bool:
     return (
         record.get("decision") == "deny"
         and record.get("guard") == guard
         and record.get("session") == session
         and (record.get("turn") or "") == turn
+        and (record.get("agent") or "") == agent
     )
 
 
@@ -54,10 +59,17 @@ def _tail_records(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-def prior_denials(path: Path | None, session: object, guard: str, turn: str) -> int:
+def prior_denials(
+    path: Path | None, session: object, guard: str, turn: str, agent: str = ""
+) -> int:
     if path is None or not session:
         return 0
-    return sum(1 for r in _tail_records(path) if _same_turn(r, session, guard, turn))
+    return sum(1 for r in _tail_records(path) if _same_turn(r, session, guard, turn, agent))
+
+
+def agent_of(data: Mapping[str, Any]) -> str:
+    """The worker id of a hook payload, empty for the main loop."""
+    return str(data.get("agent_id") or "")
 
 
 def with_repeat_notice(reason: str, prior: int) -> str:

@@ -152,6 +152,9 @@ def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult
     turn = call.env.get(repeat_deny.TURN_ENV, "").strip()
     if turn:
         record["turn"] = turn
+    agent = repeat_deny.agent_of(call.data)
+    if agent:
+        record["agent"] = agent
     if decision in ("deny", "rewrite"):
         extra: dict[str, str] = {}
         if call.tool_input:
@@ -166,7 +169,8 @@ def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult
 
 def _repeat_notice(call: Call, guard: str, reason: str) -> str:
     prior = repeat_deny.prior_denials(
-        guard_log_path(call.env), call.data.get("session_id"), guard, repeat_deny.turn_of(call.env)
+        guard_log_path(call.env), call.data.get("session_id"), guard,
+        repeat_deny.turn_of(call.env), repeat_deny.agent_of(call.data),
     )
     return repeat_deny.with_repeat_notice(reason, prior)
 
