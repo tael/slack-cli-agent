@@ -29,6 +29,7 @@
 
 - 규칙 표(ID·장치·상태)와 주석·코드 규약 상세: [docs/coding-rules.md](docs/coding-rules.md)
 - 시험 규칙(시험 선행, 시험 실행 명령, 시험 안에서 pytest 재실행 금지): [tests/AGENTS.md](tests/AGENTS.md)
+- 테스트 작성·삭제 기준: [TESTING.md](TESTING.md). 깨져야 할 때만 깨지는 테스트를 쓰고 개수는 목표로 삼지 않는다
 - 브랜치·머지·배포·롤백·커밋 전 검사 우회 금지: [docs/dev-workflow.md](docs/dev-workflow.md), 운영 절차 [docs/OPERATIONS.md](docs/OPERATIONS.md)
 - 설치물·운영물 경계: [docs/packaging-boundary.md](docs/packaging-boundary.md)
 - 이 파일의 줄 수 상한은 150줄이다. 상세 규칙은 위 문서에 쓰고 여기에는 색인만 둔다
