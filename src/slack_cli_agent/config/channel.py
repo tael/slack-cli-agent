@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 #: from_dict() both need them.
 DEFAULT_RICH = True
 DEFAULT_PROGRESS = True
-DEFAULT_PROGRESS_CARD = False
+DEFAULT_PROGRESS_CARD = True
 
 DM_SLUG = "dm"
 
@@ -189,9 +189,9 @@ class ChannelConfig:
     """Whether to show progress for long-running work. A channel that wants a
     quiet thread turns it off."""
     progress_card: bool = DEFAULT_PROGRESS_CARD
-    """Whether progress also posts the step card next to the agent status. Off
-    by default and independent of `progress`: the status line and the log hook
-    stay on, only the card message is skipped."""
+    """Whether progress also posts the step card next to the agent status. The
+    card appears only once there is a real step. Turning it off keeps the
+    status line and the log hook."""
     bot_mentions: bool = False
     """Whether this bot may call another bot by mention. Off by default: a
     mention another bot posts wakes this one, so two bots naming each other

@@ -38,7 +38,14 @@ from typing import Any
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 from ..core.channel_kind import is_direct_message_channel
-from ..observability.progress import ProgressSink, WorkerLine, fail_sink, set_sink_eta
+from ..observability.progress import (
+    IDLE_TEXT,
+    START_TEXT,
+    ProgressSink,
+    WorkerLine,
+    fail_sink,
+    set_sink_eta,
+)
 
 log = logging.getLogger(__name__)
 
@@ -180,8 +187,13 @@ class SlackTaskCardProgressSink:
     def open(self, text: str) -> None:
         # FallbackProgressSink replays what was shown so far as one string,
         # so the first text can already hold several lines.
-        self._lines = [line for line in text.splitlines() if line.strip()] or [text]
-        title = self._title = self._lines[-1]
+        if isinstance(text, WorkerLine):
+            self._lines = []
+            self._workers[text.agent_id] = (text.header, text.label)
+            title = self._title = text.label
+        else:
+            self._lines = [line for line in text.splitlines() if line.strip()] or [text]
+            title = self._title = self._lines[-1]
         card = self._card(title, "in_progress")
         kwargs: dict[str, Any] = {"channel": self._channel, "text": title, "blocks": [card]}
         if self._thread_ts:
@@ -457,6 +469,44 @@ class FallbackProgressSink:
         # Replayed before open() so the new card's first post carries it.
         set_sink_eta(self._sink, self._eta)
         self._sink.open("\n".join(self._lines))
+
+
+class DeferredCardSink:
+    """Holds the card back until there is a real step line.
+
+    The start and idle lines only say the bot is working, which the agent
+    status already shows, so they never reach the card.
+    """
+
+    def __init__(self, card: ProgressSink) -> None:
+        self._card = card
+        self._opened = False
+
+    def open(self, text: str) -> None:
+        self.append(text.splitlines() if text != START_TEXT else [])
+
+    def append(self, lines: Sequence[str]) -> None:
+        steps = [line for line in lines if line not in (START_TEXT, IDLE_TEXT)]
+        if not steps:
+            return
+        if not self._opened:
+            # Set first: a failed post must not be retried further down the thread.
+            self._opened = True
+            self._card.open(steps.pop(0))
+        if steps:
+            self._card.append(steps)
+
+    def fail(self) -> None:
+        if self._opened:
+            fail_sink(self._card)
+
+    def set_eta(self, text: str, *, final: bool = False) -> None:
+        # An unposted card only stores the line, so it is in the first post.
+        set_sink_eta(self._card, text, final=final)
+
+    def close(self) -> None:
+        if self._opened:
+            self._card.close()
 
 
 class StatusWithCardProgressSink:

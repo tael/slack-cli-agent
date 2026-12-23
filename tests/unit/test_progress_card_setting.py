@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,7 +10,14 @@ from typing import Any
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.wiring.slack_ports import SlackPortsWiring
-from slack_cli_agent.observability.progress import START_TEXT, channel_progress_card_enabled
+from slack_cli_agent.observability.progress import (
+    IDLE_TEXT,
+    START_TEXT,
+    WorkerLine,
+    channel_progress_card_enabled,
+    fail_sink,
+    set_sink_eta,
+)
 from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink, StatusWithCardProgressSink
 
 
@@ -75,34 +83,57 @@ def _channel(**over: Any) -> ChannelConfig:
 
 
 class TestProgressCardSetting:
-    def test_the_card_is_off_by_default(self) -> None:
-        assert channel_progress_card_enabled(None) is False
-        assert channel_progress_card_enabled(_channel()) is False
+    def test_the_card_is_on_by_default(self) -> None:
+        assert channel_progress_card_enabled(None) is True
+        assert channel_progress_card_enabled(_channel()) is True
 
-    def test_progress_true_alone_does_not_turn_the_card_on(self) -> None:
-        assert channel_progress_card_enabled(_channel(progress=True)) is False
-
-    def test_the_card_setting_turns_it_on(self) -> None:
-        assert channel_progress_card_enabled(_channel(progress_card=True)) is True
+    def test_the_card_setting_turns_it_off(self) -> None:
+        assert channel_progress_card_enabled(_channel(progress_card=False)) is False
 
     def test_card_off_still_sets_the_native_status_and_posts_no_card(self, tmp_path: Path) -> None:
         client = StatusClient()
-        _run(_wiring(client, {"C1": _channel(progress=True)}, tmp_path), "C1")
+        _run(_wiring(client, {"C1": _channel(progress_card=False)}, tmp_path), "C1")
         assert client.status_calls == ["processing", "active"]
         assert client.posted == []
         assert client.updated == []
 
-    def test_an_unlisted_channel_gets_the_status_and_no_card(self, tmp_path: Path) -> None:
+    def test_a_turn_with_steps_posts_a_card_without_the_working_mark(self, tmp_path: Path) -> None:
         client = StatusClient()
-        _run(_wiring(client, {}, tmp_path), "C9")
+        sink = _wiring(client, {}, tmp_path).progress()._sink_factory("C9", "1.0", "U1")
+        sink.open(START_TEXT)
+        assert client.posted == []
+        sink.append(["파일 읽는 중"])
+        sink.append([IDLE_TEXT])
+        sink.append(["명령 실행 중"])
+        sink.close()
+        assert client.status_calls == ["processing", "active"]
+        assert len(client.posted) == 1
+        assert _card_of(client.posted[0])["type"] == "task_card"
+        sent = json.dumps(client.posted + client.updated, ensure_ascii=False)
+        assert "파일 읽는 중" in sent and "명령 실행 중" in sent
+        assert START_TEXT not in sent
+        assert IDLE_TEXT not in sent
+
+    def test_a_turn_without_steps_posts_no_card(self, tmp_path: Path) -> None:
+        client = StatusClient()
+        sink = _wiring(client, {}, tmp_path).progress()._sink_factory("C9", "1.0", "U1")
+        sink.open(START_TEXT)
+        set_sink_eta(sink, "곧")
+        sink.append([IDLE_TEXT])
+        fail_sink(sink)
+        sink.close()
         assert client.status_calls == ["processing", "active"]
         assert client.posted == []
+        assert client.updated == []
 
-    def test_card_on_posts_the_card_beside_the_status(self, tmp_path: Path) -> None:
+    def test_a_first_worker_step_stays_grouped_under_its_worker(self, tmp_path: Path) -> None:
         client = StatusClient()
-        _run(_wiring(client, {"C1": _channel(progress=True, progress_card=True)}, tmp_path), "C1")
-        assert client.status_calls == ["processing", "active"]
-        assert _card_of(client.posted[0])["type"] == "task_card"
+        sink = _wiring(client, {}, tmp_path).progress()._sink_factory("C9", "1.0", "U1")
+        sink.open(START_TEXT)
+        sink.append([WorkerLine("a1", "coder", "명령 실행 중")])
+        sink.close()
+        items = _card_of(client.posted[0])["details"]["elements"][0]["elements"]
+        assert [item["elements"][0]["text"] for item in items] == ["coder", "└ 명령 실행 중"]
 
     def test_a_sink_without_a_card_ignores_card_calls(self) -> None:
         client = StatusClient()

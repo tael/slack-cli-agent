@@ -301,8 +301,8 @@ def channel_progress_enabled(config: ChannelConfig | None) -> bool:
 
 
 def channel_progress_card_enabled(config: ChannelConfig | None) -> bool:
-    """Whether the step card is posted. Read from its own key, so a channel
-    that sets progress=true still gets no card unless it asks for one."""
+    """Whether the step card is posted. Read from its own key, apart from
+    the `progress` switch."""
     if config is None:
         return ChannelConfig(channel_id="").progress_card
     return bool(config.progress_card)

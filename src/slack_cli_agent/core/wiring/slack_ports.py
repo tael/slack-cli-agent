@@ -28,6 +28,7 @@ from ...slack.linked_threads import LinkedThreadReader
 from ...slack.names import UserNamer
 from ...slack.participants import ThreadParticipants
 from ...slack.progress import (
+    DeferredCardSink,
     FallbackProgressSink,
     SlackAgentStatusProgressSink,
     SlackProgressSink,
@@ -112,18 +113,18 @@ class SlackPortsWiring:
         one is the `progress` flag in channels.json, read per request.
 
         The agent status shows whenever progress is on. The task card is a
-        separate `progress_card` channel setting, off by default; when on, the
-        rewrite sink replaces the card, so a workspace that rejects task_card
-        still gets the plain step lines."""
+        separate `progress_card` channel setting; the card is posted at the
+        first real step. The rewrite sink replaces the card, so a workspace
+        that rejects task_card still gets the plain step lines."""
         app = self._app
 
         def card_factory(channel: str, thread_ts: str) -> Callable[[], ProgressSink]:
             # The finished card stays with its steps expanded; its title names
             # it the step record, not a second answer.
-            return lambda: FallbackProgressSink(
+            return lambda: DeferredCardSink(FallbackProgressSink(
                 lambda: SlackTaskCardProgressSink(app._client, channel, thread_ts, app._profile.display_name),
                 lambda: SlackProgressSink(app._client, channel, thread_ts, app._profile.display_name),
-            )
+            ))
 
         def sink_factory(channel: str, thread_ts: str, _user: str) -> ProgressSink:
             with_card = channel_progress_card_enabled(app._channels.get(channel))
