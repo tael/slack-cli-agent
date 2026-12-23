@@ -11,6 +11,13 @@ USAGE_FIELDS: tuple[str, ...] = (
 )
 
 
+def native_thinking_tokens(usage: Mapping[str, Any]) -> int | None:
+    """output_tokens_details.thinking_tokens of a Claude usage dict; None when it is absent."""
+    details = usage.get("output_tokens_details")
+    value = details.get("thinking_tokens") if isinstance(details, Mapping) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 @dataclass(frozen=True)
 class Usage:
     """Token usage for one engine turn.
@@ -32,6 +39,8 @@ class Usage:
     cache_creation_tokens: int = 0
     cache_read_tokens: int = 0
     unavailable: frozenset[str] = field(default_factory=frozenset)
+    #: Part of output_tokens, not an addition to it. None when the engine did not report it.
+    thinking_tokens: int | None = None
 
     @classmethod
     def from_native(cls, data: Mapping[str, Any] | None, key_map: Mapping[str, str]) -> Usage:
@@ -53,7 +62,9 @@ class Usage:
                 values[field_name] = 0
                 continue
             values[field_name] = int(data.get(native_key) or 0)
-        return cls(**values, unavailable=frozenset(unavailable))
+        return cls(
+            **values, unavailable=frozenset(unavailable), thinking_tokens=native_thinking_tokens(data),
+        )
 
     def as_audit_dict(self) -> dict[str, Any]:
         """JSON-safe form for the audit record. Lives here rather than at the
@@ -62,6 +73,8 @@ class Usage:
         """
         record: dict[str, Any] = {name: getattr(self, name) for name in USAGE_FIELDS}
         record["unavailable"] = sorted(self.unavailable)
+        if self.thinking_tokens is not None:
+            record["thinking_tokens"] = self.thinking_tokens
         return record
 
 

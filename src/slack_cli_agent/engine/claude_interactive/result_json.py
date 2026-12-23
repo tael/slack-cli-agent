@@ -47,6 +47,8 @@ def build_result(
             **(interactive_extra or {}),
         },
     }
+    if delta.thinking_tokens is not None:
+        payload["usage"]["output_tokens_details"] = {"thinking_tokens": delta.thinking_tokens}
     if delta.total_cost_usd is not None:
         payload["total_cost_usd"] = delta.total_cost_usd
     if completion.is_error:

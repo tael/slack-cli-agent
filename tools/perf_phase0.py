@@ -63,7 +63,7 @@ BINS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "Slack post": (("stage_sec", ("post",)),),
 }
 INTAKE_KEYS = ("receive_to_enqueue_sec", "enqueue_to_claim_sec")
-#: label -> audit usage key. No engine records thinking tokens.
+#: label -> audit usage key. Turns whose engine did not report thinking tokens have no such key.
 TOKENS = {
     "input": "input_tokens",
     "cached": "cache_read_tokens",

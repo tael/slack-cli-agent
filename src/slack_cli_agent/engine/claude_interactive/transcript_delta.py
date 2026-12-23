@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..usage import native_thinking_tokens
+
 SYNTHETIC_MODEL = "<synthetic>"
 
 #: Result-object usage key for each transcript usage key.
@@ -64,6 +66,8 @@ class TranscriptDelta:
     total_cost_usd: float | None = None
     #: apiErrorStatus of the synthetic error row written after the offset.
     api_error_status: int | None = None
+    #: Sum over the messages that report it; None when none does.
+    thinking_tokens: int | None = None
 
 
 def transcript_size(path: Path) -> int:
@@ -125,12 +129,16 @@ def compute_delta(
     usage = dict.fromkeys(USAGE_KEYS, 0)
     model: str | None = None
     turns = 0
+    thinking: int | None = None
     for message in _assistant_messages(transcript, offset).values():
         turns += 1
         row_usage = message.get("usage")
         if isinstance(row_usage, Mapping):
             for key in USAGE_KEYS:
                 usage[key] += _count(row_usage, key)
+            spent = native_thinking_tokens(row_usage)
+            if spent is not None:
+                thinking = (thinking or 0) + spent
         model = _real_model(message) or model
     cost_state, error_status = _scan_rows(transcript, offset)
     cost_usage = cost_state.get("modelUsage") if cost_state else None
@@ -144,7 +152,7 @@ def compute_delta(
     return TranscriptDelta(
         usage=usage, num_turns=turns, model=model, model_usage=model_usage,
         total_cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
-        api_error_status=error_status,
+        api_error_status=error_status, thinking_tokens=thinking,
     )
 
 
