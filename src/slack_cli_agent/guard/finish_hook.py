@@ -189,6 +189,15 @@ def _next_state(
     }
 
 
+def _retire_old_block_log(state_dir: Path) -> None:
+    """Renames the block log no code writes any more, so a reader counting
+    blocks does not pick it over the verify log. The records are kept."""
+    old = state_dir / "finish-hook-blocks.jsonl"
+    retired = old.with_name(old.name + ".retired")
+    if old.is_file() and not retired.exists():
+        old.rename(retired)
+
+
 def _log_verify(state_dir: Path | None, record: dict[str, Any],
                 name: str = "finish-hook-verify.jsonl") -> None:
     """Appends one verify record (status, findings, decision) so a skipped
@@ -197,6 +206,7 @@ def _log_verify(state_dir: Path | None, record: dict[str, Any],
         return
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
+        _retire_old_block_log(state_dir)
         with open(state_dir / name, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError:
