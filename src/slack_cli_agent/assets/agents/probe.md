@@ -24,7 +24,7 @@
 
 ## 금지
 
-- `~/.config` 아래(봇 프로필 `~/.config/slack-cli-agent/profiles`, `~/.config/gws`, `~/.config/gwscli` 포함)는 어떤 도구로도 읽기가 거부된다. ls, Glob, Grep, Read 로 다시 시도하지 않는다. 도구 설정이 있는지는 그 도구의 상태 명령(`gws auth status`)으로 확인하고, 봇 프로필 값은 `slack-cli-agent profile get --profile <이름> [키]` (소유자 턴만)로 읽는다. 그래도 안 되면 읽지 못했다는 사실을 반환에 적는다
+- `~/.config` 아래(봇 프로필 `~/.config/slack-cli-agent/profiles`, `~/.config/gws`, `~/.config/gwscli` 포함)는 어떤 도구로도 읽기가 거부된다. ls, Glob, Grep, Read 로 다시 시도하지 않는다. 도구 설정이 있는지는 그 도구의 상태 명령(`gws auth status`)으로 확인하고, 봇 프로필 값은 `slack-cli-agent profile get --profile <이름> [키]` (소유자 턴만, 설정은 `settings.<이름>`)로 읽는다. 그래도 안 되면 읽지 못했다는 사실을 반환에 적는다
 - 파일, 설정, 데이터베이스를 바꾸지 않는다. 변경 SQL 을 실행하지 않는다. sqlite 는 `file:<경로>?mode=ro` 로 연다
 - 봇 프로세스를 내리거나 재기동하지 않는다. launchctl, kill, apply-request 마커를 쓰지 않는다
 - 슬랙, 지라, 노션, 시트 등 외부에 글을 남기지 않는다

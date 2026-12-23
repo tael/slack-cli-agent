@@ -119,7 +119,7 @@ def locate_profile(name: str, search_dirs: Sequence[Path]) -> Path:
     raise ConfigError(f"프로필 {redact(name)} 을 찾지 못했다")
 
 
-def _load(path: Path) -> dict[str, Any]:
+def load_data(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -210,7 +210,7 @@ def set_value(
         raise KeyRejected(nested)
     stamp = now or datetime.now(KST)
     with file_lock(path):
-        data = _load(path)
+        data = load_data(path)
         before = _lookup(data, segments)
         updated = copy.deepcopy(data)
         _assign(updated, segments, value)
@@ -279,7 +279,7 @@ def _visible_options(options: Any, prefix: str) -> dict[str, Any]:
 
 
 def summary(path: Path) -> dict[str, Any]:
-    data = _load(path)
+    data = load_data(path)
     out: dict[str, Any] = {}
     for engine in _ENGINES:
         block = data.get(engine)
@@ -299,7 +299,7 @@ def get_value(path: Path, dotted: str) -> Any:
     if flag is not None:
         return flag()
     segments = check_key(dotted)
-    value = _lookup(_load(path), segments)
+    value = _lookup(load_data(path), segments)
     if value is _MISSING:
         raise ConfigError(f"{dotted} 값이 프로필에 없다")
     if _nested_denied_key(value):

@@ -5,15 +5,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
 from .cli_base import CliCommand
 from .config.paths import default_profile_dirs
+from .config.profile import Profile
 from .config.profile_edit import (
     KeyRejected,
     backup_file,
     get_value,
+    load_data,
     locate_profile,
     parse_value,
     render,
@@ -21,13 +24,46 @@ from .config.profile_edit import (
     set_value,
     summary,
 )
+from .config.settings_view import read_setting, readable_name
 from .core.errors import ConfigError
 from .core.owner_turn import owner_turn_refusal
+from .core.timezones import KST
+from .reliability.bootrecord import read_boot_record
 
 RESTART_NOTICE = (
     "반영 시점 : 프로필은 봇이 기동할 때 한 번 읽는다. 이 명령은 봇을 재기동하지 않으므로"
     " 봇을 재기동하기 전까지 다음 턴도 이전 값으로 동작한다"
 )
+
+#: The processes that read the profile when they start.
+_BOOT_ROLES = ("worker", "ingress")
+
+
+def _stamp(at: float) -> str:
+    return datetime.fromtimestamp(at, KST).strftime("%Y-%m-%d %H:%M:%S KST")
+
+
+def _setting_report(path: Path, name: str) -> list[str]:
+    found = read_setting(path, name)
+    saved = path.stat().st_mtime
+    paths = Profile.from_dict(load_data(path)).paths
+    records = {role: read_boot_record(paths.boot_record(role)) for role in _BOOT_ROLES}
+    lines = [
+        render(found.value),
+        f"출처 : {'프로필' if found.from_profile else '기본값'}",
+        f"프로필 파일 수정 시각 : {_stamp(saved)}",
+    ]
+    lines += [
+        f"{role} 기동 시각 : {_stamp(record.started_at) if record else '기록 없음'}"
+        for role, record in records.items()
+    ]
+    if any(record and record.started_at < saved for record in records.values()):
+        verdict = "파일이 기동 뒤에 바뀌었다. 재기동 전까지 떠 있는 프로세스가 이 값을 쓴다고 말할 수 없다"
+    elif all(records.values()):
+        verdict = "파일이 기동 전에 저장됐다. 떠 있는 프로세스가 기동 때 이 파일을 읽었다"
+    else:
+        verdict = "기동 기록이 없는 프로세스가 있어 반영 여부는 확인 못 함"
+    return [*lines, f"반영 : {verdict}"]
 
 
 class ProfileCommand(CliCommand):
@@ -83,6 +119,8 @@ class ProfileCommand(CliCommand):
         if args.action == "get":
             if args.key is None:
                 print(json.dumps(summary(path), ensure_ascii=False, indent=2), file=stdout)
+            elif name := readable_name(args.key):
+                print("\n".join(_setting_report(path, name)), file=stdout)
             else:
                 print(render(get_value(path, args.key)), file=stdout)
             return 0
