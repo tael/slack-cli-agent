@@ -18,12 +18,13 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+from ..guard.claude_call import sdk_process
 from ..guard.plan_start import ONE_SHOT_JUDGE_ENV
 from .ack_claims import HAIKU_OWNER, AckClaims
 from .channel_kind import is_direct_message_channel
@@ -32,6 +33,9 @@ from .intake_ack import ACK_LIMIT, HAIKU_SOURCE, _ts_of, clean_ack
 from .pipeline_ack import AckTarget
 from .spawn import TaskSpawner
 from .timezones import KST
+
+if TYPE_CHECKING:
+    from ..engine.claude_sdk_call import SdkProcess
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +186,42 @@ class HaikuProcess(Protocol):
     def close(self) -> None: ...
 
 
+def answer_of(lines: Iterable[str]) -> HaikuResult | None:
+    """The first result event of the stream; None when it ends without one."""
+    for line in lines:
+        event = _json_object(line)
+        if event.get("type") != "result":
+            continue
+        text = event.get("result")
+        if event.get("is_error") or not isinstance(text, str) or not text.strip():
+            return HaikuResult("error")
+        return HaikuResult("ok", text)
+    return None
+
+
+class SdkHaikuProcess:
+    """One SDK session: it connects while the prompt is built and returns at the result event."""
+
+    def __init__(self, process: SdkProcess) -> None:
+        self._process = process
+        self._prompt = ""
+
+    def send(self, prompt: str) -> None:
+        self._prompt = prompt
+
+    def result(self) -> HaikuResult:
+        try:
+            out, _ = self._process.communicate(self._prompt)
+        except subprocess.TimeoutExpired:
+            return HaikuResult("timeout")
+        return answer_of(out.splitlines()) or HaikuResult("error")
+
+    def close(self) -> None:
+        # A collected process ends by itself: its input is closed at the result.
+        if self._process.poll() is None:
+            self._process.discard()
+
+
 class CliHaikuProcess:
     """One `claude -p` child in its own process group, read until its `result` event."""
 
@@ -214,15 +254,7 @@ class CliHaikuProcess:
         stdout = self._proc.stdout
         assert stdout is not None
         # The process exits a moment after its result event, so reading stops there.
-        for line in stdout:
-            event = _json_object(line)
-            if event.get("type") != "result":
-                continue
-            text = event.get("result")
-            if event.get("is_error") or not isinstance(text, str) or not text.strip():
-                return HaikuResult("error")
-            return HaikuResult("ok", text)
-        return HaikuResult("timeout" if self._timed_out.is_set() else "error")
+        return answer_of(stdout) or HaikuResult("timeout" if self._timed_out.is_set() else "error")
 
     def close(self) -> None:
         self._timer.cancel()
@@ -233,6 +265,13 @@ class CliHaikuProcess:
             if pipe is not None:
                 with contextlib.suppress(OSError):
                     pipe.close()
+
+
+def start_haiku(cmd: list[str], env: Mapping[str, str], cwd: Path, timeout_sec: float) -> HaikuProcess:
+    sdk = sdk_process(env)
+    if sdk is None:
+        return CliHaikuProcess(cmd, env, cwd, timeout_sec)
+    return SdkHaikuProcess(sdk(cmd, env=env, timeout=timeout_sec, cwd=cwd, until_exit=False))
 
 
 def _json_object(line: str) -> dict[str, Any]:
@@ -292,7 +331,7 @@ class FastAck:
     def __init__(
         self, *, timeout_sec: float, claims: AckClaims, ack_target: Callable[[RequestContext], AckTarget | None],
         client: Any, audit: Callable[..., None], spawn: TaskSpawner, environment: Callable[[], Mapping[str, str]],
-        workdir: Path, launch: Callable[[list[str], Mapping[str, str], Path, float], HaikuProcess] = CliHaikuProcess,
+        workdir: Path, launch: Callable[[list[str], Mapping[str, str], Path, float], HaikuProcess] = start_haiku,
         clock: Callable[[], float] = time.time, max_concurrent: int = MAX_CONCURRENT,
     ) -> None:
         self._timeout = timeout_sec

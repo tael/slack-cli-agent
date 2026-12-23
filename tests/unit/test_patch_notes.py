@@ -124,7 +124,7 @@ def test_model_call_kills_the_group_on_timeout(monkeypatch: pytest.MonkeyPatch) 
         assert "haiku" in cmd
         raise subprocess.TimeoutExpired(cmd, 15.0)
 
-    monkeypatch.setattr(patch_notes, "run_in_group", fake_run)
+    monkeypatch.setattr(patch_notes, "run_claude", fake_run)
     with pytest.raises(subprocess.TimeoutExpired):
         patch_notes.run_model("x", 15.0)
 

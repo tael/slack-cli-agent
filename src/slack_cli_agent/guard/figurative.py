@@ -36,6 +36,7 @@ from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.markers import TAIL_TAG_LINE, tail_search_start
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard
+from slack_cli_agent.guard.claude_call import HelperProcess, start_claude
 from slack_cli_agent.prompt.code_terms import replace_code_terms
 from slack_cli_agent.prompt.sections import is_silent
 from slack_cli_agent.storage.atomic_file import write_text_atomic
@@ -216,7 +217,7 @@ class ModelFigurativeCorrector:
         env_map.pop("ANTHROPIC_API_KEY", None)
         env_map.pop("ANTHROPIC_AUTH_TOKEN", None)
         self._env = env_map
-        self._proc: subprocess.Popen[str] | None = None
+        self._proc: HelperProcess | None = None
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -237,12 +238,9 @@ class ModelFigurativeCorrector:
             return proc.stdout or ""
         if self._cancelled:
             return ""
-        self._proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, env=self._env, cwd=workdir, start_new_session=True,
-        )
+        self._proc = start_claude(cmd, env=self._env, cwd=workdir, timeout=self.timeout)
         try:
-            out, _ = self._proc.communicate(input=text, timeout=self.timeout)
+            out, _ = self._proc.communicate(text, timeout=self.timeout)
         except subprocess.TimeoutExpired:
             self.cancel()
             self._proc.communicate()

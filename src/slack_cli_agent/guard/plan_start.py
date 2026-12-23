@@ -35,10 +35,10 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard.process_group import run_in_group
+    from slack_cli_agent.guard.claude_call import run_claude
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard.process_group import run_in_group
+    from slack_cli_agent.guard.claude_call import run_claude
 from slack_cli_agent.config.planner_workers import FANOUT_RULE, MEANS_RULE, SOURCE_RULE, WORKER_ROLES, selectable
 from slack_cli_agent.guard import lite_change, plan_short
 
@@ -693,7 +693,7 @@ def _call_claude(
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
         "--output-format", "json", "--json-schema", json.dumps(json_schema),
     ]
-    return run_in_group(cmd, input_text=prompt, timeout=timeout, env={**os.environ, **ONE_SHOT_JUDGE_ENV})
+    return run_claude(cmd, input_text=prompt, timeout=timeout, env={**os.environ, **ONE_SHOT_JUDGE_ENV})
 
 
 def _clean_refine(value: Any) -> dict[str, Any] | None:
