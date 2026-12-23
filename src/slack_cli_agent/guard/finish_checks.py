@@ -228,7 +228,8 @@ def deferred(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     asked = _ledger.has_ask(answer)
     approval_wait = asked and bool(rules.APPROVAL_ACT_RE.search("\n".join(lines)))
     if not approval_wait and not rules.WATCH_TAG_RE.search(answer):
-        for sentence in re.split(r"[.\n]", "\n".join(lines)):
+        checked = "\n".join(line for line in lines if not _ledger.describes_skip(line))
+        for sentence in re.split(r"[.\n]", checked):
             match = rules.UNCHECKED_RE.search(sentence)
             if not match or rules.NONE_LEFT_RE.search(sentence[match.end():]):
                 continue
