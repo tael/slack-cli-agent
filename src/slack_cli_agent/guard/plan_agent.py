@@ -34,6 +34,8 @@ PLANNER_FIRST_LINE = (
 )
 #: Path of the bot-written prestart result file (guard/plan_prestart); absent means off.
 PRESTART_ENV = "SCA_PLAN_PRESTART"
+#: "1" keeps worker calls from waiting on a running prestart; absent waits.
+NOWAIT_ENV = "SCA_PLAN_NOWAIT"
 #: --effort of the planner call; absent keeps the CLI default.
 EFFORT_ENV = "SCA_PLAN_EFFORT"
 #: Same as plan_gate.GUIDANCE_ENV: JSON list of {name, form} of the `when:` documents this turn carries.
@@ -225,6 +227,10 @@ def is_planner_call(tool_name: str, tool_input: object) -> bool:
 
 def prestart_enabled(env: Mapping[str, str] | None = None) -> bool:
     return bool(str((env if env is not None else os.environ).get(PRESTART_ENV, "")).strip())
+
+
+def nowait_enabled(env: Mapping[str, str] | None = None) -> bool:
+    return str((env if env is not None else os.environ).get(NOWAIT_ENV, "")).strip() == "1"
 
 
 def prompt_context(data: Mapping[str, Any]) -> str:

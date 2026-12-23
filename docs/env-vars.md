@@ -55,6 +55,7 @@
 | `SCA_PLAN_INTAKE_CHECK` | 1 이면 종료 훅이 플랜의 확인 항목을 결과와 대조한다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_PLAN_INTAKE_INJECT` | 1 이면 플랜 주입에 기대 결과·가정·확인 항목을 넣는다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_INTAKE_SCHEMA` | 2 이면 플래너가 inputs/output 형식으로 쓴다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
+| `SCA_PLAN_NOWAIT` | 1 이면 미리 시작한 플래너가 진행 중이어도 작업자 호출이 기다리지 않는다(settings.plan_prestart_wait 가 false) | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_agent.py`, `src/slack_cli_agent/guard/plan_prestart.py`, `src/slack_cli_agent/guard/posttool/plan_agent_result.py` |
 | `SCA_PLAN_MODEL` | 플래너 모델 재지정(기본 haiku) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
 | `SCA_PLAN_OUTPUT_CHECK` | 종료 훅이 v2 플랜의 기대 출력을 답과 대조. record 또는 block | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_TURN_GUIDANCE` | 이번 턴 요청이 고른 when: 지침의 이름과 답 형식(JSON). 계획 입력과 종료 훅 판정이 읽음 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_agent.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |

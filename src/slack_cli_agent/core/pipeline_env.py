@@ -27,6 +27,7 @@ from ..guard.lite import LITE_OPEN_ENV
 from ..guard.lite_change import OWNER_TIERS
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
 from ..guard.plan_agent import EFFORT_ENV as PLAN_EFFORT_ENV
+from ..guard.plan_agent import NOWAIT_ENV as PLAN_NOWAIT_ENV
 from ..guard.plan_short import SHORT_CALL_ENV
 from ..guard.plan_short import kind as short_kind
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
@@ -75,6 +76,10 @@ _PeopleKey = tuple[str, str, str]
 
 def _plan_effort_env(effort: str) -> dict[str, str]:
     return {PLAN_EFFORT_ENV: effort} if effort in EFFORT_LEVELS else {}
+
+
+def _plan_nowait_env(wait: bool) -> dict[str, str]:
+    return {} if wait else {PLAN_NOWAIT_ENV: "1"}
 
 
 def _gemini_shadow_env(text: str) -> dict[str, str]:
@@ -131,6 +136,7 @@ class EngineEnvMixin:
         _plan_workflows: Mapping[str, str]
         _plan_intake: bool
         _plan_effort: str
+        _plan_prestart_wait: bool
         _plan_refine: str
         _plan_intake_inject: bool
         _plan_steps: bool
@@ -259,6 +265,7 @@ class EngineEnvMixin:
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
         env.update(self._short_call_env(routed))
         env.update(_plan_effort_env(self._plan_effort))
+        env.update(_plan_nowait_env(self._plan_prestart_wait))
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
         # Installed skills are sources too; without them the planner names systems it cannot reach.
         sources = self._plan_sources(tools, skills)

@@ -8,6 +8,10 @@ the plan to the main session once:
 - at the first planner or worker call, when it is not: the call waits for the
   file, settles the plan and lets the call through with the plan as context.
 
+With SCA_PLAN_NOWAIT neither the prompt submit nor a worker call waits for a
+running plan: the plan then comes with the first worker result that finds it
+finished (guard/posttool/plan_agent_result), or with a later call.
+
 A failed or missing result leaves today's serial planner call in place. A plan
 still running LATE_SEC after the planner started is dropped: the main goes on
 without a plan and no planner call is run in its place.
@@ -43,11 +47,16 @@ SOURCE = "prestart"
 DELIVERY_PROMPT = "prompt"
 DELIVERY_GATE = "gate"
 DELIVERY_LATE = "late"
+DELIVERY_WORKER = "worker"
 LATE_STATUS = "late"
 #: Start of the context that carries the plan; the escape cap counts only plan_agent_gate.MARKER.
 DELIVERED_MARKER = "[계획 도착]"
 RULE_ID = "plan_delivered"
 CLAIM_SUFFIX = ".claimed"
+#: Marks that a worker call went through without the plan.
+PASSED_SUFFIX = ".passed"
+#: Recorded on a lite verdict that arrived after a worker had already run.
+LATE_LITE_REASON = "작업자 뒤에 계획 도착"
 #: A plan still running this long after the planner started is dropped and the main goes on without it.
 LATE_SEC = 25.0
 MAX_WAIT_SEC = 45.0
@@ -76,6 +85,12 @@ NO_PLAN_LINE = (
     DELIVERED_MARKER + " 이 요청의 계획이 늦어 계획 없이 진행한다. "
     "planner 를 부르지 않고 요청을 바로 처리한다. 작업자는 필요하면 바로 부를 수 있다."
 )
+NOWAIT_LINE = (
+    "[계획 준비 중] 이 요청의 계획은 만드는 중이다. 'planner 를 첫 도구로 부른다' 는 안내보다 이 줄이 우선한다. "
+    "planner 를 부르지 않는다. 위임이 필요하면 바로 작업자를 부르고, 짧게 답할 요청은 바로 답한다. "
+    "계획은 작업자 결과와 함께 온다."
+)
+WORKER_DELIVERED_REASON = DELIVERED_MARKER + " 이 요청의 계획이 작업자 결과와 함께 도착했다. planner 를 부르지 않는다."
 #: Replaces a planner call's prompt once the plan is delivered, so the planner does no second run.
 PLANNER_NOOP_PROMPT = "이 요청의 계획은 이미 전달됐다. 도구를 쓰지 말고 '계획 전달됨' 한 줄만 답한다."
 
@@ -134,6 +149,22 @@ def claimed_by(env: Mapping[str, str]) -> str:
         return ""
 
 
+def passed_path(path: Path) -> Path:
+    return path.with_name(path.name + PASSED_SUFFIX)
+
+
+def _mark_passed(env: Mapping[str, str]) -> None:
+    path = _path(env)
+    if path is not None:
+        with contextlib.suppress(OSError):
+            passed_path(path).touch(mode=0o600)
+
+
+def _worker_passed(env: Mapping[str, str]) -> bool:
+    path = _path(env)
+    return path is not None and passed_path(path).exists()
+
+
 def _claim_kind(env: Mapping[str, str]) -> str:
     """claimed_by, once the winner has written its kind: the file exists a moment before it has content."""
     deadline = time.time() + POLL_SEC
@@ -156,8 +187,11 @@ def _note(transcript: str, result: Mapping[str, Any]) -> None:
     ps._write_json(path, pending)
 
 
-def settle(transcript: str, result: Mapping[str, Any], *, delivery: str, wait_sec: float) -> str:
-    """Settle the ready plan into the plan file; returns the plan block for the main ("" for a short plan)."""
+def _settled_record(
+    transcript: str, result: Mapping[str, Any], *, delivery: str, wait_sec: float, after_worker: bool,
+) -> dict[str, Any]:
+    """The plan file record of a ready plan. After a worker ran, a lite verdict becomes branch:
+    its call limits would deny calls of a turn that already delegated."""
     plan = json.loads(json.dumps(result["plan"]))
     ps = plan_agent._plan_start()
     pending = plan_gate._read_plan(ps.plan_path(transcript), time.time()) or {}
@@ -168,8 +202,21 @@ def settle(transcript: str, result: Mapping[str, Any], *, delivery: str, wait_se
         "delivery": delivery, "wait_sec": round(wait_sec, 1),
         "prestart_status": "ok", "prestart_elapsed_sec": result.get("elapsed_sec"),
     })
+    if lite.is_lite(record) and after_worker:
+        lite.keep_promoted(record, LATE_LITE_REASON)
     if lite.is_lite(record):
         record["started_at"] = pending.get("started_at") or time.time()
+    return record
+
+
+def settle(
+    transcript: str, result: Mapping[str, Any], *, delivery: str, wait_sec: float, after_worker: bool = False,
+) -> str:
+    """Settle the ready plan into the plan file; returns the plan block for the main ("" for a short plan)."""
+    record = _settled_record(
+        transcript, result, delivery=delivery, wait_sec=wait_sec, after_worker=after_worker,
+    )
+    if lite.is_lite(record):
         plan_agent_result.write(transcript, record)
         return lite_change.guide_text(record) or LITE_LINE
     plan_agent_result.write(transcript, record)
@@ -188,6 +235,8 @@ def prompt_context(data: Mapping[str, Any], env: Mapping[str, str] | None = None
     transcript = str(data["transcript_path"])
     waited = 0.0
     if result.get("status") == RUNNING:
+        if plan_agent.nowait_enabled(source):
+            return NOWAIT_LINE
         finished, waited = wait_running(source, result, PROMPT_MAX_WAIT_SEC)
         if finished is None:
             return _drop_late(source, transcript)
@@ -213,6 +262,54 @@ def _drop_late(env: Mapping[str, str], transcript: str) -> str:
         dropped = {"status": "skipped", "delivery": DELIVERY_LATE, "finished_at": time.time()}
         ps._write_json(ps.plan_path(transcript), {**pending, **dropped})
     return NO_PLAN_LINE
+
+
+def _give_up(env: Mapping[str, str], transcript: str, result: Mapping[str, Any]) -> str:
+    """Drop a plan that failed or ran past the late limit, so no later call is denied over it."""
+    line = _drop_late(env, transcript)
+    if result.get("status") != RUNNING:
+        with contextlib.suppress(Exception):
+            _note(transcript, result)
+    return line
+
+
+def _overdue(result: Mapping[str, Any]) -> bool:
+    return time.time() >= float(result.get("started_at") or time.time()) + LATE_SEC
+
+
+def _compact_context(transcript: str) -> str:
+    """The criteria of the settled plan without its branches, which would ask the main to delegate again."""
+    plan = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time()) or {}
+    parts = [WORKER_DELIVERED_REASON]
+    if plan_gate.intake_inject_from_env() and plan_gate.has_compact_intake(plan):
+        parts.append(plan_gate.render_compact(plan))
+    if steps := plan_gate.steps_text(transcript, plan, plan_gate.delegation_from_env()):
+        parts.append(steps)
+    return "\n\n".join(parts)
+
+
+def deliver_after_worker(transcript: str, env: Mapping[str, str] | None = None) -> str:
+    """The context to add to a worker result for a plan still open; "" when there is nothing to say.
+
+    Never waits: a running plan stays pending for a later call or result."""
+    source = env if env is not None else os.environ
+    result = read(source)
+    if result is None:
+        return ""
+    _mark_passed(source)
+    if claimed_by(source):
+        return ""
+    if result.get("status") == RUNNING:
+        return _give_up(source, transcript, result) if _overdue(result) else ""
+    if result.get("status") != "ok" or not isinstance(result.get("plan"), dict):
+        return _give_up(source, transcript, result)
+    if not claim(source, DELIVERY_WORKER):
+        return ""
+    # Before the plan file says ok, so plan_gate cannot inject the full plan beside this one.
+    plan_gate._claim_flag(transcript, plan_gate.KIND_COMPACT if plan_gate.intake_inject_from_env() else "")
+    record = _settled_record(transcript, result, delivery=DELIVERY_WORKER, wait_sec=0.0, after_worker=True)
+    plan_agent_result.write(transcript, record)
+    return _compact_context(transcript)
 
 
 def wait_running(
@@ -277,10 +374,19 @@ def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult 
     if result is None:
         return None
     kind = claimed_by(env)
-    if kind == DELIVERY_GATE:
+    is_worker = not plan_agent.is_planner_call(call.tool_name, call.tool_input)
+    if kind == DELIVERY_WORKER and is_worker:
+        # The worker result that claimed it carries the plan itself.
+        return hookkit.GuardResult()
+    if kind in (DELIVERY_GATE, DELIVERY_WORKER):
         return _delivered_elsewhere(call, transcript)
     if kind == DELIVERY_LATE:
         return _no_plan_result(call)
+    nowait = plan_agent.nowait_enabled(env)
+    if nowait and is_worker and result.get("status") == RUNNING:
+        _mark_passed(env)
+        return hookkit.GuardResult()
+    after_worker = nowait and _worker_passed(env)
     finished, waited = _wait_for_result(call, result)
     if finished is None:
         _drop_late(env, transcript)
@@ -291,7 +397,9 @@ def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult 
     if not claim(env, DELIVERY_GATE):
         return _delivered_elsewhere(call, transcript) if _claim_kind(env) == DELIVERY_GATE else None
     try:
-        context = settle(transcript, finished, delivery=DELIVERY_GATE, wait_sec=waited)
+        context = settle(
+            transcript, finished, delivery=DELIVERY_GATE, wait_sec=waited, after_worker=after_worker,
+        )
     except Exception:  # noqa: BLE001 - the serial planner call takes over
         return None
     reason = DELIVERED_REASON + context if context else DELIVERED_SHORT_REASON

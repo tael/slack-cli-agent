@@ -8,12 +8,17 @@ main as additionalContext while the raw JSON in the tool output is replaced by
 a short line. A failed or unusable call still ends the pending state, so the
 gate (guard/pretool/plan_agent_gate) stops denying.
 
+With SCA_PLAN_NOWAIT a worker may run before the prestarted plan is ready, so a
+main-session worker result settles the open plan and carries its criteria
+(plan_prestart.deliver_after_worker).
+
 Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import sys
 import time
@@ -56,12 +61,14 @@ def _replaced_output(response: Any, text: str) -> dict[str, Any] | None:
     return {**response, "content": [{**first, "text": text}, *response["content"][1:]]}
 
 
+def _is_planner(data: dict[str, Any]) -> bool:
+    return plan_agent.is_planner_call(str(data.get("tool_name") or ""), data.get("tool_input") or {})
+
+
 def _pending_transcript(data: dict[str, Any]) -> str | None:
-    """The transcript path when this is the main session's planner call and
-    its request's plan is pending, or skipped by an earlier lookup."""
+    """The transcript path when this is the main session's call and its
+    request's plan is pending, or skipped by an earlier lookup."""
     if not plan_agent.agent_mode() or data.get("agent_id"):
-        return None
-    if not plan_agent.is_planner_call(str(data.get("tool_name") or ""), data.get("tool_input") or {}):
         return None
     transcript = data.get("transcript_path")
     if not transcript:
@@ -145,12 +152,27 @@ def _on_result(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
     return {"hookSpecificOutput": out} if len(out) > 1 else None
 
 
+def _on_worker(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    if str(data.get("tool_name") or "") not in plan_agent.AGENT_TOOLS:
+        return None
+    if not (plan_agent.prestart_enabled() and plan_agent.nowait_enabled()):
+        return None
+    # By name and late: plan_prestart imports this module.
+    context = importlib.import_module("slack_cli_agent.guard.plan_prestart").deliver_after_worker(transcript)
+    if not context:
+        return None
+    event = EVENT_FAILURE if data.get("hook_event_name") == EVENT_FAILURE else "PostToolUse"
+    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
+
+
 def handle(data: dict[str, Any]) -> dict[str, Any] | None:
     """The hook reply for one payload, or None. Never raises."""
     with contextlib.suppress(Exception):
         transcript = _pending_transcript(data)
         if transcript is None:
             return None
+        if not _is_planner(data):
+            return _on_worker(transcript, data)
         if data.get("hook_event_name") == EVENT_FAILURE:
             started = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time()) or {}
             write(transcript, {

@@ -423,6 +423,9 @@ class RuntimeSettings:
     # begins, and the hooks hand the finished plan to the main instead of a serial planner call.
     # Needs plan_flow. Passed as SCA_PLAN_PRESTART.
     plan_prestart: bool = False
+    # Off: a worker call does not wait for a running prestarted planner, and the plan reaches the
+    # main with a worker result instead. Passed as SCA_PLAN_NOWAIT=1.
+    plan_prestart_wait: bool = True
     # --effort of the planner call, prestart and serial alike. "" leaves the CLI default, as does
     # any value outside auth/policy.EFFORT_LEVELS. Passed as SCA_PLAN_EFFORT.
     plan_effort: str = ""

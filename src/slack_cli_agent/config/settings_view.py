@@ -45,6 +45,7 @@ READABLE_SETTINGS: Mapping[str, Callable[[Any], bool]] = {
     "plan_refine": _one_of(*PLAN_REFINE_MODES),
     "plan_steps": _flag,
     "plan_prestart": _flag,
+    "plan_prestart_wait": _flag,
     "plan_effort": _one_of(*EFFORT_LEVELS),
     "lite_open": _flag,
     "intake_ack": _flag,

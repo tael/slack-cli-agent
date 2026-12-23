@@ -121,7 +121,7 @@ class PlanPrestart:
         self._runner.kill()
         if self._thread is not None:
             self._thread.join(JOIN_SEC)
-        for path in (self.path, hook._claim_path(self.path)):
+        for path in (self.path, hook._claim_path(self.path), hook.passed_path(self.path)):
             with contextlib.suppress(OSError):
                 path.unlink()
 

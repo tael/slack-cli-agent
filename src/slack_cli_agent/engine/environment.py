@@ -492,6 +492,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_SHORT_CALL",
         # guard/plan_prestart: path of the bot-written planner result for this turn.
         "SCA_PLAN_PRESTART",
+        # guard/plan_prestart: "1" lets worker calls run while that result is still running.
+        "SCA_PLAN_NOWAIT",
         # guard/pretool/plan_gate: "1" adds expected output, assumptions and
         # checks to the one-time plan injection.
         "SCA_PLAN_INTAKE_INJECT",

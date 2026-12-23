@@ -79,6 +79,8 @@ class PlanOptions:
     # (engine, session id, cwd the engine ran in) -> plan file path.
     plan_file: Callable[[str, str, Path | None], Path | None] | None = None
     plan_prestart: bool = False
+    # False sets SCA_PLAN_NOWAIT: worker calls do not wait for a running prestart.
+    plan_prestart_wait: bool = True
     # --effort of the planner call (SCA_PLAN_EFFORT); empty keeps the CLI default.
     plan_effort: str = ""
     # True opens the lite type to the real path (SCA_LITE_OPEN).
