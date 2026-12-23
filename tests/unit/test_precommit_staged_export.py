@@ -111,19 +111,11 @@ def test_a_commit_that_stages_nothing_skips_the_export(tmp_path: Path) -> None:
 
 
 def _tracked_hooks() -> list[Path]:
-    try:
-        out = subprocess.run(
-            ["git", "ls-files", "-z", ".beads/hooks"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=CEILING_SEC,
-        ).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    listed = _git(REPO_ROOT, "ls-files", "-z", ".beads/hooks", check=False)
+    if listed.returncode != 0:
         # An export has no .git, and holds only tracked files.
         return sorted(HOOK.parent.iterdir())
-    return sorted(REPO_ROOT / name for name in out.split("\0") if name)
+    return sorted(REPO_ROOT / name for name in listed.stdout.split("\0") if name)
 
 
 def test_the_tracked_hooks_are_the_project_gates_only() -> None:
