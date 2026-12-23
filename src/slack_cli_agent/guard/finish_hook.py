@@ -49,6 +49,7 @@ from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pendi
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_env_diff import loosened
+from slack_cli_agent.guard.finish_evidence import turn_evidence
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     RULE_SPECS,
@@ -520,6 +521,22 @@ def _log_loosened_env(state_dir: Path | None, session_id: object) -> None:
             })
 
 
+def _log_evidence(
+    state_dir: Path | None, payload: Mapping[str, Any], logged: Sequence[Finding],
+    rows: Sequence[Mapping[str, object]], turn_key: str,
+) -> None:
+    """Records what the turn did beside a give-up or left-pending finding, for later labelling."""
+    with contextlib.suppress(Exception):
+        candidates = [f.name for f in logged if f.name in ("gave_up", "left_pending")]
+        if candidates:
+            session_id = payload.get("session_id")
+            found = turn_evidence(rows, str(payload.get("transcript_path") or ""))
+            _log_verify(state_dir, {
+                "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
+                "candidates": candidates, **found, "turn": found["turn"] or turn_key,
+            })
+
+
 def _record_ledger(state_dir: Path | None, session_id: object, answer: str) -> None:
     """The shipped answer's open items become the next turn's ledger. An
     `[[ASK]]` answer waits on an approval the owner gives, so it leaves none."""
@@ -759,6 +776,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if final.action == "block" and budget_path is not None:
         _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
     _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
+    _log_evidence(state_dir, payload, final.logged, rows, _turn_key(session_id, this_turn_rows))
 
     if final.action != "block":
         _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
