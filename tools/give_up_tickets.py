@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Turn give-up records of the Stop hook's verify log into bd tickets, one per cause.
+"""Turn give-up records of the Stop hook's verify log into GitHub issues, one per cause.
 
-    tools/give_up_tickets.py --log FILE [--log FILE ...] [--apply] [--daily-cap N] [--repo DIR] [--state FILE]
+    tools/give_up_tickets.py --log FILE [--log FILE ...] [--apply] [--daily-cap N] [--state FILE] [--gh-repo OWNER/NAME]
 
 The give_up class failed validation against labels. Keep to the dry run: do not pass --apply and do not
 schedule this tool until the classifier is fixed and validated.
@@ -14,10 +14,11 @@ give_up class counts. The cause comes from the first match of:
 - skill: the word skill there
 - guidance: everything else
 
-An open ticket of the same cause (by label) gets a comment, otherwise a ticket is created, at most
---daily-cap a day; records over the cap wait for a later run. Each handled record leaves a marker in
-the ticket text and in the state file, so a rerun repeats nothing even when the state file is lost.
-The ticket carries ids and counts only, never answer wording.
+An open issue of the same cause (by title) gets a comment, otherwise an issue is created, at most
+--daily-cap a day; records over the cap wait for a later run. Each record is one line in the issue and
+a key in the state file, so a rerun repeats nothing even when the state file is lost; open and closed
+issues are searched. The repository is public: an issue carries fixed wording, the cause name,
+counts and timestamps only.
 """
 
 from __future__ import annotations
@@ -37,14 +38,23 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_bus_bd_bridge import Runner, subprocess_runner
+from agent_bus_issue_bridge import (
+    GH_REPO,
+    Runner,
+    comment_issue,
+    create_issue,
+    describe,
+    gh_runner,
+    issue_text,
+    list_issues,
+)
 from guard_fire_tally import read_jsonl
 
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
-LABEL = "self-improve"
-OPEN_STATUSES = "open,in_progress,blocked,deferred"
+PRIORITY_LABEL = "P2"
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DEFAULT_CAP = 3
 DEFAULT_STATE = Path("~/.local/state/sca/give_up_tickets.json").expanduser()
 CLASSES = ("give_up", "undecided", "honest_report")
@@ -63,10 +73,6 @@ class Record:
     cause: str
     line: str
 
-    @property
-    def marker(self) -> str:
-        return f"rec:{self.key}"
-
 
 def classify(row: Mapping[str, Any], matched: str) -> str:
     """``<category>-<rule>`` of one evidence line; ``matched`` is what the log-mode rules quoted."""
@@ -78,11 +84,20 @@ def classify(row: Mapping[str, Any], matched: str) -> str:
     return f"guidance-{rule}"
 
 
+def _time(value: object) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).strftime(TIME_FORMAT)
+    except ValueError:
+        return "시각 미상"
+
+
 def _record(row: Mapping[str, Any], matched: str) -> Record:
     session, turn = str(row.get("session") or ""), str(row.get("turn") or "")
     key = hashlib.sha256(f"{session}\n{turn}".encode()).hexdigest()[:12]
-    counts = " ".join(f"{name}={row.get(name, 0)}" for name in _COUNTS)
-    line = f"rec:{key} {row.get('t', '')} session={session} turn={turn} {counts}"
+    counts = " ".join(
+        f"{name}={value if type(value := row.get(name)) is int else 0}" for name in _COUNTS
+    )
+    line = f"- {_time(row.get('t'))} {counts}"
     return Record(key, str(row.get("end_class_unvalidated") or ""), classify(row, matched), line)
 
 
@@ -112,16 +127,18 @@ def load_state(path: Path) -> dict[str, dict[str, Any]]:
     return {"done": dict(data.get("done", {})), "created": dict(data.get("created", {}))}
 
 
-def open_ticket(bd: Runner, cause: str) -> tuple[str, str]:
-    """(id, all its text) of the open ticket for a cause, or two empty strings."""
-    labels = f"{LABEL},cause-{cause}"
-    issues = json.loads(bd(["list", "--label", labels, "--status", OPEN_STATUSES, "--limit", "0", "--json"]) or "[]")
-    if not issues:
-        return "", ""
-    first = min(issues, key=lambda issue: str(issue["id"]))
-    comments = json.loads(bd(["comments", str(first["id"]), "--json"]) or "[]")
-    texts = [str(first.get("description") or ""), *(str(c.get("text") or "") for c in comments)]
-    return str(first["id"]), "\n".join(texts)
+def cause_title(cause: str) -> str:
+    return f"자가 개선: 실제 포기 원인 {cause}"
+
+
+def cause_tickets(gh: Runner, cause: str) -> tuple[int | None, list[str]]:
+    """The open issue of a cause, if any, and every text line of its open and closed issues."""
+    issues = [i for i in list_issues(gh) if i["title"] == cause_title(cause)]
+    opened = [int(i["number"]) for i in issues if str(i["state"]).upper() == "OPEN"]
+    lines: list[str] = []
+    for issue in issues:
+        lines.extend(issue_text(gh, int(issue["number"])).splitlines())
+    return min(opened, default=None), lines
 
 
 def body(cause: str, records: Sequence[Record]) -> str:
@@ -129,42 +146,52 @@ def body(cause: str, records: Sequence[Record]) -> str:
     return "\n".join([head, *(r.line for r in records)])
 
 
-def _create(bd: Runner, cause: str, text: str) -> str:
-    title = f"자가 개선: 실제 포기 원인 {cause}"
-    return bd(["create", title, "-d", text, "-l", f"{LABEL},cause-{cause}", "-p", "2", "--silent"]).strip()
-
-
 class Filing:
     """One run over the pending records of each cause."""
 
-    def __init__(self, bd: Runner, state: dict[str, dict[str, Any]], *, apply: bool, cap: int, day: str) -> None:
-        self._bd = bd
+    def __init__(self, gh: Runner, state: dict[str, dict[str, Any]], *, apply: bool, cap: int, day: str) -> None:
+        self._gh = gh
         self.state = state
         self._apply = apply
         self._cap = cap
         self._day = day
 
+    def _unrecorded(self, records: Sequence[Record], text: Sequence[str]) -> list[Record]:
+        """Drops pending records whose line GitHub holds beyond what the state file accounts for."""
+        unclaimed = Counter(text)
+        unclaimed.subtract(r.line for r in records if r.key in self.state["done"])
+        fresh = []
+        for record in (r for r in records if r.key not in self.state["done"]):
+            if unclaimed[record.line] > 0:
+                unclaimed[record.line] -= 1
+            else:
+                fresh.append(record)
+        return fresh
+
     def file(self, cause: str, records: Sequence[Record]) -> str:
-        ticket, text = open_ticket(self._bd, cause)
-        fresh = [r for r in records if r.marker not in text]
-        self.state["done"].update({r.key: ticket for r in records if r.marker in text})
+        """``records`` is every give_up record of the cause, handled ones included."""
+        ticket, text = cause_tickets(self._gh, cause)
+        pending = [r for r in records if r.key not in self.state["done"]]
+        fresh = self._unrecorded(records, text)
+        shown = f"#{ticket}" if ticket else ""
+        self.state["done"].update({r.key: str(ticket or "") for r in pending if r not in fresh})
         if not fresh:
-            return f"[기록됨] {cause} {ticket} {len(records)}건"
+            return f"[기록됨] {cause} {shown} {len(pending)}건"
         if not ticket and self.state["created"].get(self._day, 0) >= self._cap:
             return f"[보류] {cause} {len(fresh)}건: 하루 티켓 상한 {self._cap}"
         kind = "comment" if ticket else "create"
         if not self._apply:
             self._count_created(ticket)
-            return f"[예행] {kind} {cause} {ticket or '새 티켓'} {len(fresh)}건"
+            return f"[예행] {kind} {cause} {shown or '새 티켓'} {len(fresh)}건"
         if ticket:
-            self._bd(["comments", "add", ticket, body(cause, fresh)])
+            comment_issue(self._gh, ticket, body(cause, fresh))
         else:
-            ticket = _create(self._bd, cause, body(cause, fresh))
-            self._count_created("")
-        self.state["done"].update({r.key: ticket for r in fresh})
-        return f"[완료] {kind} {cause} {ticket} {len(fresh)}건"
+            ticket = create_issue(self._gh, cause_title(cause), body(cause, fresh), PRIORITY_LABEL)
+            self._count_created(None)
+        self.state["done"].update({r.key: str(ticket) for r in fresh})
+        return f"[완료] {kind} {cause} #{ticket} {len(fresh)}건"
 
-    def _count_created(self, ticket: str) -> None:
+    def _count_created(self, ticket: int | None) -> None:
         if not ticket:
             self.state["created"][self._day] = self.state["created"].get(self._day, 0) + 1
 
@@ -176,21 +203,24 @@ def _summary(records: Sequence[Record]) -> str:
 
 
 def run(
-    logs: Sequence[Path], bd: Runner, state_path: Path, *, apply: bool, cap: int, now: datetime,
+    logs: Sequence[Path], gh: Runner, state_path: Path, *, apply: bool, cap: int, now: datetime,
 ) -> list[str]:
     records = read_records(logs)
     state = load_state(state_path)
-    pending: dict[str, list[Record]] = {}
+    by_cause: dict[str, list[Record]] = {}
     for record in records:
-        if record.end_class == "give_up" and record.key not in state["done"]:
-            pending.setdefault(record.cause, []).append(record)
-    filing = Filing(bd, state, apply=apply, cap=cap, day=now.astimezone(KST).strftime("%Y-%m-%d"))
+        if record.end_class == "give_up":
+            by_cause.setdefault(record.cause, []).append(record)
+    filing = Filing(gh, state, apply=apply, cap=cap, day=now.astimezone(KST).strftime("%Y-%m-%d"))
     report = [_summary(records)]
-    for cause, group in sorted(pending.items()):
+    for cause, group in sorted(by_cause.items()):
+        waiting = sum(r.key not in state["done"] for r in group)
+        if not waiting:
+            continue
         try:
             report.append(filing.file(cause, group))
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            report.append(f"[실패] {cause} {len(group)}건: {exc}")
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            report.append(f"[실패] {cause} {waiting}건: {describe(exc)}")
         if apply:
             write_text_atomic(state_path, json.dumps(filing.state, ensure_ascii=False))
     return report
@@ -201,20 +231,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--log", type=Path, action="append", required=True, help="finish-hook-verify.jsonl 경로")
-    ap.add_argument("--apply", action="store_true", help="bd 에 쓴다. 분류기 검증 실패라 사용 금지. 기본은 예행")
+    ap.add_argument("--apply", action="store_true", help="이슈를 쓴다. 분류기 검증 실패라 사용 금지. 기본은 예행")
     ap.add_argument("--daily-cap", type=int, default=DEFAULT_CAP, help="하루에 새로 만드는 티켓 수 상한")
-    ap.add_argument("--repo", type=Path, default=Path.cwd(), help="bd 저장소")
     ap.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    ap.add_argument("--gh-repo", default=GH_REPO)
     args = ap.parse_args(argv)
     missing = [str(p) for p in args.log if not p.is_file()]
     if missing:
         print(f"로그 파일 없음: {', '.join(missing)}", file=sys.stderr)
         return 1
 
-    def bd(cmd: list[str]) -> str:
-        return subprocess_runner(["bd", *cmd], cwd=args.repo)
-
-    lines = run(args.log, bd, args.state, apply=args.apply, cap=args.daily_cap, now=datetime.now(KST))
+    lines = run(
+        args.log, gh_runner(args.gh_repo), args.state, apply=args.apply, cap=args.daily_cap, now=datetime.now(KST),
+    )
     print("\n".join(lines))
     return 1 if any(ln.startswith("[실패]") for ln in lines) else 0
 

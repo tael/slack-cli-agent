@@ -1,0 +1,141 @@
+"""The bridge turns bus requests into GitHub issues once, without publishing anything the message said."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import agent_bus_issue_bridge as bridge
+from fake_gh import FakeGh, GhError
+
+REQUEST = "100.000001 tester -> claude-code-sca: 위임 작업을 남겨라 상세 설명"
+CITING = "100.000002 tester -> claude-code-sca: #12 진행 부탁"
+OWN = "100.000003 claude-code-sca -> tester: 처리 완료"
+PREFIXED = "100.000004 tester -> claude-code-sca: [sca-sprint] 진행 보고"
+OTHER = "100.000005 tester -> someone-else: 다른 수신자"
+NO_TAG = "100.000006 U123: 태그 없는 글"
+MULTI = "100.000007 tester -> claude-code, claude-code-sca: 둘에게 보낸 요청"
+
+
+def _run(
+    text: str, gh: FakeGh, state: Path, *, dry_run: bool = False, legacy: Path | None = None,
+) -> list[str]:
+    return bridge.run_bridge(text, gh, state, dry_run=dry_run, legacy_state=legacy)
+
+
+def test_new_request_creates_one_issue(tmp_path: Path) -> None:
+    gh = FakeGh()
+    _run(REQUEST, gh, tmp_path / "s.json")
+    [cmd] = gh.writes
+    assert cmd[1] == "create"
+    assert cmd[cmd.index("--title") + 1] == "agent-bus 요청 100.000001"
+    assert "agent-bus ts=100.000001" in cmd[cmd.index("--body") + 1].splitlines()
+    assert cmd[cmd.index("--label") + 1] == "P1"
+
+
+@pytest.mark.parametrize("cited", ["", "#12 ", "sca-ab12 "])
+def test_nothing_from_the_message_reaches_gh(tmp_path: Path, cited: str) -> None:
+    gh = FakeGh()
+    gh.add(12, "열린 이슈")
+    line = (f"100.000001 SENDERNAME -> claude-code-sca, RECIPIENT: {cited}SECRETBODY /srv/LOGPATH "
+            "CHANNELSECRETID USERSECRETID 0f8e-SESSION https://x.slack.com/archives/CHANNELSECRETID")
+    _run(line, gh, tmp_path / "s.json")
+    sent = " ".join(arg for call in gh.calls for arg in call)
+    assert gh.writes
+    for leaked in ("SENDERNAME", "RECIPIENT", "SECRETBODY", "LOGPATH", "SECRETID", "SESSION", "slack.com", "sca-ab12"):
+        assert leaked not in sent
+
+
+def test_rerun_creates_no_duplicate(tmp_path: Path) -> None:
+    gh = FakeGh()
+    state = tmp_path / "s.json"
+    _run(REQUEST, gh, state)
+    assert _run(REQUEST, gh, state) == []
+    assert len(gh.writes) == 1
+    assert json.loads(state.read_text())["100.000001"] == "901"
+
+
+@pytest.mark.parametrize("state_name", ["OPEN", "CLOSED"])
+def test_lost_state_finds_the_existing_issue(tmp_path: Path, state_name: str) -> None:
+    gh = FakeGh()
+    gh.add(40, "agent-bus 요청 100.000001", state=state_name)
+    lines = _run(REQUEST, gh, tmp_path / "s.json")
+    assert gh.writes == []
+    assert lines[0].startswith("[기록됨]")
+
+
+def test_cited_issue_gets_one_comment(tmp_path: Path) -> None:
+    gh = FakeGh()
+    gh.add(12, "닫힌 이슈", state="CLOSED")
+    _run(CITING, gh, tmp_path / "s.json")
+    _run(CITING, gh, tmp_path / "lost.json")
+    assert [c[1:3] for c in gh.writes] == [["comment", "12"]]
+
+
+def test_a_number_that_is_not_an_issue_creates_a_new_one(tmp_path: Path) -> None:
+    gh = FakeGh()
+    _run(CITING, gh, tmp_path / "s.json")
+    assert [c[1] for c in gh.writes] == ["create"]
+
+
+def test_messages_handled_by_the_old_bridge_are_skipped(tmp_path: Path) -> None:
+    gh = FakeGh()
+    legacy = tmp_path / "old.json"
+    legacy.write_text(json.dumps({"100.000001": "old-id"}))
+    assert _run(REQUEST, gh, tmp_path / "s.json", legacy=legacy) == []
+    assert gh.calls == []
+
+
+def test_reports_and_other_recipients_are_ignored(tmp_path: Path) -> None:
+    gh = FakeGh()
+    _run("\n".join([OWN, PREFIXED, OTHER, NO_TAG, "garbage"]), gh, tmp_path / "s.json")
+    assert gh.calls == []
+
+
+def test_multiple_recipients_including_target_is_handled(tmp_path: Path) -> None:
+    gh = FakeGh()
+    _run(MULTI, gh, tmp_path / "s.json")
+    assert len(gh.writes) == 1
+
+
+def test_dry_run_changes_nothing_and_prints_no_message_text(tmp_path: Path) -> None:
+    gh = FakeGh()
+    state = tmp_path / "s.json"
+    lines = _run(REQUEST, gh, state, dry_run=True)
+    assert gh.calls == []
+    assert not state.exists()
+    assert lines == ["[예행] 100.000001 새 이슈"]
+
+
+@pytest.mark.parametrize("fail_on", ["issue list", "issue create"])
+def test_failed_gh_call_is_reported_and_retried(tmp_path: Path, fail_on: str) -> None:
+    state = tmp_path / "s.json"
+    lines = _run(REQUEST, FakeGh(fail_on=fail_on), state)
+    assert lines[0].startswith("[실패]")
+    assert "HTTP 502" in lines[0]
+    ok = FakeGh()
+    _run(REQUEST, ok, state)
+    assert len(ok.writes) == 1
+
+
+def test_main_runs_only_bus_and_gh_and_fails_when_gh_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    programs: list[str] = []
+
+    def fake(cmd: list[str]) -> str:
+        programs.append(Path(cmd[0]).name)
+        if cmd[0] == "gh":
+            raise GhError("HTTP 401")
+        return REQUEST
+
+    monkeypatch.setattr(bridge, "subprocess_runner", fake)
+    argv = ["--state", str(tmp_path / "s.json"), "--legacy-state", str(tmp_path / "old.json")]
+    assert bridge.main(argv) == 1
+    assert programs == ["agent-bus", "gh"]
