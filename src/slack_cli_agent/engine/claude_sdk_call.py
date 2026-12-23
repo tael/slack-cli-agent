@@ -14,24 +14,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from .claude_result import result_event
-from .claude_sdk import PRINT_FLAG, Launch, sdk_env
+from .claude_sdk import STREAM_JSON, Launch, call_argv, sdk_env
 from .claude_sdk_bridge import SdkRun, finish_turn
 
-FORMAT_FLAG = "--output-format"
-TEXT, JSON, STREAM_JSON = "text", "json", "stream-json"
-
-
-def call_argv(cmd: Sequence[str]) -> tuple[list[str], str]:
-    """The `<binary> -p ...` command as the SDK starts it, and the output format it asked for."""
-    if len(cmd) < 2 or cmd[1] != PRINT_FLAG:
-        raise ValueError("보조 호출의 명령은 `<실행 파일> -p ...` 형태여야 한다")
-    flags = [flag for flag in cmd[2:] if flag != "--verbose"]
-    wanted = TEXT
-    if FORMAT_FLAG in flags:
-        at = flags.index(FORMAT_FLAG)
-        wanted = flags[at + 1]
-        del flags[at:at + 2]
-    return [cmd[0], *flags, "--input-format", STREAM_JSON, FORMAT_FLAG, STREAM_JSON, "--verbose"], wanted
+TEXT, JSON = "text", "json"
 
 
 def as_printed(stdout: str, wanted: str) -> tuple[str, bool]:

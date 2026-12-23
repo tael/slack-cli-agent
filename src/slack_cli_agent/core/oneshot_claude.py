@@ -81,6 +81,10 @@ class OneShotClaude:
     def command(self) -> list[str]:
         return list(self._command)
 
+    @property
+    def env(self) -> dict[str, str]:
+        return dict(self._env)
+
     def use_effort(self, effort: str) -> None:
         """Pass --effort on the run; "" keeps the CLI default."""
         if effort:

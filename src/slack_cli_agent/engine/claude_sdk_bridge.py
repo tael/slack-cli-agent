@@ -84,6 +84,9 @@ class SdkRun(Transport):
     def pid(self) -> int:
         return self._run.pid
 
+    def alive(self) -> bool:
+        return self._run.alive()
+
     def send_prompt(self, prompt: str) -> None:
         """Waits for the connection, then hands the prompt over; OSError when either fails."""
         self._post(self._prompt, prompt)

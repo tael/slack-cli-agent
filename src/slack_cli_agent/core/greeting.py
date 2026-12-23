@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from subprocess import SubprocessError
+from typing import Any
 
 from ..engine.base import EngineResponse, Usage
 from ..engine.claude import _USAGE_KEY_MAP, _actual_model
 from ..engine.claude_result import result_event
 from ..prompt.sections import is_silent
-from .errors import ConfigError
 from .markers import strip_control_tags
 from .oneshot_claude import OneShotClaude, OneShotResult, claude_executable
+from .standby_call import START_ERRORS, CallSpec, Standby, answer, start_waiting
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ RULES = (
     "- 도구, 파일, 지난 대화가 없는 호출이다. 시각, 작업 상태, 확인한 일을 지어내지 않고 작업을 약속하지 않는다\n"
     "- 제목, 목록, 멘션, 대괄호 표식을 쓰지 않는다"
 )
+#: Key on a response's raw: "" when the waiting process answered, else the reason it did not.
+PREWARM_RAW_KEY = "greeting_prewarm_miss"
 _MENTION = re.compile(r"<[@!#]")
 
 
@@ -75,7 +78,7 @@ def read_result(result: OneShotResult) -> EngineResponse:
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class GreetingCall:
     persona: Path
     workdir: Path
@@ -83,22 +86,55 @@ class GreetingCall:
     #: The engine serving the bot now; a switch to another engine leaves this path unused.
     serving: Callable[[], str]
     binary: Callable[[], Path | None] = lambda: None
+    #: Whether open() keeps a process waiting for the next greeting.
+    prewarm: bool = True
+    standby: Standby = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.standby = Standby(self._standby_spec)
+
+    def open(self) -> None:
+        if self.prewarm:
+            self.standby.open()
+
+    def close(self) -> None:
+        self.standby.close()
 
     def __call__(self, text: str) -> EngineResponse:
         """Never raises: any failure is a response with ok=False."""
+        started = time.monotonic()
+        miss: str | None = None
         try:
             if self.serving() != ENGINE:
                 return _failed("other_engine")
-            persona = self.persona.read_text(encoding="utf-8")
-            self.workdir.mkdir(parents=True, exist_ok=True)
-            env = {**self.environment(), **CALL_ENV}
-            call = OneShotClaude(
-                text, model=MODEL, env=env, timeout_sec=TIMEOUT_SEC, cwd=self.workdir,
-                executable=claude_executable(self.binary(), env),
-            )
-            call.use_system_prompt(system_prompt(persona))
-            call.use_effort(EFFORT)
-            return read_result(call.run())
-        except (OSError, ValueError, LookupError, RuntimeError, SubprocessError, ConfigError) as exc:
+            spec = self._spec()
+            run, miss = self.standby.take(spec)
+            result = answer(run or start_waiting(spec, TIMEOUT_SEC), text, TIMEOUT_SEC)
+            response = read_result(replace(result, elapsed_sec=time.monotonic() - started))
+        except START_ERRORS as exc:
             log.warning("인사 단발 호출 실패", exc_info=True)
-            return _failed(type(exc).__name__)
+            response = _failed(type(exc).__name__, time.monotonic() - started)
+        self.standby.refresh()
+        return response if miss is None else replace(response, raw={PREWARM_RAW_KEY: miss})
+
+    def _spec(self) -> CallSpec:
+        persona = self.persona.read_text(encoding="utf-8")
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        env = {**self.environment(), **CALL_ENV}
+        call = OneShotClaude(
+            "", model=MODEL, env=env, timeout_sec=TIMEOUT_SEC, executable=claude_executable(self.binary(), env),
+        )
+        call.use_system_prompt(system_prompt(persona))
+        call.use_effort(EFFORT)
+        return CallSpec(command=tuple(call.command), cwd=self.workdir, env=call.env)
+
+    def _standby_spec(self) -> CallSpec | None:
+        return self._spec() if self.serving() == ENGINE else None
+
+
+def prewarm_audit_fields(response: EngineResponse) -> dict[str, Any]:
+    """Whether the call used the waiting process, and why not; empty when no process was asked for."""
+    miss = response.raw.get(PREWARM_RAW_KEY)
+    if miss is None:
+        return {}
+    return {"fast_path_prewarm": False, "fast_path_prewarm_miss": miss} if miss else {"fast_path_prewarm": True}

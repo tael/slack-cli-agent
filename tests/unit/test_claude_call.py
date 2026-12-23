@@ -15,7 +15,8 @@ from fake_exec import write_fake
 
 from slack_cli_agent.core import fast_ack
 from slack_cli_agent.core.oneshot_claude import OneShotClaude
-from slack_cli_agent.engine.claude_sdk_call import as_printed, call_argv
+from slack_cli_agent.engine.claude_sdk import call_argv
+from slack_cli_agent.engine.claude_sdk_call import as_printed
 from slack_cli_agent.guard import asked_check, claude_call, finish_review, plan_start
 from slack_cli_agent.guard.claude_call import SDK_CALLS_ENV, export_sdk_calls, run_claude, sdk_process, start_claude
 from slack_cli_agent.guard.figurative import ModelFigurativeCorrector

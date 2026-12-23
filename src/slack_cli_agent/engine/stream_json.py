@@ -251,6 +251,9 @@ class StreamJsonRun:
     def pid(self) -> int:
         return self._process.pid
 
+    def alive(self) -> bool:
+        return not self._exited.is_set()
+
     def send_prompt(self, prompt: str) -> None:
         self.send(user_message_line(prompt))
 

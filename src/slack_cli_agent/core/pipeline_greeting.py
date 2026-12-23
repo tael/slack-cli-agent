@@ -23,7 +23,7 @@ from ..session.ports import SessionKey
 from .auto_resume import is_synthetic_request, take_resume_signal
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext, is_continuation
-from .greeting import EFFORT, MODEL
+from .greeting import EFFORT, MODEL, GreetingCall, prewarm_audit_fields
 from .ports import HandleOutcome
 from .session_turns import scope_for
 from .turn_decisions import is_owner_dm_turn
@@ -73,6 +73,15 @@ class GreetingStageMixin:
         def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
         def _timing_stamp(self) -> float: ...
 
+    def open_greeting(self) -> None:
+        """Keeps a greeting process waiting; called by the long-running worker only."""
+        if isinstance(self._greeting, GreetingCall):
+            self._greeting.open()
+
+    def close_greeting(self) -> None:
+        if isinstance(self._greeting, GreetingCall):
+            self._greeting.close()
+
     def _greet(self, ctx: RequestContext) -> HandleOutcome | None:
         """The outcome of a greeting answered here, or None for the usual path. Nothing is posted before a None."""
         if self._greeting is None or not is_greeting_message(ctx):
@@ -94,14 +103,15 @@ class GreetingStageMixin:
         turn.mono_elapsed = self._monotonic() - mono_start
         turn.timing = self._time_breakdown(turn)
         call_ms = round(turn.response.elapsed * 1000)
-        turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms}
+        prewarm = prewarm_audit_fields(turn.response)
+        turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms, **prewarm}
         if turn_stopped():
             return self._finish_stopped(turn)
         draft = self._greeting_draft(turn) if turn.response.ok else None
         if draft is None:
             self._audit.record(
                 FALLBACK_KIND, channel=ctx.channel, thread_ts=ctx.thread_ts, message_ts=ctx.ts,
-                reason=turn.response.failure_reason or "no_recipient", call_ms=call_ms,
+                reason=turn.response.failure_reason or "no_recipient", call_ms=call_ms, **prewarm,
             )
             return None
         outcome = self._publish(turn, draft)

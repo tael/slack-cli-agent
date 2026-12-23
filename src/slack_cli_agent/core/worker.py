@@ -331,6 +331,7 @@ class Worker:
         size = max(1, int(self._settings.max_concurrent))
         # The first owner turn after a restart would otherwise pay the cold index walk.
         getattr(self._handler, "warm_retrieval", lambda: None)()
+        getattr(self._handler, "open_greeting", lambda: None)()
         if size == 1 and self._slots is None:
             while not should_stop():
                 if self.holding_claims() or not self.run_once():
@@ -725,6 +726,7 @@ class Worker:
         # Background exits run their SessionEnd hooks (trace upload) first; the kill follows.
         drain_pending_exits()
         terminate_live_interactive()
+        getattr(self._handler, "close_greeting", lambda: None)()
         terminate_live_stream_json()
         # Looked up before _running is cleared: it reads the running set.
         requester = self._requester_job()

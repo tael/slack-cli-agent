@@ -28,4 +28,5 @@ def greeting_call_for(app: Application) -> GreetingCall | None:
     return GreetingCall(
         persona=paths.persona / "PERSONA.md", workdir=paths.tmp / "greeting",
         environment=lambda: fast_ack_environment(app), serving=lambda: app.engine.serving_name(), binary=binary,
+        prewarm=bool(app.profile.owner_user_ids),
     )

@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 import itertools
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,6 +31,8 @@ ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT"
 ENTRYPOINT_VALUE = "sdk-py"
 BRIDGE_MODULE = "slack_cli_agent.engine.claude_sdk_bridge"
 PRINT_FLAG = "-p"
+FORMAT_FLAG = "--output-format"
+STREAM_JSON = "stream-json"
 
 
 def sdk_env(env: Mapping[str, str] | None) -> dict[str, str]:
@@ -46,6 +48,19 @@ def sdk_argv(cmd: list[str]) -> list[str]:
     if ("--output-format", "stream-json") not in itertools.pairwise(flags):
         raise ValueError("SDK 턴의 명령에는 --output-format stream-json 이 있어야 한다")
     return [cmd[0], *flags, "--input-format", "stream-json"]
+
+
+def call_argv(cmd: Sequence[str]) -> tuple[list[str], str]:
+    """The `<binary> -p ...` command as the SDK starts it, and the output format it asked for."""
+    if len(cmd) < 2 or cmd[1] != PRINT_FLAG:
+        raise ValueError("보조 호출의 명령은 `<실행 파일> -p ...` 형태여야 한다")
+    flags = [flag for flag in cmd[2:] if flag != "--verbose"]
+    wanted = "text"
+    if FORMAT_FLAG in flags:
+        at = flags.index(FORMAT_FLAG)
+        wanted = flags[at + 1]
+        del flags[at:at + 2]
+    return [cmd[0], *flags, "--input-format", STREAM_JSON, FORMAT_FLAG, STREAM_JSON, "--verbose"], wanted
 
 
 @dataclass(frozen=True)
