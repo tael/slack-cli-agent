@@ -15,6 +15,8 @@ from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook, pending_ledger, plan_short, plan_start
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
 
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
+
 NAMES = ("신지",)
 ANSWER = "확인 못 함. 이 효과 측정부터 할지, 다른 일을 먼저 할지 말해 주면 됨."
 

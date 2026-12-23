@@ -15,6 +15,8 @@ from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard.finish_review import Finding
 
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
+
 #: A finding another rule made, for tests where something else blocks too.
 OTHER = Finding(name="offer", detail="다른 판정", guidance="다른 판정 안내")
 

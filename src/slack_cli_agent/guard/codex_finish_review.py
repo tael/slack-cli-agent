@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from slack_cli_agent.guard.finish_checks import ToolCall, Turn
+from slack_cli_agent.guard.finish_modes import resolve_rule_modes, rule_observed
 from slack_cli_agent.guard.finish_review import (
     ModelClaimVerifier,
     RewriteBudget,
@@ -33,7 +34,6 @@ from slack_cli_agent.guard.finish_review import (
     resolve_owner_turn,
     resolve_rewrite_budget,
     resolve_rule_caps,
-    resolve_rule_modes,
     resolve_verify_settings,
     verify_claim_keys,
 )
@@ -198,6 +198,8 @@ class FinishReviewOutcome:
     #: Seconds in the resumed engine call.
     rework_sec: float = 0.0
     verify_status: str = ""
+    #: Rule names a "log" mode finding recorded on the draft that shipped.
+    observed: tuple[str, ...] = ()
     error: str = ""
     #: Reason text sent with the rework, for the audit row.
     reason: str = field(default="", repr=False)
@@ -221,6 +223,8 @@ class FinishReviewOutcome:
         }
         if self.final_findings:
             record["final_findings"] = list(self.final_findings)
+        if self.observed:
+            record["observed"] = list(self.observed)
         if self.verify_status:
             record["verify_status"] = self.verify_status
         if self.error:
@@ -230,6 +234,10 @@ class FinishReviewOutcome:
 
 def _names(decision: StopDecision) -> tuple[str, ...]:
     return tuple(dict.fromkeys(f.name for f in decision.findings))
+
+
+def _observed(decision: StopDecision) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(f.name for f in decision.logged))
 
 
 def review_codex_turn(
@@ -254,8 +262,12 @@ def review_codex_turn(
     verify_status = ""
     findings: tuple[str, ...] = ()
     reason = ""
+    modes = resolve_rule_modes(env)
 
     def make_verifier(turn: Turn) -> ModelClaimVerifier | None:
+        # A verdict that cannot block must not hold the answer for a model call.
+        if rule_observed("verify", modes) and rule_observed("left_model", modes):
+            return None
         if verifier_factory is not None:
             return verifier_factory(turn)
         enabled, model = resolve_verify_settings(env)
@@ -271,7 +283,6 @@ def review_codex_turn(
             limit=max(resolve_rewrite_budget(env), MAX_REWORKS + 1),
             caps=resolve_rule_caps(env), seconds_left=seconds_left,
         )
-        modes = resolve_rule_modes(env)
         verifier = make_verifier(turn)
         decision = decide(turn, budget=budget, claim_verifier=verifier, modes=modes)
         judge_sec += clock() - started
@@ -281,6 +292,7 @@ def review_codex_turn(
             return FinishReviewOutcome(
                 verdict, answer, findings=(), judge_sec=judge_sec, verify_status=verify_status,
                 final_findings=_names(decision) if decision.action == "release" else (),
+                observed=_observed(decision),
             )
         findings = _names(decision)
         reason = decision.to_hook_json().get("reason", "")
@@ -306,6 +318,7 @@ def review_codex_turn(
 
     started = clock()
     final: tuple[str, ...] = ()
+    observed: tuple[str, ...] = ()
     try:
         items = load_items() or ()
         again = turn_from_codex_items(items, answer=new_answer, user_prompt=user_prompt, env=env, knowledge=knowledge)
@@ -316,11 +329,13 @@ def review_codex_turn(
         )
         verify_status = getattr(verifier, "status", "") or verify_status
         final = _names(second) if second.action != "allow" else ()
+        observed = _observed(second)
     except Exception as exc:  # noqa: BLE001 - the reworked draft ships either way
         error = f"{type(exc).__name__}: {exc}"[:200]
     judge_sec += clock() - started
     verdict = VERDICT_REWORKED_BLOCKED if final else VERDICT_REWORKED_PASS
     return FinishReviewOutcome(
         verdict, new_answer, findings=findings, final_findings=final, reworked=True,
-        judge_sec=judge_sec, rework_sec=rework_sec, verify_status=verify_status, error=error, reason=reason,
+        judge_sec=judge_sec, rework_sec=rework_sec, verify_status=verify_status, observed=observed, error=error,
+        reason=reason,
     )

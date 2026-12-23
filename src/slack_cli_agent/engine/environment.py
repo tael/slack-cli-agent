@@ -519,6 +519,7 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_FINISH_VERIFY_MAX_BLOCKS",
         "SCA_FINISH_REWRITE_BUDGET",
         "SCA_FINISH_RULE_MODES",
+        "SCA_FINISH_QUALITY_MODE",
         # Path of the temp file holding this turn's loaded knowledge text,
         # written by EngineRunner for the Stop hook's verify. A path, not a
         # credential.

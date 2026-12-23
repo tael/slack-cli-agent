@@ -23,14 +23,18 @@ def _diffs(env: dict[str, str]) -> dict[str, tuple[str, str, bool]]:
 class TestEnvDifferences:
     def test_no_override_and_an_override_equal_to_the_default_are_silent(self) -> None:
         assert env_differences({}) == []
-        assert env_differences({"SCA_FINISH_RULE_MODES": "left_pending=log,offer=block"}) == []
+        assert env_differences({"SCA_FINISH_RULE_MODES": "left_pending=log,offer=log"}) == []
 
     def test_rule_mode_direction(self) -> None:
-        env = {"SCA_FINISH_RULE_MODES": "offer=log,left_pending=block,nothing=log"}
+        env = {"SCA_FINISH_RULE_MODES": "fix_unverified=log,left_pending=block,nothing=log"}
         assert _diffs(env) == {
-            "mode:offer": ("block", "log", True),
+            "mode:fix_unverified": ("block", "log", True),
             "mode:left_pending": ("log", "block", False),
         }
+
+    def test_quality_mode_block_is_a_tightening(self) -> None:
+        assert _diffs({"SCA_FINISH_QUALITY_MODE": "block"})["quality_mode"] == ("observe", "block", False)
+        assert loosened({"SCA_FINISH_QUALITY_MODE": "block"}) == []
 
     def test_rewrite_budget_direction(self) -> None:
         assert _diffs({"SCA_FINISH_REWRITE_BUDGET": "0"}) == {"rewrite_budget": ("2", "0", True)}
@@ -60,8 +64,8 @@ class TestEnvDifferences:
 class TestAlert:
     def test_loosening_is_sent_once_with_each_item(self) -> None:
         sent: list[str] = []
-        alert_loosened({"SCA_FINISH_RULE_MODES": "offer=log"}, sent.append)
-        assert len(sent) == 1 and "mode:offer: block -> log" in sent[0]
+        alert_loosened({"SCA_FINISH_RULE_MODES": "fix_unverified=log"}, sent.append)
+        assert len(sent) == 1 and "mode:fix_unverified: block -> log" in sent[0]
 
     def test_nothing_is_sent_without_loosening(self) -> None:
         sent: list[str] = []
@@ -79,7 +83,7 @@ def test_the_stop_hook_records_loosening(tmp_path: Path) -> None:
         "FINISH_HOOK_STATE_DIR": str(state),
         "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
         "SCA_FINISH_VERIFY": "0",
-        "SCA_FINISH_RULE_MODES": "offer=log",
+        "SCA_FINISH_RULE_MODES": "fix_unverified=log",
     }
 
     run_hook(finish_hook.HOOK_SCRIPT, {
@@ -89,7 +93,7 @@ def test_the_stop_hook_records_loosening(tmp_path: Path) -> None:
     log = (state / "finish-hook-verify.jsonl").read_text(encoding="utf-8")
     rows = [json.loads(line) for line in log.splitlines()]
     assert [r["env_loosened"] for r in rows if "env_loosened" in r] == [
-        ["mode:offer: block -> log", "verify: on -> off"],
+        ["mode:fix_unverified: block -> log", "verify: on -> off"],
     ]
 
 

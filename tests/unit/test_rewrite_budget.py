@@ -8,9 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from slack_cli_agent.guard import finish_checks, finish_hook, review_rules
+from slack_cli_agent.guard import finish_checks, finish_hook, finish_modes, review_rules
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard.finish_review import Finding, RewriteBudget, ToolCall, Turn
+
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
 
 OFFER_LINE = "같은 집계를 다른 기간으로도 돌려 볼 수 있어요."
 OFFER_ANSWER = "조회를 마쳤다.\n" + OFFER_LINE
@@ -68,7 +70,9 @@ class TestLogMode:
         assert [f.name for f in decision.logged] == ["new_rule"]
 
     def test_env_switches_a_table_rule_to_log(self):
-        modes = fr.resolve_rule_modes({fr.RULE_MODES_ENV: "offer=log, nonsense, deferred=bogus"})
+        modes = finish_modes.resolve_rule_modes({
+            finish_modes.QUALITY_MODE_ENV: "block", finish_modes.RULE_MODES_ENV: "offer=log, nonsense, deferred=bogus",
+        })
 
         decision = fr.decide(Turn(answer=OFFER_ANSWER), modes=modes)
 
@@ -192,7 +196,9 @@ class _PlanJudge:
 
 
 def _run(monkeypatch, tmp_path, transcript, judge, answer, env=()):
-    for name in (fr.PLAN_CHECK_MAX_BLOCKS_ENV, fr.REWRITE_BUDGET_ENV, fr.RULE_MODES_ENV, fr.PLAN_OUTPUT_CHECK_ENV):
+    for name in (
+        fr.PLAN_CHECK_MAX_BLOCKS_ENV, fr.REWRITE_BUDGET_ENV, finish_modes.RULE_MODES_ENV, fr.PLAN_OUTPUT_CHECK_ENV,
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(fr.PLAN_CHECK_ENV, "1")
     monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
@@ -238,7 +244,8 @@ class TestHookBudget:
 
     def test_log_mode_rule_is_written_to_the_record_not_the_reason(self, monkeypatch, tmp_path):
         transcript = _transcript(tmp_path, OFFER_ANSWER)
-        out = _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER, ((fr.RULE_MODES_ENV, "offer=log"),))
+        env = ((finish_modes.RULE_MODES_ENV, "offer=log"),)
+        out = _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER, env)
 
         assert "볼 수 있어요" not in out["reason"]
         lines = (tmp_path / "state" / "finish-hook-verify.jsonl").read_text(encoding="utf-8").splitlines()

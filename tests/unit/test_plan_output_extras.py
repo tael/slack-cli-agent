@@ -5,12 +5,15 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard.pretool import plan_gate
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
+
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
 
 PLAN = {
     "status": "ok",

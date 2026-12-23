@@ -35,8 +35,9 @@
 | `SCA_FIGURATIVE_OUT` | 비유 표현 판정 결과를 남길 경로 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/figurative.py` |
 | `SCA_FIGURATIVE_TIMEOUT` | 비유 표현 판정 제한 시간(초) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/figurative.py` |
 | `SCA_FINISH_KNOWLEDGE_FILE` | 이 턴에 로드한 지식 본문을 담은 임시 파일 경로. 종료 훅 검증이 읽는다 | `src/slack_cli_agent/engine/base.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
+| `SCA_FINISH_QUALITY_MODE` | block 이면 종료 훅의 품질 규칙이 다시 막는다. 없거나 다른 값이면 기록만 한다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_modes.py` |
 | `SCA_FINISH_REWRITE_BUDGET` | 종료 훅이 한 턴에 허용하는 재작성 횟수 예산(0 이상 정수) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
-| `SCA_FINISH_RULE_MODES` | 종료 훅 규칙별 모드 재지정(규칙=모드 쌍을 쉼표로 이음) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
+| `SCA_FINISH_RULE_MODES` | 종료 훅 규칙별 모드 재지정(규칙=모드 쌍을 쉼표로 이음) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_modes.py` |
 | `SCA_FINISH_VERIFY` | 종료 훅 모델 검증. 0/false/off/no 면 끈다(기본 켬) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_FINISH_VERIFY_MAX_BLOCKS` | 종료 훅 검증이 한 요청에서 막을 수 있는 최대 횟수 | `src/slack_cli_agent/core/pipeline_env.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_FINISH_VERIFY_MODEL` | 종료 훅 모델 검증에 쓸 모델(기본 sonnet) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |

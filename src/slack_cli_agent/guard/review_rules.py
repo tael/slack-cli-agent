@@ -588,3 +588,8 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec("plan_check", None, "{hit}", max_blocks=1),
     RuleSpec("plan_output", None, "{hit}", max_blocks=1),
 )
+
+#: Rules that block whatever the quality mode: a claim that work is fixed or
+#: done which this turn's own calls do not back. Both are code-only checks.
+#: Every other rule in `RULES` only records unless the quality mode is "block".
+ENFORCED_RULES: frozenset[str] = frozenset({"fix_unverified", "done_without_evidence"})

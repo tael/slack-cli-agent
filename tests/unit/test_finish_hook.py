@@ -12,6 +12,8 @@ from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook, hookkit
 
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
+
 
 class TestFinishHook:
     def test_missing_transcript_passes_with_blank_output(self, tmp_path: Path) -> None:

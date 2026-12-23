@@ -7,9 +7,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook
+
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
 
 ANSWER = "지금까지 로그 두 건을 봤다.\n원하시면 나머지도 이어서 확인해 볼게요"
 

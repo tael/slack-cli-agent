@@ -185,7 +185,6 @@ VERIFY_MAX_BLOCKS_ENV = "SCA_FINISH_VERIFY_MAX_BLOCKS"
 REWRITE_BUDGET = 2
 REWRITE_BUDGET_ENV = "SCA_FINISH_REWRITE_BUDGET"
 #: Comma-separated "rule=mode" pairs that override the table's mode.
-RULE_MODES_ENV = "SCA_FINISH_RULE_MODES"
 #: Seconds any nested model judge may take.
 JUDGE_TIMEOUT = 90
 #: Turn seconds kept for the rewrite itself. Closer to the deadline a finding
@@ -523,16 +522,6 @@ def resolve_rule_caps(env: Mapping[str, str]) -> dict[str, int]:
     if plan is not None:
         caps["plan_check"] = caps["plan_output"] = plan
     return caps
-
-
-def resolve_rule_modes(env: Mapping[str, str]) -> dict[str, str]:
-    """Rule modes SCA_FINISH_RULE_MODES overrides; malformed pairs are ignored."""
-    modes: dict[str, str] = {}
-    for pair in (env.get(RULE_MODES_ENV) or "").split(","):
-        name, sep, mode = pair.partition("=")
-        if sep and name.strip() and mode.strip() in rules.MODES:
-            modes[name.strip()] = mode.strip()
-    return modes
 
 
 def read_knowledge_file(env: Mapping[str, str], *, limit: int = 4 * VERIFY_KNOWLEDGE_CHARS) -> str:

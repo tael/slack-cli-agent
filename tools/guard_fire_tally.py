@@ -79,6 +79,7 @@ SUPPORT: tuple[str, ...] = (
     "__init__.py",
     "base.py",
     "finish_env_diff.py",
+    "finish_modes.py",
     "finish_evidence.py",
     "pipeline.py",
     "hookkit.py",

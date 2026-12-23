@@ -14,9 +14,11 @@ from slack_cli_agent.engine.codex_rollout import rollout_items
 from slack_cli_agent.engine.transcript import CodexTranscriptReader
 from slack_cli_agent.guard import codex_finish_review as review
 
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
+
 OFFER = "로그를 봤다.\n원하시면 나머지도 이어서 확인해 볼게요"
 CLEAN = "로그 두 건을 확인했고 원인은 설정 누락이다."
-ENV = {"SCA_FINISH_VERIFY": "0", "TURN_TIER": "owner"}
+ENV = {"SCA_FINISH_VERIFY": "0", "TURN_TIER": "owner", "SCA_FINISH_QUALITY_MODE": "block"}
 
 
 def _exec(call_id: str, script: str, output: str) -> list[dict[str, Any]]:

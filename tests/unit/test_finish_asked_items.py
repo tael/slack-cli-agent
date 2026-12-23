@@ -13,6 +13,8 @@ import pytest
 from slack_cli_agent.guard import asked_check, finish_hook
 from slack_cli_agent.guard.finish_checks import Turn
 
+pytestmark = pytest.mark.usefixtures("quality_rules_block")
+
 QUESTION = "[07:20:13 소유자]\n머지된 PR 2개가 운영 코드에 반영됐는지 알려줘"
 UNASKED = "- 반영 뒤 실제 속도 효과는 확인 못 함"
 ASKED = "- #2 의 운영 코드 반영 여부는 확인 못 함"

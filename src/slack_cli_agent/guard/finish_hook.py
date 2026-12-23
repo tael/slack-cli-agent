@@ -16,8 +16,10 @@ directory is FINISH_HOOK_STATE_DIR when set, otherwise the transcript file's
 own directory. If neither is writable the budget reads as unspent every
 time: the Stop hook still works, it only loses the backstop within a turn.
 
-The model judges (verify, plan check, inline output check) run at the same
-time, beside the cheap rules, so the first block names every finding.
+Quality rules only record by default (finish_modes.resolve_rule_modes). A
+model judge whose rule only records runs in a detached process on the draft
+that ships, so it never delays the post; one whose rule blocks runs inline,
+beside the cheap rules, so the first block names every finding.
 
 Unlike the PreToolUse guards in guard/pretool/, this module imports
 guard.finish_review -- allowed because, per finish_review.py's docstring,
@@ -47,9 +49,10 @@ from typing import Any
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
 from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent, plan_prestart
 from slack_cli_agent.guard.figurative import Precompute
-from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
+from slack_cli_agent.guard.finish_checks import gave_up, handed_off, plan_retried
 from slack_cli_agent.guard.finish_env_diff import loosened
 from slack_cli_agent.guard.finish_evidence import turn_evidence
+from slack_cli_agent.guard.finish_modes import resolve_rule_modes, rule_observed
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     RULE_SPECS,
@@ -78,7 +81,6 @@ from slack_cli_agent.guard.finish_review import (
     resolve_owner_turn,
     resolve_rewrite_budget,
     resolve_rule_caps,
-    resolve_rule_modes,
     resolve_verify_settings,
     review,
     settle,
@@ -257,7 +259,10 @@ def _run_plan_check(
     model: str, session_id: object,
 ) -> tuple[Finding | None, frozenset[str]]:
     """The answer against the plan's checks: a finding and the criteria it
-    names, or (None, empty). Never raises into the stop."""
+    names, or (None, empty). A rule that only records is judged after the
+    decision instead (`_observed_job`). Never raises into the stop."""
+    if rule_observed("plan_check", resolve_rule_modes(os.environ)):
+        return None, frozenset()
     if not plan_check_enabled(os.environ) or not transcript_path or not turn.has_transcript:
         return None, frozenset()
     checks = plan_checks(_read_plan(transcript_path))
@@ -378,6 +383,12 @@ def _planned_output_reminder(transcript_path: str) -> str:
     return output_reminder(spec) if spec else ""
 
 
+def _output_mode() -> str:
+    """The output check's mode; an inline mode falls back to "record" while its rule only records."""
+    mode = plan_output_mode(os.environ)
+    return "record" if mode and rule_observed("plan_output", resolve_rule_modes(os.environ)) else mode
+
+
 def _run_plan_output_check(
     *, turn: Turn, transcript_path: str, state_dir: Path | None, budget: RewriteBudget, model: str, session_id: object,
 ) -> Finding | None:
@@ -385,7 +396,7 @@ def _run_plan_output_check(
     model, "block_form" checks the form in code only. "record" judges after
     the decision in a detached process (`_spawn_output_record`). Never raises
     into the stop."""
-    mode = plan_output_mode(os.environ)
+    mode = _output_mode()
     spec = _output_spec(transcript_path, turn)
     if spec is None or mode == "record":
         return None
@@ -414,12 +425,12 @@ def _spawn_output_record(
 ) -> None:
     """record and block_form: the model judge runs detached on a draft no other
     check blocked, so it adds no Stop latency and records only shipped drafts."""
-    if plan_output_mode(os.environ) not in ("record", "block_form"):
+    if _output_mode() not in ("record", "block_form"):
         return
     if any(f.name != "plan_output" for f in decision.findings) and decision.action == "block":
         _log_verify(state_dir, {
             "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-            "mode": plan_output_mode(os.environ), "status": "skip_other_block",
+            "mode": _output_mode(), "status": "skip_other_block",
         }, name="finish-hook-plan-output.jsonl")
         return
     spec = _output_spec(transcript_path, turn)
@@ -585,6 +596,91 @@ def _judge_left_job(job: Path, *, verifier: Any = None) -> int:
     return 0
 
 
+def _observed_checks(transcript_path: str) -> list[dict[str, str]]:
+    """The plan's checks while the plan check only records, for the detached judge."""
+    if not (transcript_path and plan_check_enabled(os.environ)
+            and rule_observed("plan_check", resolve_rule_modes(os.environ))):
+        return []
+    return plan_checks(_read_plan(transcript_path))
+
+
+def _observed_job(
+    turn: Turn, checks: list[dict[str, str]], *, model: str, session_id: object, verify: bool,
+) -> dict[str, Any] | None:
+    """What the detached judge needs for the rules that only record, or None when none applies."""
+    if not turn.has_transcript:
+        return None
+    verify = verify and needs_verification(turn.answer)
+    if not (verify or checks):
+        return None
+    ask_left = verify and turn.is_owner_turn and not turn.feedback
+    return {
+        "session": str(session_id or ""), "model": model, "answer": turn.answer, "evidence": _turn_evidence(turn),
+        "verify": verify, "ask_left": ask_left, "checks": checks,
+        "ledger": ask_left and pending_ledger.enabled() and not pending_ledger.has_ask(turn.answer),
+    }
+
+
+def _spawn_observed_judge(state_dir: Path | None, job: Mapping[str, Any]) -> None:
+    if state_dir is None:
+        return
+    with contextlib.suppress(Exception):
+        state_dir.mkdir(parents=True, exist_ok=True)
+        path = state_dir / f"observed-judge-{time.time_ns()}.json"
+        # The evidence carries tool output, so only this user may read it.
+        path.touch(mode=0o600)
+        path.write_text(json.dumps({**job, "state_dir": str(state_dir)}, ensure_ascii=False), encoding="utf-8")
+        subprocess.Popen(
+            [sys.executable, str(HOOK_SCRIPT), "--judge-observed", str(path)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def _judge_observed_job(job: Path, *, verifier: Any = None, plan_judge: Any = None) -> int:
+    """Entry of the detached judge for rules that only record: logs its findings, blocks nothing."""
+    try:
+        data = json.loads(job.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    finally:
+        job.unlink(missing_ok=True)
+    with contextlib.suppress(Exception):
+        state_dir, session, model = Path(data["state_dir"]), data["session"], data["model"]
+        answer, evidence = data["answer"], data["evidence"]
+        base = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": session}
+        found: list[tuple[str, str]] = []
+        if data["verify"]:
+            judge = verifier or ModelClaimVerifier(model=model, ask_left=data["ask_left"])
+            claims = judge(answer, evidence)
+            _log_verify(state_dir, {
+                **base, "verify": judge.status, "model": model, "decision": "allow", "observed": True,
+                "verify_sec": judge.elapsed, "findings": claims,
+            })
+            if claims:
+                found.append(("verify", " | ".join(claims)))
+            if judge.left and not handed_off(answer):
+                found.append(("left_model", " | ".join(judge.left)))
+            if judge.left and data["ledger"]:
+                merged = tuple(dict.fromkeys((*pending_ledger.read(state_dir, session), *judge.left)))
+                pending_ledger.write(state_dir, session, merged[: pending_ledger.MAX_ITEMS])
+        if data["checks"]:
+            checker = plan_judge or _make_plan_check_judge(model)
+            results = checker(data["checks"], answer, evidence)
+            reason = plan_check_outcome(results or [], prior_keys=frozenset(), block_count=0, cap=1).reason
+            _log_verify(state_dir, {
+                **base, "model": model, "checks": len(data["checks"]), "status": checker.status, "blocked": False,
+                "would_block": reason is not None, "results": results or [], "elapsed_sec": checker.elapsed,
+            }, name="finish-hook-plan-check.jsonl")
+            if reason:
+                found.append(("plan_check", reason))
+        if found:
+            _log_verify(state_dir, {
+                **base, "decision": "allow", "logged": [{"name": n, "detail": d[:300]} for n, d in found],
+            })
+    return 0
+
+
 def _is_recipient_retry_turn(rows: Sequence[Mapping[str, Any]]) -> bool:
     """True when the latest non-meta text input is the missing-recipient
     reprompt. That rerun runs with every tool forbidden and only its tag is
@@ -610,10 +706,10 @@ def _is_recipient_retry_turn(rows: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def _record_shipped_ledger(
-    payload: Mapping[str, Any], turn: Turn, state_dir: Path | None,
-    verifier: ModelClaimVerifier | None, verify_model: str,
+    payload: Mapping[str, Any], turn: Turn, state_dir: Path | None, verify_model: str, *, left_settled: bool,
 ) -> None:
-    """Ledger the shipped owner answer and spawn the left-item judge when the verifier did not settle it.
+    """Ledger the shipped owner answer and spawn the left-item judge when neither the inline
+    verifier nor the detached observed judge settles that question (`left_settled`).
 
     A feedback reply works on nothing, so the earlier open items stay as they are."""
     if turn.feedback or not (turn.is_owner_turn and turn.has_transcript and pending_ledger.enabled()):
@@ -621,7 +717,7 @@ def _record_shipped_ledger(
     session_id = payload.get("session_id")
     shipped = payload.get("last_assistant_message") or turn.answer or ""
     _record_ledger(state_dir, session_id, shipped)
-    if (verifier is None or verifier.status != "ok") and not pending_ledger.has_ask(shipped):
+    if not left_settled and not pending_ledger.has_ask(shipped):
         _spawn_left_judge(state_dir, session_id, shipped, verify_model)
 
 
@@ -651,6 +747,8 @@ def main(argv: list[str]) -> int:
         return _judge_output_job(Path(argv[2]))
     if len(argv) >= 3 and argv[1] == "--judge-left":
         return _judge_left_job(Path(argv[2]))
+    if len(argv) >= 3 and argv[1] == "--judge-observed":
+        return _judge_observed_job(Path(argv[2]))
     try:
         payload = json.load(sys.stdin)
     except Exception:  # noqa: BLE001 - never block the turn through failure
@@ -721,7 +819,9 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
     verify_on, verify_model = resolve_verify_settings(os.environ)
     ask_left = turn.is_owner_turn and not turn.feedback
-    verifier = ModelClaimVerifier(model=verify_model, ask_left=ask_left) if verify_on else None
+    modes = resolve_rule_modes(os.environ)
+    verify_later = verify_on and rule_observed("verify", modes) and rule_observed("left_model", modes)
+    verifier = ModelClaimVerifier(model=verify_model, ask_left=ask_left) if verify_on and not verify_later else None
     # The figurative corrector runs on this same draft while the judges run.
     figurative = None
     with contextlib.suppress(Exception):
@@ -748,8 +848,11 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         plan_finding, plan_keys = _settled(plan_job, (None, frozenset()))
         output_finding = _settled(output_job, None)
         findings = asked_check.narrow(findings, _settled(asked_job, None))
+    if verify_later:
+        # Without a verifier the table falls back to its number heuristic; the detached judge replaces it.
+        findings = [f for f in findings if f.name != "verify"]
     extra = [f for f in (plan_finding, output_finding) if f is not None]
-    final = settle([*findings, *extra], budget=budget, modes=resolve_rule_modes(os.environ))
+    final = settle([*findings, *extra], budget=budget, modes=modes)
     _spawn_output_record(
         turn=turn, transcript_path=transcript_path, state_dir=state_dir, model=verify_model,
         session_id=session_id, decision=final,
@@ -780,7 +883,15 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     _log_evidence(state_dir, answered, final.logged, rows, _turn_key(session_id, this_turn_rows))
 
     if final.action != "block":
-        _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
+        job = _observed_job(
+            turn, _observed_checks(transcript_path), model=verify_model, session_id=session_id, verify=verify_later,
+        )
+        verified = verifier is not None and verifier.status == "ok"
+        _record_shipped_ledger(
+            payload, turn, state_dir, verify_model, left_settled=verified or bool(job and job["ask_left"]),
+        )
+        if job is not None:
+            _spawn_observed_judge(state_dir, job)
     result = final.to_hook_json()
     if result:
         notes = (_planned_output_reminder(transcript_path), _capped_note(transcript_path))

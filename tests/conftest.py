@@ -153,6 +153,12 @@ def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture
+def quality_rules_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The finish review's quality rules block, as before they only recorded by default."""
+    monkeypatch.setenv("SCA_FINISH_QUALITY_MODE", "block")
+
+
+@pytest.fixture
 def database(tmp_path: Path):
     from slack_cli_agent.storage.database import Database
 

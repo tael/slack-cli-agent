@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from slack_cli_agent.guard import finish_review
+from slack_cli_agent.guard import finish_modes, finish_review
 
 #: Tiers whose turn the bot itself caps the model verify at one block.
 VERIFY_ONE_BLOCK_TIERS: frozenset[str] = frozenset({"owner_trusted", "owner"})
@@ -27,10 +27,16 @@ class EnvDifference:
 
 def _mode_differences(env: Mapping[str, str]) -> list[EnvDifference]:
     found = []
-    for name, mode in finish_review.resolve_rule_modes(env).items():
+    defaults = finish_modes.resolve_rule_modes({})
+    if finish_modes.quality_blocks(env):
+        found.append(EnvDifference("quality_mode", "observe", "block", False))
+    for name, mode in finish_modes.resolve_rule_modes(env).items():
         spec = finish_review.RULE_SPECS.get(name)
-        if spec is not None and mode != spec.mode:
-            found.append(EnvDifference(f"mode:{name}", spec.mode, mode, mode != "block"))
+        if spec is None:
+            continue
+        default = defaults.get(name, spec.mode)
+        if mode != default:
+            found.append(EnvDifference(f"mode:{name}", default, mode, mode != "block"))
     return found
 
 
