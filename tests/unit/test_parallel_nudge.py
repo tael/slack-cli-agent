@@ -57,6 +57,26 @@ class TestParallelNudge:
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is not None
 
+    def test_an_agent_result_gets_the_answer_now_reminder(self, tmp_path: Path) -> None:
+        for tool in ("Agent", "Task"):
+            records = [
+                human_row(),
+                assistant_row("ma", (tool, {"subagent_type": "lookup", "prompt": "a"})), tool_result_row(),
+            ]
+            result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+            assert result is not None
+            assert result["hookSpecificOutput"]["additionalContext"] == parallel_nudge.AGENT_MESSAGE
+
+    def test_a_lookup_after_an_agent_result_keeps_the_batching_reminder(self, tmp_path: Path) -> None:
+        records = [
+            human_row(),
+            assistant_row("ma", ("Agent", {"subagent_type": "lookup", "prompt": "a"})), tool_result_row(),
+            assistant_row("mb", ("Read", {"file_path": "/a"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is not None
+        assert result["hookSpecificOutput"]["additionalContext"] == parallel_nudge.MESSAGE
+
     def test_a_lone_subagent_branch_counts_as_a_single_call(self, tmp_path: Path) -> None:
         records = [
             human_row(),

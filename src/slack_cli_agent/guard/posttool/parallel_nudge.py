@@ -11,6 +11,8 @@ Behaviour
 - When NUDGE_EVERY responses in a row each made a single read-only call or a
   single subagent branch (not the planning step), add
   an ``additionalContext`` reminder. It repeats every NUDGE_EVERY more.
+- After a subagent result the reminder says to answer once the report covers
+  what was asked, instead of asking for more lookups.
 - A response that already called two or more tools resets the run, so the
   reminder never lands right after a batched response.
 - Never blocks: some lookups really do need the previous result to decide the
@@ -71,6 +73,13 @@ MESSAGE = (
     "First privately list what you need next; then request every item that "
     "doesn't depend on another's result in this one response."
 )
+#: After a subagent report the next choice is answer or delegate again, so the
+#: batching reminder would only invite more lookups.
+AGENT_MESSAGE = (
+    "보고가 질문한 항목을 모두 채우면 지금 답한다. "
+    "질문이 묻지 않은 미확인 항목은 다시 맡기지 않는다. "
+    "질문한 항목에 후속 조회가 필요하면 해도 된다."
+)
 
 
 def delegation_enabled(env: Any = None) -> bool:
@@ -79,11 +88,11 @@ def delegation_enabled(env: Any = None) -> bool:
     return str(raw).strip() not in ("", "0")
 
 
-def build_message(run: int = 0, delegation: bool = False) -> str:
-    """The reminder. One wording for every run length and both tool sets:
-    naming a branch count or Agent here steered the model into delegating
-    instead of batching."""
-    return MESSAGE
+def build_message(run: int = 0, delegation: bool = False, tool_name: str = "") -> str:
+    """The reminder. It does not vary with run length or tool set: naming a
+    branch count or Agent in the batching wording steered the model into
+    delegating instead of batching. Only a subagent result gets its own text."""
+    return AGENT_MESSAGE if tool_name in AGENT_TOOLS else MESSAGE
 
 
 def is_read(name: str, tool_input: dict[str, Any]) -> bool:
@@ -320,7 +329,7 @@ def main(argv: list[str]) -> int:
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": build_message(run, delegation_enabled()),
+            "additionalContext": build_message(run, delegation_enabled(), responses[-1].uses[0].name),
         },
     }, ensure_ascii=False))
     return 0
