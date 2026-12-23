@@ -1,8 +1,8 @@
 """PreToolUse guard: an investigating worker gets a brief with concrete targets and a stop condition.
 
 A thin brief makes probe, analyst and lookup workers read wide. A brief that
-names no file target (a path with an extension, ``path:line``, or a quoted
-search term) or no stop condition (stop on first hit, a call limit) is denied
+names no file target (a path with an extension, ``path:line``, a URL, or a
+quoted search term) or no stop condition (stop on first hit, a call limit) is denied
 once per request with a fixed reason; the second attempt goes through, so the
 guard cannot loop. The plan's branch sources, when present, are listed as
 candidate targets. Other workers (handoff, coder, ...) and the planner are never touched.
@@ -43,6 +43,8 @@ INVESTIGATORS = frozenset({"probe", "analyst", "lookup"})
 _FILE = re.compile(r"[\w.~/-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,5}(?::\d+(?:-\d+)?)?(?![\w/])")
 #: A search term in backticks or quotes.
 _TERM = re.compile(r"`[^`\n]{2,}`|\"[^\"\n]{2,}\"|'[^'\n]{2,}'")
+#: A web address; one ending in a slash or a query string is not caught by ``_FILE``.
+_URL = re.compile(r"https?://[\w-]+\.[\w-]+")
 _VERSION = re.compile(r"\d+\.\d+")
 _PLAN_HINTS = 3
 
@@ -54,8 +56,8 @@ REASON = (
 
 
 def has_target(prompt: str) -> bool:
-    """True when the prompt has a ``target:`` line, names a file target or a search term."""
-    if agent_schema_guard.labelled(prompt, "target"):
+    """True when the prompt has a ``target:`` line, names a file target, a URL or a search term."""
+    if agent_schema_guard.labelled(prompt, "target") or _URL.search(prompt):
         return True
     for match in _FILE.finditer(prompt):
         if not _VERSION.fullmatch(match.group(0)):

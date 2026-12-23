@@ -99,6 +99,14 @@ def test_replayed_probe_prompt_of_session_b6663223_is_denied_for_the_stop_condit
     assert result is not None and result.match == "종료 조건"
 
 
+@pytest.mark.parametrize("url", [
+    "https://example.com/guides/delegation-loop/", "http://example.com", "https://example.com/watch?v=abc",
+])
+def test_a_url_is_a_target(url: str) -> None:
+    brief = f"범위(조회 대상): {url} 1개 페이지\n종료 조건: 본문을 끝까지 읽으면 멈춘다"
+    assert brief_guard.missing_parts(brief) == []
+
+
 def test_version_numbers_are_not_file_targets() -> None:
     assert not brief_guard.has_target("버전 3.11 과 1.2 를 본다")
 
