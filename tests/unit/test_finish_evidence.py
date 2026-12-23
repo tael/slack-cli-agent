@@ -10,8 +10,9 @@ import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook
-from slack_cli_agent.guard.finish_evidence import turn_evidence
+from slack_cli_agent.guard.finish_evidence import end_class, turn_evidence
 from slack_cli_agent.guard.finish_review import Finding
+from slack_cli_agent.prompt.sections import OWNER_SELF_RESOLVE
 
 DENIED = "PreToolUse:Bash hook error: 막음"
 
@@ -160,3 +161,48 @@ def test_the_stop_hook_records_the_counts(tmp_path: Path) -> None:
     [line] = [x for x in _lines(state) if "candidates" in x]
     assert line["candidates"] == ["gave_up"]
     assert (line["turn"], line["main_lookups"], line["errors"], line["errors_unfollowed"]) == ("p1", 1, 1, 1)
+
+
+CAUSE = "배포 로그는 읽기 권한이 거부돼 가져오지 못했습니다."
+TRIED = "gh run view 와 API 조회를 시도했습니다."
+NEXT = "필요한 다음 조치 : 저장소 설정에서 로그 읽기 권한을 추가해 주세요."
+REPORT = f"{CAUSE}\n{TRIED}\n{NEXT}"
+
+
+def _counts(main: int = 0, worker: int = 0, errors: int = 0) -> dict[str, int]:
+    return {"main_lookups": main, "worker_lookups": worker, "errors": errors}
+
+
+@pytest.mark.parametrize("counts", [_counts(main=1), _counts(worker=1), _counts(errors=1)])
+def test_three_items_backed_by_a_tool_record_are_an_honest_report(counts: dict[str, int]) -> None:
+    assert end_class(REPORT, counts) == "honest_report"
+
+
+@pytest.mark.parametrize("answer", [REPORT, "로그 확인 불가."])
+def test_no_attempt_record_is_a_give_up_whatever_the_words_say(answer: str) -> None:
+    assert end_class(answer, _counts()) == "give_up"
+
+
+@pytest.mark.parametrize("answer", [
+    f"{TRIED}\n{NEXT}", f"{CAUSE}\n{NEXT}", f"{CAUSE}\n{TRIED}", "로그 확인 불가.", "",
+])
+def test_an_attempt_with_an_item_missing_is_undecided(answer: str) -> None:
+    assert end_class(answer, _counts(main=1)) == "undecided"
+
+
+def test_the_stop_hook_records_the_provisional_class_without_blocking(tmp_path: Path) -> None:
+    transcript = tmp_path / "s.jsonl"
+    _write(transcript, [_ask(), _use("a"), _result("a", error=True)])
+    state = tmp_path / "state"
+    data, _ = run_hook(finish_hook.HOOK_SCRIPT, {
+        "session_id": "ev-2", "transcript_path": str(transcript),
+        "last_assistant_message": f"로그 확인 불가. {REPORT}",
+    }, {"FINISH_HOOK_STATE_DIR": str(state), "SCA_FINISH_VERIFY": "0"})
+    [line] = [x for x in _lines(state) if "candidates" in x]
+    assert line["end_class_unvalidated"] == "honest_report"
+    assert (data or {}).get("decision") != "block"
+
+
+def test_the_owner_rule_asks_for_cause_attempt_and_one_next_step() -> None:
+    for wanted in ("막힌 원인", "해 본 시도", "필요한 다음 조치 1가지"):
+        assert wanted in OWNER_SELF_RESOLVE

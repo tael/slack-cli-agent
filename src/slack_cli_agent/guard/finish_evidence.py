@@ -1,6 +1,7 @@
 """Counts of what a turn did, recorded beside a give-up or left-pending finding.
 
-Counts only: nothing here says whether the turn really gave up. Lookups and
+The end class is a provisional wording guess over those counts, for later
+labelling only; nothing may block or file on it. Lookups and
 errors come from the main transcript since the request and from the files of
 the workers that transcript's tool results name.
 """
@@ -17,6 +18,19 @@ from slack_cli_agent.guard import hookkit
 
 _NOT_LOOKUPS = frozenset({"Agent", "Task", "Edit", "Write", "MultiEdit", "NotebookEdit", "TodoWrite"})
 _AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+# What an honest end states: the blocking cause, what was tried, the next step.
+_HONEST_ITEMS = (
+    re.compile(
+        r"권한\s*(이|가)?\s*(없|부족)|거부(돼|되|됐|당)|차단(돼|되|됐)|막[혀혔힌]"
+        r"|장애|시간\s*초과|타임아웃|오류|에러|원인|때문|timeout|denied",
+        re.IGNORECASE,
+    ),
+    re.compile(r"시도|(조회|실행|호출|확인|검색|요청)(했|해\s*(봤|보았))|해\s*(봤|보았)|돌려\s*(봤|보았)"),
+    re.compile(
+        r"다음\s*(조치|단계)|필요한\s*조치|해\s*주(세요|셔야|시면)|풀(립니다|린다|리려면)"
+        r"|필요합니다|해야\s*(합니다|한다|풀)"
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -71,6 +85,17 @@ def _followed(results: Sequence[_Result], main: Sequence[_Result]) -> list[bool]
         ))
         later_ok = later_ok or not result.error
     return flags[::-1]
+
+
+def end_class(answer: str, counts: Mapping[str, object]) -> str:
+    """How a give-up candidate ended: "honest_report", "give_up" or "undecided".
+
+    Only for a turn already flagged as one; a turn with no lookup is often not
+    a give-up otherwise.
+    """
+    if not any(counts.get(key) for key in ("main_lookups", "worker_lookups", "errors")):
+        return "give_up"
+    return "honest_report" if all(item.search(answer) for item in _HONEST_ITEMS) else "undecided"
 
 
 def turn_evidence(rows: Sequence[Mapping[str, object]], transcript_path: str) -> dict[str, Any]:

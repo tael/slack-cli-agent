@@ -49,7 +49,7 @@ from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pendi
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_env_diff import loosened
-from slack_cli_agent.guard.finish_evidence import turn_evidence
+from slack_cli_agent.guard.finish_evidence import end_class, turn_evidence
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     RULE_SPECS,
@@ -534,6 +534,7 @@ def _log_evidence(
             _log_verify(state_dir, {
                 "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
                 "candidates": candidates, **found, "turn": found["turn"] or turn_key,
+                "end_class_unvalidated": end_class(str(payload.get("last_assistant_message") or ""), found),
             })
 
 
@@ -776,7 +777,8 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if final.action == "block" and budget_path is not None:
         _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
     _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
-    _log_evidence(state_dir, payload, final.logged, rows, _turn_key(session_id, this_turn_rows))
+    answered = {**payload, "last_assistant_message": turn.answer}
+    _log_evidence(state_dir, answered, final.logged, rows, _turn_key(session_id, this_turn_rows))
 
     if final.action != "block":
         _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
