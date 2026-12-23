@@ -13,6 +13,7 @@
 | `SCA_AGY_BINARY` | agy 실행 파일 경로. 없으면 /opt/homebrew/bin/agy | `src/slack_cli_agent/config/gemini_worker.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_AGY_MAX_CHARS` | agy-run 출력 문자 수 상한 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_AGY_TIMEOUT_SEC` | agy-run 타임아웃 초 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
+| `SCA_ATTACHED_IMAGES` | 현재 요청에 첨부된 이미지 경로 목록(JSON). main_direct_guard 가 메인의 Read 를 이 파일에만 허용한다. 첨부가 없으면 빈 값 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/main_direct_guard.py` |
 | `SCA_ENGINE_RUN_AS` | 엔진 자식을 실행할 사용자 이름. 러너가 붙이고 실행 지점이 떼어 낸다. 엔진 자식에는 넘기지 않는다 | `src/slack_cli_agent/engine/isolation.py` |
 | `SCA_GEMINI_SHADOW` | gemini shadow 판정(hit/miss). 트레이스 태그용 기록 전용 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/core/pipeline_env.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_STOP_OUTCOME_DIR` | 대화형 턴 디렉터리. Stop 훅(finish_hook)이 Stop 별 허용·차단 판정을 여기에 남긴다 | `src/slack_cli_agent/storage/stop_outcome.py` |

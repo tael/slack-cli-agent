@@ -1,7 +1,8 @@
 """PreToolUse guard: on a delegating turn the main calls only workers.
 
 When the engine set AGENT_DELEGATION, every tool call the main makes other
-than Agent or Task is denied, whatever PLAN_GATE says. A worker's own calls
+than Agent or Task is denied, whatever PLAN_GATE says, except a Read of an
+image attached to the current request. A worker's own calls
 (hook input carries agent_id) and the nested planner and verifier sessions
 are skipped. The main cannot simply be given ``--tools Agent``: Claude Code
 then refuses to start workers with zero tools.
@@ -11,8 +12,12 @@ Never fails the tool call -- every path ends in exit 0.
 
 from __future__ import annotations
 
+import json
+import os
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, lite_change
@@ -38,6 +43,8 @@ REASON = (
 )
 
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"})
+#: JSON list of the image files saved for the current request; blank when it has none.
+ATTACHED_IMAGES_ENV = "SCA_ATTACHED_IMAGES"
 #: Passes the worker brief guards as written.
 IMAGE_BRIEF = (
     "\n이미지 판독은 lookup 에게 맡긴다. 지시문에 아래 세 줄을 그대로 넣는다 :\n"
@@ -55,10 +62,40 @@ CAPPED_REASON = (
 )
 
 
+def _is_image(path: str) -> bool:
+    return Path(path).suffix.lower() in IMAGE_SUFFIXES
+
+
+def attached_images_value(files: Iterable[Mapping[str, Any]]) -> str:
+    """The ATTACHED_IMAGES_ENV value for a request carrying ``files``."""
+    paths = [str(f["local_path"]) for f in files if f.get("local_path")]
+    images = [path for path in paths if _is_image(path)]
+    return json.dumps(images, ensure_ascii=False) if images else ""
+
+
+def _attached_image_read(call: hookkit.Call) -> bool:
+    """A Read of an image saved for this request.
+
+    The listed path was resolved when the file was saved and is not resolved
+    again, so a file later swapped for a symlink no longer matches. Dot
+    segments are refused: the tool may collapse them before following links.
+    """
+    path = call.tool_input.get("file_path")
+    if call.tool_name != "Read" or not isinstance(path, str):
+        return False
+    if not os.path.isabs(path) or os.path.normpath(path) != path:
+        return False
+    try:
+        listed = json.loads(call.env.get(ATTACHED_IMAGES_ENV) or "[]")
+    except ValueError:
+        return False
+    return isinstance(listed, list) and _is_image(path) and os.path.realpath(path) in listed
+
+
 def _image_brief(call: hookkit.Call, workers: str) -> str:
     """Ready-made lookup brief for a denied image Read; empty for any other call."""
     path = str(call.tool_input.get("file_path") or "")
-    image = call.tool_name == "Read" and Path(path).suffix.lower() in IMAGE_SUFFIXES
+    image = call.tool_name == "Read" and _is_image(path)
     if not image or "lookup" not in workers.split(", "):
         return ""
     return IMAGE_BRIEF.format(path=path)
@@ -102,7 +139,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
         return None
-    if _lite_read(call) or _change_call(call):
+    if _attached_image_read(call) or _lite_read(call) or _change_call(call):
         return None
     capped = agent_cap.reached(call)
     if capped is not None:

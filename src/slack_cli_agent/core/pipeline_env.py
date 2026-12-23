@@ -38,6 +38,7 @@ from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
 from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
 from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
+from ..guard.pretool.main_direct_guard import ATTACHED_IMAGES_ENV, attached_images_value
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV
 from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
 from ..guard.steering import ELIGIBLE_TIERS as STEERING_TIERS
@@ -160,6 +161,8 @@ class EngineEnvMixin:
         """Which request this is, for the engine's trace hook and the restart marker, and the account it runs on."""
         env = {
             TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}", **self._account_pin_env(),
+            # Always set, so a turn without images never inherits the parent process's list.
+            ATTACHED_IMAGES_ENV: attached_images_value(ctx.files),
         }
         if self._stage_spans is not None:
             env[TRACE_ID_ENV] = turn_trace_id(ctx.channel, ctx.ts, start)
