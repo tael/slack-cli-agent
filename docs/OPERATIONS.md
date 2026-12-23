@@ -15,7 +15,7 @@
 - main 은 보호 브랜치다. 직접 push 하지 않는다. GitHub 보호 설정은 "Require a pull request before merging" 켬, 승인자 0, 필수 체크 all-green(lint·unit 집계 잡), 선형 이력 필수, 대화 해소 필수, force push 금지, 브랜치 삭제 금지, 관리자에게도 적용(enforce_admins)이다. 머지 후 브랜치 자동 삭제와 auto-merge, branch update 를 켰다.
 - 관리자 적용을 켜지 않으면 나머지 설정이 효력이 없다. 2026-12-09 까지 main 커밋 25건 중 23건이 직접 push 였다. 설정값 조회로 판정하지 않고 실제로 직접 push 가 거부되는지 확인한다.
 - 모든 변경은 feat/*·fix/*·chore/* 짧은 브랜치에서 하고 PR 로 머지한다. 한 PR 은 한 목적이다.
-- 머지는 squash merge 를 기본으로 한다. PR 본문에 변경 요약과 시험 결과를 적는다.
+- 머지는 rebase merge 만 쓴다. PR 본문에 변경 요약과 시험 결과를 적는다.
 - 머지 조건은 필수 체크 all-green 통과다. 빨간불이면 원인을 고친 커밋을 그 브랜치에 올려 다시 돌린다. 임계값이나 검사 범위를 줄여 통과시키지 않는다.
 - 머지된 브랜치는 머지 직후 지운다. 머지되지 않은 브랜치는 남긴다.
 - 배포는 머지 뒤에만 한다. 운영 체크아웃은 로컬 main 브랜치이고 main 에서만 받는다. scripts/deploy.sh 는 인자가 없으면 개발 체크아웃 main 의 HEAD 를 배포하고, 개발 트리가 main 이 아니면 중단한다. 대상이 origin/main 의 조상이 아니면 배포를 거부한다.

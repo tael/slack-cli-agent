@@ -173,7 +173,7 @@ def test_owner_turn_carries_self_resolve_rule() -> None:
 
     assert "터미널 명령" in OWNER_SELF_RESOLVE
     assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
-    assert "브랜치 푸시, PR, squash 머지는 실행 범위" in OWNER_SELF_RESOLVE
+    assert "브랜치 푸시, PR, rebase 머지는 실행 범위" in OWNER_SELF_RESOLVE
     assert "머지가 배포" in OWNER_SELF_RESOLVE
     assert "main 직접 푸시" in OWNER_SELF_RESOLVE
     assert "git push와 원격 반영" not in OWNER_SELF_RESOLVE
