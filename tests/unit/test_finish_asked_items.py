@@ -41,7 +41,10 @@ class _Verifier:
         return self.claims
 
 
-def _stop(monkeypatch, tmp_path: Path, answer: str, judge: _Judge, claims: Sequence[str] = ()) -> dict[str, Any]:
+def _stop(
+    monkeypatch, tmp_path: Path, answer: str, judge: _Judge, claims: Sequence[str] = (),
+    modes: str | None = "gave_up=block",
+) -> dict[str, Any]:
     transcript = tmp_path / "t.jsonl"
     rows = [
         {"type": "user", "uuid": "u1", "message": {"role": "user", "content": QUESTION}},
@@ -54,6 +57,10 @@ def _stop(monkeypatch, tmp_path: Path, answer: str, judge: _Judge, claims: Seque
     transcript.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
     monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("SCA_FINISH_VERIFY", "1" if claims else "0")
+    if modes is None:
+        monkeypatch.delenv("SCA_FINISH_RULE_MODES", raising=False)
+    else:
+        monkeypatch.setenv("SCA_FINISH_RULE_MODES", modes)
     monkeypatch.setattr(finish_hook, "_make_asked_judge", lambda: judge)
     monkeypatch.setattr(finish_hook, "ModelClaimVerifier", lambda **kwargs: _Verifier(list(claims)))
     payload = {"session_id": "s", "transcript_path": str(transcript), "last_assistant_message": answer}
@@ -63,6 +70,17 @@ def _stop(monkeypatch, tmp_path: Path, answer: str, judge: _Judge, claims: Seque
     finish_hook.main(["x"])
     text = out.getvalue().strip()
     return json.loads(text) if text else {}
+
+
+@pytest.mark.parametrize("modes", [None, "offer=log"])
+def test_lookup_failure_is_only_recorded_and_the_judge_is_not_called(monkeypatch, tmp_path, modes):
+    judge = _Judge([ASKED])
+    assert _stop(monkeypatch, tmp_path, ASKED, judge, modes=modes) == {}
+    assert judge.seen == []
+    state = tmp_path / "state"
+    assert not (state / "finish-hook-asked.jsonl").exists()
+    rows = [json.loads(line) for line in (state / "finish-hook-verify.jsonl").read_text("utf-8").splitlines()]
+    assert [f["name"] for row in rows for f in row.get("logged", [])] == ["gave_up"]
 
 
 def test_unasked_unverified_item_does_not_force_a_requery(monkeypatch, tmp_path):

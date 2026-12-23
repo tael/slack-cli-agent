@@ -75,7 +75,7 @@ class TestHandoff:
 
 
 class TestGaveUp:
-    def test_blocks_when_lookup_failed_and_was_not_retried(self):
+    def test_records_without_blocking_when_lookup_failed(self):
         turn = _turn(
             "오더 상태를 조회하지 못했다.",
             tool_calls=(ToolCall(name="Bash", input={"command": "mbs.sh sql 1 'select 1'"}, result="error"),),
@@ -84,9 +84,9 @@ class TestGaveUp:
         hit = finish_review.gave_up(turn)
 
         assert hit is not None
-        assert finish_review.decide(turn).action == "block"
+        assert (d := finish_review.decide(turn)).action == "allow" and [f.name for f in d.logged] == ["gave_up"]
 
-    def test_blocks_once_even_after_repeated_bash(self):
+    def test_forced_block_mode_blocks_once_even_after_repeated_bash(self):
         turn = _turn(
             "현재 사용량은 확인하지 못했습니다.",
             tool_calls=(
@@ -95,9 +95,9 @@ class TestGaveUp:
             ),
         )
 
-        assert finish_review.gave_up(turn) is not None
-        assert finish_review.decide(turn).action == "block"
-        assert finish_review.decide(turn, budget=RewriteBudget(spent=1, by_rule={"gave_up": 1})).action == "allow"
+        modes, spent = {"gave_up": "block"}, RewriteBudget(spent=1, by_rule={"gave_up": 1})
+        actions = [finish_review.decide(turn, budget=x, modes=modes).action for x in (None, spent)]
+        assert actions == ["block", "allow"]
 
 
 class TestStoppedUnfinished:

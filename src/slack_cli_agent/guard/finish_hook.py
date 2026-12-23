@@ -50,6 +50,7 @@ from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, plan_retried
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
+    RULE_SPECS,
     Finding,
     ModelClaimVerifier,
     OutputCheckJudge,
@@ -87,6 +88,7 @@ from slack_cli_agent.guard.plan_short import feedback_turn, short_call
 from slack_cli_agent.guard.pretool import agent_cap
 from slack_cli_agent.guard.pretool.plan_gate import delegation_from_env, output_reminder, turn_guidance
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
+from slack_cli_agent.guard.review_rules import MODE_LOG
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
 
 #: For the engine adapter that builds the hook command.
@@ -294,8 +296,10 @@ def _run_asked_check(
     *, turn: Turn, state_dir: Path | None, budget: RewriteBudget, session_id: object,
 ) -> list[str] | None:
     """The unverified lines that answer an asked item, or None to leave the
-    lookup-failure finding as it is."""
-    if not (turn.has_transcript and budget.rule_open(asked_check.RULE) and not budget.exhausted
+    lookup-failure finding as it is. A log mode finding demands no re-query, so
+    nothing is judged for it."""
+    mode = resolve_rule_modes(os.environ).get(asked_check.RULE, RULE_SPECS[asked_check.RULE].mode)
+    if not (mode != MODE_LOG and turn.has_transcript and budget.rule_open(asked_check.RULE) and not budget.exhausted
             and budget.judge_fits() and gave_up(turn)):
         return None
     judge = _make_asked_judge()

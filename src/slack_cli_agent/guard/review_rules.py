@@ -558,7 +558,7 @@ DONE_WITHOUT_EVIDENCE_GUIDANCE = (
 #: The built-in rules, in evaluation order. The first finding's rule is the
 #: one a Stop record names as the blocker.
 RULES: tuple[RuleSpec, ...] = (
-    RuleSpec("gave_up", "gave_up", GAVE_UP_GUIDANCE, max_blocks=1),
+    RuleSpec("gave_up", "gave_up", GAVE_UP_GUIDANCE, mode=MODE_LOG, max_blocks=1),
     RuleSpec("not_opened", "not_opened", NOT_OPENED_GUIDANCE),
     RuleSpec("unable_unlooked", "unable_unlooked", UNABLE_UNLOOKED_GUIDANCE),
     RuleSpec("stopped_unfinished", "stopped_unfinished", STOPPED_UNFINISHED_GUIDANCE),
