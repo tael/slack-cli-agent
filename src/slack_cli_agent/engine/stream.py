@@ -20,6 +20,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import IO, Any
 
@@ -195,8 +196,7 @@ def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str
     it left behind in its group. That remnant is killed, which closes the
     pipe and lets the reader return what it already has.
     """
-    for reader in readers:
-        reader.join(_DRAIN_TIMEOUT_SEC)
+    _join_within(readers, _DRAIN_TIMEOUT_SEC)
     if not any(reader.is_alive() for reader in readers):
         return True
     log.warning(
@@ -204,9 +204,15 @@ def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str
         _DRAIN_TIMEOUT_SEC, process.pid,
     )
     _signal_group(process, signal.SIGKILL, SOURCE_DRAIN_CLEANUP)
-    for reader in readers:
-        reader.join(_DRAIN_TIMEOUT_SEC)
+    _join_within(readers, _DRAIN_TIMEOUT_SEC)
     return False
+
+
+def _join_within(readers: list[threading.Thread], timeout: float) -> None:
+    """Waits `timeout` in total for all readers, not `timeout` per reader."""
+    deadline = time.monotonic() + timeout
+    for reader in readers:
+        reader.join(max(0.0, deadline - time.monotonic()))
 
 
 def timeout_raw(stdout: str) -> dict[str, Any]:

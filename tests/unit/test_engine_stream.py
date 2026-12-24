@@ -9,6 +9,7 @@ import sys
 import time
 
 import pytest
+import time_gate
 
 from slack_cli_agent.engine import stream
 from slack_cli_agent.engine.stream import run_streaming
@@ -162,17 +163,21 @@ class TestTwoStageShutdown:
 
 
 class TestOutputCollectionLimit:
-    def test_child_holding_pipe_remaining_marks_truncation_and_cleans_up_group(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.setattr(stream, "_DRAIN_TIMEOUT_SEC", 0.3)
+    def test_child_holding_both_pipes_is_cleaned_up_after_one_drain_wait(self, tmp_path, monkeypatch) -> None:
+        drain = 0.3 * time_gate.current_multiplier()
+        monkeypatch.setattr(stream, "_DRAIN_TIMEOUT_SEC", drain)
         body = (
             "import subprocess, sys\n"
             "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
             "print(child.pid, flush=True)\n"
         )
-        start = time.monotonic()
-        result = run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=30, env=None)
+        line_seen: list[float] = []
+        result = run_streaming(
+            [sys.executable, "-c", body], cwd=str(tmp_path), timeout=30, env=None,
+            on_stdout_line=lambda _line: line_seen.append(time.monotonic()),
+        )
 
-        assert time.monotonic() - start < 8
+        assert time.monotonic() - line_seen[0] < 2 * drain
         assert result.returncode == 0
         assert result.output_truncated is True
         grandchild = int(result.stdout.split()[0])
