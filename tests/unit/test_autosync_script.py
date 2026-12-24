@@ -421,3 +421,42 @@ def test_a_commit_already_deployed_is_never_a_target(tmp_path: Path) -> None:
     _run(tmp_path, ops, checks_cmd=cmd)
 
     assert _git(ops, "rev-parse", "HEAD") == mid
+
+
+def _register_issue_manager(tmp_path: Path, ops: Path) -> None:
+    unit = tmp_path / ".config" / "systemd" / "user" / "sca-issue-manager.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(f"[Service]\nExecStart={ops}/.venv/bin/python {ops}/tools/issue_manager.py\n", encoding="utf-8")
+
+
+@pytest.mark.slow
+def test_a_host_with_only_the_issue_manager_follows_origin_main(tmp_path: Path) -> None:
+    ops, bot, _, new = _setup(tmp_path)
+    shutil.rmtree(bot)
+    _register_issue_manager(tmp_path, ops)
+
+    done = _run(tmp_path, ops)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _git(ops, "rev-parse", "HEAD") == new
+
+
+@pytest.mark.slow
+def test_a_host_with_neither_bot_nor_issue_manager_keeps_the_checkout(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    shutil.rmtree(bot)
+
+    _run(tmp_path, ops)
+
+    assert _git(ops, "rev-parse", "HEAD") == old
+
+
+@pytest.mark.slow
+def test_an_issue_manager_of_another_checkout_does_not_move_this_one(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    shutil.rmtree(bot)
+    _register_issue_manager(tmp_path, tmp_path / "elsewhere")
+
+    _run(tmp_path, ops)
+
+    assert _git(ops, "rev-parse", "HEAD") == old

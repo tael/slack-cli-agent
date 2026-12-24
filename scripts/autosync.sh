@@ -84,6 +84,14 @@ report_unsupervised() {
   fi
 }
 
+# A host that runs only the issue manager has no bot, yet its daemon restarts
+# only when the checkout's HEAD moves. The service file names the checkout it runs.
+issue_manager_registered() {
+  local unit="$HOME/.config/systemd/user/sca-issue-manager.service"
+  [ "$(uname)" = "Darwin" ] && unit="$HOME/Library/LaunchAgents/local.sca-issue-manager.plist"
+  [ -f "$unit" ] && grep -qF "$CO/tools/issue_manager.py" "$unit"
+}
+
 bots=()
 for dir in "$HOME"/.*/; do
   dir="${dir%/}"
@@ -95,13 +103,14 @@ for dir in "$HOME"/.*/; do
   fi
   bots+=("$dir")
 done
-[ "${#bots[@]}" -gt 0 ] || exit 0
+[ "${#bots[@]}" -gt 0 ] || issue_manager_registered || exit 0
 
 notify() {
   local reason="$1"
   say "$reason"
   [ "$(cat "$STATE/last-notice" 2>/dev/null)" = "$reason" ] && return 0
   printf '%s' "$reason" > "$STATE/last-notice"
+  [ "${#bots[@]}" -gt 0 ] || return 0
   "${bots[0]}/venv/bin/python" "$CO/tools/notify-owner.py" "$(name_of "${bots[0]}")" \
     "자동 반영($(hostname -s)) : $reason" >/dev/null 2>&1 || say "소유자 알림 실패"
 }
@@ -148,7 +157,7 @@ move_checkout() {
   head="$(g rev-parse HEAD)"; want="$(g rev-parse origin/main)"
   [ "$head" != "$want" ] || return 0
   local dir
-  for dir in "${bots[@]}"; do
+  for dir in ${bots[@]+"${bots[@]}"}; do
     if [ "$(field "$dir/deploy-target.json" source)" = "rollback" ]; then
       notify "롤백 고정 중이라 ${want:0:7} 을 반영하지 않는다 ($(name_of "$dir")). 해제는 scripts/deploy.sh"
       return 0
@@ -175,7 +184,7 @@ move_checkout() {
     want="$target"
   fi
   # The record comes first: the supervisor compares the restart it makes with it.
-  for dir in "${bots[@]}"; do
+  for dir in ${bots[@]+"${bots[@]}"}; do
     printf '{"head": "%s", "source": "origin/main"}\n' "$want" > "$dir/deploy-target.json"
   done
   g merge --ff-only --quiet "$want" || { notify "fast-forward 실패 : ${head:0:7} -> ${want:0:7}"; return 1; }
@@ -208,7 +217,7 @@ head="$(g rev-parse HEAD)"
 [ -f "$STATE/moved-at" ] || date +%s > "$STATE/moved-at"
 moved_at="$(cat "$STATE/moved-at")"
 late=""
-for dir in "${bots[@]}"; do
+for dir in ${bots[@]+"${bots[@]}"}; do
   behind=""
   for role in $ROLES; do
     [ "$(field "$dir/$role.boot.json" head)" = "$head" ] || behind=1
@@ -222,7 +231,7 @@ for dir in "${bots[@]}"; do
 done
 
 if [ -z "$late" ]; then
-  for dir in "${bots[@]}"; do
+  for dir in ${bots[@]+"${bots[@]}"}; do
     marker_pending "$dir" && continue
     name="$(name_of "$dir")"
     [ "$(cat "$STATE/supervisor-$name" 2>/dev/null)" = "$head" ] && continue

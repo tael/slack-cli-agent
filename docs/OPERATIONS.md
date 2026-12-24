@@ -78,4 +78,5 @@
 - 상태 확인: 맥은 `launchctl print gui/$(id -u)/local.sca-issue-manager`, 리눅스는 `systemctl --user status sca-issue-manager`로 확인한다
 - 로그: 맥은 `~/Library/Logs/sca-issue-manager.log`, 리눅스는 `journalctl --user -u sca-issue-manager`에서 확인한다. Claude 출력은 `~/.local/state/sca/issue_manager/logs/`에, 워크트리는 같은 디렉터리의 `worktrees/`에 저장한다. 모두 자동으로 삭제하지 않는다
 - 코드 갱신: 운영 체크아웃의 HEAD가 변경되면 회차 경계에서 종료되고, 서비스 관리자가 새 코드로 다시 시작한다
+- 봇이 없는 장비: 이 체크아웃을 가리키는 이슈 매니저 서비스 파일이 있으면 `scripts/autosync.sh`가 봇 없이도 필수 체크를 통과한 origin/main으로 체크아웃을 옮긴다. `tools/register-autosync.sh`로 autosync를 등록해 둔다. 봇도 이슈 매니저도 없으면 아무 일도 하지 않는다
 - 연습 실행: 연습 저장소를 clone한 체크아웃에서 `SCA_GH_REPO=<OWNER/NAME>`과 `--state-dir <다른 디렉터리>`를 지정해 `--once`로 실행한다
