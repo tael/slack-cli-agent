@@ -45,12 +45,12 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                 }],
             },
         ],
-        # Never blocks; only reminds the model to batch independent lookups
-        # after a run of single read-only calls (guard/posttool/parallel_nudge).
         "PostToolUse": [
             {
                 "matcher": "*",
                 "hooks": [
+                    # Never blocks; only reminds the model to batch independent lookups
+                    # after a run of single read-only calls (guard/posttool/parallel_nudge).
                     {"type": "command", "command": _hook_command(parallel_nudge.HOOK_SCRIPT)},
                     # Saves a result over 20000 chars to a file and shows its head
                     # plus the path (guard/posttool/output_cap).
@@ -86,9 +86,8 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
 def guard_hook_settings() -> dict[str, Any]:
     """The settings fragment registering the engine built-in hooks: the
     PreToolUse guard dispatcher (guard/pretool/dispatch.py), the prompt start
-    hook (guard/prompt_start.py, UserPromptSubmit), the parallel-nudge
-    PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
-    Stop hook (guard/finish_hook.py).
+    hook (guard/prompt_start.py, UserPromptSubmit), the PostToolUse hooks
+    (guard/posttool) and the finish-review Stop hook (guard/finish_hook.py).
 
     Unlike progress_hook_settings(), nothing here is per-request: every
     turn on this engine gets the same guards and the same Stop hook

@@ -173,7 +173,6 @@ class SlackPortsWiring:
 
     def late_addendum(self) -> LateAddendumChecker:
         app = self._app
-        # reuses the shared history adapter so history-fetch rate limiting stays centralized
         return LateAddendumChecker(
             app._history_port(),
             app._notices,
@@ -186,9 +185,6 @@ class SlackPortsWiring:
         )
 
     def participants(self) -> ThreadParticipants:
-        """Shares the _history_port adapter so history-fetch rate limiting stays
-        centralized — otherwise Slack can start returning empty results.
-        """
         app = self._app
         return ThreadParticipants(
             app._history_port(),
