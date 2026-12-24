@@ -78,7 +78,7 @@ MAX_SUB_TOKENS = CHANGE_CAPS.sub_tokens
 #: Share of a token cap held back for the final answer.
 FINISH_RESERVE_RATIO = 0.2
 
-_USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+_USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
 
 CONTINUE_NOTE = "끝내지 못한 일은 답 끝에 [[CONTINUE]] 한 줄을 붙여 다음 턴으로 넘긴다."
 
@@ -171,7 +171,7 @@ def sub_tokens(window: Sequence[Mapping[str, Any]]) -> int:
         result = record.get("toolUseResult")
         if not isinstance(result, Mapping) or "agentId" not in result:
             continue
-        total += _number(result.get("totalTokens")) or _usage_total(result.get("usage"))
+        total += _usage_total(result.get("usage")) or _number(result.get("totalTokens"))
     return total
 
 

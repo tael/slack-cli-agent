@@ -169,6 +169,21 @@ class TestOtherCaps:
         assert result is not None
         assert "작업자 토큰" in result.deny
 
+    def test_cache_reads_do_not_count_toward_main_tokens(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, None)
+        turn.records.append({"type": "assistant", "message": {"id": "u1", "usage": {
+            "input_tokens": 10, "cache_creation_input_tokens": 36_000,
+            "output_tokens": 9_000, "cache_read_input_tokens": 546_000,
+        }, "content": [{"type": "text", "text": "x"}]}})
+        assert turn.check() is None
+
+    def test_sub_tokens_prefer_usage_over_the_total_with_cache_reads(self) -> None:
+        window = [{"toolUseResult": {"agentId": "a1", "totalTokens": 591_010, "usage": {
+            "input_tokens": 10, "cache_creation_input_tokens": 36_000,
+            "output_tokens": 9_000, "cache_read_input_tokens": 546_000,
+        }}}]
+        assert agent_cap.sub_tokens(window) == 45_010
+
 
 class TestFinishReserve:
     def _reserve_start(self, cap: int) -> int:
