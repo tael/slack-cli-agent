@@ -42,3 +42,8 @@
 ## 5. 크기
 
 - 변경이 800줄을 넘으면 워크플로가 경고 코멘트를 단다. 나눌 수 있는지 본다
+
+## 6. 워크플로 변경
+
+- `pull_request_target`, `workflow_run`, `issue_comment`, `schedule` 트리거를 새로 넣거나 바꾼 PR 본문에 머지 뒤 첫 실행 확인 방법과 실패 시 비활성화(`gh workflow disable <파일>`) 또는 되돌리기 방법이 없으면 지적한다. 이 트리거들은 기본 브랜치의 워크플로 파일로 실행되어 PR 에서는 변경이 실행되지 않고, 정적 검사(`actionlint`, `zizmor`)와 `all-green` 도 실행 가능 여부를 보지 않는다.
+- `pull_request_target` 을 사용하는 PR 본문에 Actions 정책 허용 여부가 적혀 있지 않으면 지적한다. GitHub 은 공개 저장소의 `pull_request_target` 을 기본 정책으로 차단하므로 허용이 없으면 실행이 `startup_failure` 로 끝난다.
