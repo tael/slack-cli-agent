@@ -96,13 +96,24 @@ def replace_output(response: Any, path: Path, text: str) -> Any | None:
 
 
 def save_full(text: str, session: str, directory: Path) -> Path:
-    """Write the full text to ``<session>-<seq>.txt``; seq counts the session's files."""
+    """Write the full text to a new ``<session>-<seq>.txt``.
+
+    The file is created with O_EXCL: hooks of one session run as concurrent
+    processes and could pick the same seq, so a taken name moves on to the next.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     stem = _UNSAFE.sub("_", session)[:64] or "turn"
-    seq = len(list(directory.glob(f"{stem}-*.txt"))) + 1
-    path = directory / f"{stem}-{seq}.txt"
-    path.write_text(text, encoding="utf-8")
-    return path
+    seq = len(list(directory.glob(f"{stem}-*.txt")))
+    while True:
+        seq += 1
+        path = directory / f"{stem}-{seq}.txt"
+        try:
+            dest = path.open("x", encoding="utf-8")
+        except FileExistsError:
+            continue
+        with dest:
+            dest.write(text)
+        return path
 
 
 def handle(data: dict[str, Any], env: Any = None) -> dict[str, Any] | None:

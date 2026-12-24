@@ -67,6 +67,18 @@ class TestCap:
         names = sorted(p.name for p in (tmp_path / output_cap.OUTPUT_DIR_NAME).iterdir())
         assert names == ["s1-1.txt", "s1-2.txt"]
 
+    def test_a_new_output_never_overwrites_an_earlier_saved_one(self, tmp_path: Path) -> None:
+        directory = tmp_path / output_cap.OUTPUT_DIR_NAME
+        directory.mkdir()
+        earlier = directory / "s1-2.txt"
+        earlier.write_text("earlier output", encoding="utf-8")
+        shown = _out(_handle(tmp_path, "Bash", {"stdout": BIG}))["updatedToolOutput"]
+        assert isinstance(shown, dict)
+        saved = next(p for p in directory.iterdir() if p != earlier)
+        assert earlier.read_text(encoding="utf-8") == "earlier output"
+        assert saved.read_text(encoding="utf-8") == BIG
+        assert output_cap.notice(saved) in str(shown["stdout"])
+
     def test_read_and_agent_results_are_exempt(self, tmp_path: Path) -> None:
         for tool in ("Read", "Agent", "Task"):
             assert _handle(tmp_path, tool, BIG) is None
