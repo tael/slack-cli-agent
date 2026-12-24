@@ -36,6 +36,9 @@ READS = [
     'sqlite3 -readonly /var/state.db "select id from jobs where id>3"',
     "find . -maxdepth 3 -name boot.json -exec cat {} \\; | head -30",
     "for b in a c; do find /tmp/$b -name x.json -exec cat {} + ; done",
+    "date; git worktree list; grep 'restart' a.txt",
+    "F=$(git ls-files | grep restart_guard | head -1); G=x; sed -n 1,5p a",
+    "git merge-base --is-ancestor a b; pgrep -fl bot; grep 'a>b' c",
 ]
 
 WRITES = [
@@ -85,6 +88,7 @@ WRITES = [
         "X=1 sh", "exec sh", "builtin eval", "(sh)", "{ sh; }", "python3", "perl", "node", "ruby", "fish",
         "stdbuf sh", "docker exec -i c sh", "crontab -", "at now", "sed e", "awk '{system($0)}'", "./run",
         "sqlite3 a.db", "curl -K -", "curl -sK- u", "curl --conf - u", "git apply",
+        "F=x sh", "git worktree remove x",
     )),
 ]
 

@@ -39,7 +39,12 @@ _FIND_TESTS = frozenset({
 _FIND_EXEC_HEADS = frozenset({"cat", "head", "tail", "wc", "grep", "ls"})
 
 #: Kept as written, but never run the text another command prints.
-_INERT = frozenset({"cd", "echo", "printf", "sort", "uniq", "plutil", "for", "done", "fi", "read", "true"})
+_INERT = frozenset({
+    "cd", "echo", "printf", "sort", "uniq", "plutil", "date", "shasum", "pgrep", "mdfind", "for", "done", "fi",
+    "read", "true", "[", "test", "continue", "break",
+})
+_INERT_GIT = (["stash", "list"], ["stash", "show"], ["worktree", "list"])
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=.*", re.DOTALL)
 _CURL_FLAGS = re.compile(r"-[sSfLIk]+")
 _KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"})
 _QUOTED = re.compile(r"""(\\.)|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
@@ -118,8 +123,8 @@ def _inert(head: str, args: list[str]) -> bool:
     if head == "launchctl":
         return args[:1] in (["list"], ["print"])
     if head == "git":
-        return args[:2] in (["stash", "list"], ["stash", "show"])
-    return head in _INERT
+        return args[:2] in _INERT_GIT or args[:1] == ["merge-base"]
+    return head in _INERT or all(_ASSIGNMENT.fullmatch(word) for word in (head, *args))
 
 
 def _view(segment: str) -> str | None:
