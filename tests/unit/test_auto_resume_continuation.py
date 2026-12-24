@@ -30,8 +30,10 @@ def _pipeline() -> Any:
         _route_activation=SimpleNamespace(workflows=False), _plan_refine="", _plan_steps=False, _plan_effort="",
         _plan_prestart_wait=True,
         _short_call_env=lambda routed: {}, _plan_sources=lambda tools, skills: [],
+        _main_direct_reads=False, _plan_steps_env=lambda skills: {},
     )
     fake._plan_gate_applies = MethodType(EngineEnvMixin._plan_gate_applies, fake)
+    fake._planner_bypassed = MethodType(EngineEnvMixin._planner_bypassed, fake)
     return fake
 
 

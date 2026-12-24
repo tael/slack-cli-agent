@@ -661,7 +661,7 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 def start(data: dict[str, Any]) -> str:
     if not enabled() or not delegation_enabled():
-        return "off"
+        return plan_short.off(data, (plan_path, injected_path, context_path))
     if data.get("agent_id"):
         return "subagent"
     transcript = data.get("transcript_path")

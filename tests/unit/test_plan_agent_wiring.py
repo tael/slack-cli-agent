@@ -100,3 +100,14 @@ class TestAgentsArgument:
         prompt = pa.planner_entry(_env())["prompt"]
         assert ps.delegate_line(("lookup", "analyst")) in prompt
         assert ps.delegate_line(ps.WORKERS) not in prompt
+
+
+@pytest.mark.parametrize("steps", [False, True])
+def test_a_single_loop_turn_runs_the_planner_only_for_plan_steps(tmp_path: Path, steps: bool) -> None:
+    from test_pipeline import build_pipeline, ok_response
+
+    pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+    pipeline._plan_gate_responses, pipeline._can_delegate = 3, lambda tools: True
+    pipeline._main_direct_reads, pipeline._plan_steps = True, steps
+    assert ("PLAN_GATE" in pipeline._plan_gate_env("owner", None, OWNER_TOOLS)) is steps
+    assert pipeline._planner_named("owner", None) is steps

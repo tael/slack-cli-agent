@@ -9,6 +9,8 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from . import main_direct
+
 #: Set by the pipeline to CALL or FEEDBACK on a turn that needs no planner; absent otherwise.
 SHORT_CALL_ENV = "SCA_PLAN_SHORT_CALL"
 CALL = "1"
@@ -84,6 +86,16 @@ def short_call(env: Mapping[str, str] | None = None) -> bool:
 def feedback_turn(env: Mapping[str, str] | None = None) -> bool:
     """A reaction, not a call or greeting: the answer owes no lookup or follow-up work."""
     return (env if env is not None else os.environ).get(SHORT_CALL_ENV) == FEEDBACK
+
+
+def off(data: Mapping[str, Any], paths: Iterable[Callable[[str], Path]]) -> str:
+    """The start result of a turn without the plan flow. A single-loop one also drops the earlier turn's plan:
+    agent_cap would time this request from that plan's start."""
+    transcript = data.get("transcript_path")
+    if transcript and not data.get("agent_id") and main_direct.enabled():
+        for path in paths:
+            path(str(transcript)).unlink(missing_ok=True)
+    return "off"
 
 
 def begin(plan: Path, stale: Iterable[Path], write: Callable[[Path, dict[str, Any]], None]) -> bool:

@@ -239,6 +239,14 @@ class EngineEnvMixin:
         chat = config is not None and (config.chat == "active" or config.mode == "chat")
         return self._plan_gate_responses > 0 and flow_applies(tier, chat=chat)
 
+    def _planner_bypassed(self, tier: str, delegation: bool) -> bool:
+        """A single-loop turn without plan steps runs no planner: one rule for the env and the prompt."""
+        return not self._plan_steps and main_direct.applies(self._main_direct_reads, tier, delegation)
+
+    def _planner_named(self, tier: str, config: ChannelConfig | None) -> bool:
+        """The prompt of a delegating turn tells the main to call the planner first."""
+        return self._plan_flow_on(tier, config) and not self._planner_bypassed(tier, True)
+
     def _plan_gate_applies(
         self, tier: str, config: ChannelConfig | None, tools: ToolSelection | None,
         routed: tuple[RequestContext, bool] | None,
@@ -265,6 +273,9 @@ class EngineEnvMixin:
         activated adds the env of its existing path (routing/route_activation)."""
         if not self._plan_gate_applies(tier, config, tools, routed):
             return {}
+        if self._planner_bypassed(tier, True):
+            # Everything else here is read by the planner or against its plan file.
+            return self._short_call_env(routed)
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
         env.update(self._short_call_env(routed))
         env.update(_plan_effort_env(self._plan_effort))
@@ -295,17 +306,18 @@ class EngineEnvMixin:
             ))
         if self._plan_refine in PLAN_REFINE_MODES:
             env[PLAN_REFINE_ENV] = self._plan_refine
-        if self._plan_steps:
-            env[PLAN_STEPS_ENV] = "1"
-            env[PLAN_SKILLS_ENV] = json.dumps(
-                [{"name": s["name"], "description": s["description"]} for s in skills],
-                ensure_ascii=False,
-            )
+        env.update(self._plan_steps_env(skills))
         if sources and (self._plan_intake or self._plan_steps):
             env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
         if skills:
             env[PLAN_SKILL_NAMES_ENV] = json.dumps([s["name"] for s in skills], ensure_ascii=False)
         return env
+
+    def _plan_steps_env(self, skills: list[dict[str, str]]) -> dict[str, str]:
+        if not self._plan_steps:
+            return {}
+        listed = [{"name": s["name"], "description": s["description"]} for s in skills]
+        return {PLAN_STEPS_ENV: "1", PLAN_SKILLS_ENV: json.dumps(listed, ensure_ascii=False)}
 
     def _short_call_env(self, routed: tuple[RequestContext, bool] | None) -> dict[str, str]:
         kind = self._short_call_kind(routed[0]) if routed is not None else ""

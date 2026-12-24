@@ -1300,7 +1300,7 @@ class RequestPipeline(
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
-            plan_agent=delegation and self._plan_flow_on(tier, config),
+            plan_agent=delegation and self._planner_named(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
             owner_top_level=self._owner_top_level(ctx, principal),
             request_header=request_header,

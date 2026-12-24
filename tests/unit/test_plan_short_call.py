@@ -12,7 +12,7 @@ import pytest
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
-from slack_cli_agent.guard import finish_hook, pending_ledger, plan_short, plan_start
+from slack_cli_agent.guard import finish_hook, main_direct, pending_ledger, plan_short, plan_start
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
 
 pytestmark = pytest.mark.usefixtures("quality_rules_block")
@@ -39,6 +39,24 @@ def test_start_records_short_without_planner(tmp_path, monkeypatch) -> None:
     assert plan_start.start({"transcript_path": transcript, "prompt": "신지"}) == "short"
     plan = json.loads(plan_start.plan_path(transcript).read_text(encoding="utf-8"))
     assert (plan["status"], plan["type"], plan["branches"]) == ("ok", "short", [])
+
+
+@pytest.mark.parametrize(("extra", "direct", "kept"), [
+    ({}, "Read", False),
+    ({"agent_id": "a1"}, "Read", True),
+    ({}, "", True),
+])
+def test_only_a_single_loop_main_turn_drops_the_earlier_plan(
+    tmp_path, monkeypatch, extra: dict[str, str], direct: str, kept: bool,
+) -> None:
+    monkeypatch.delenv(plan_start.PLAN_GATE_ENV, raising=False)
+    monkeypatch.setenv(plan_start.AGENT_DELEGATION_ENV, "1")
+    monkeypatch.setenv(main_direct.MAIN_DIRECT_ENV, direct)
+    transcript = str(tmp_path / "t.jsonl")
+    plan = plan_start.plan_path(transcript)
+    plan.write_text("{}", encoding="utf-8")
+    assert plan_start.start({"transcript_path": transcript, "prompt": "로그 봐줘", **extra}) == "off"
+    assert plan.exists() is kept
 
 
 @pytest.mark.parametrize("rule", [gave_up, unable_unlooked])
