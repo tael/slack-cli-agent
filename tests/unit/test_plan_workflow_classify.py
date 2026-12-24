@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 from planner_reply import settle
 from test_application import FakeSlackClient, write_profile
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.core.application import Application
@@ -227,100 +226,6 @@ class TestInjectionUnchanged:
         Path(plan_gate.plan_path(transcript)).write_text(json.dumps(short), encoding="utf-8")
         assert plan_gate.decide({"transcript_path": transcript}, now=9e9)[0] == "short"
 
-
-
-def _plan(**kw: Any) -> dict[str, Any]:
-    return {"status": "ok", "type": "short", "branches": [], "finished_at": 9e9, **kw}
-
-
-def _pipeline(tmp_path: Path, plan: Any, *, candidates: Any = CANDIDATES) -> tuple[Any, Any, list[tuple[str, str]]]:
-    asked: list[tuple[str, str]] = []
-
-    def reader(engine: str, session: str, workdir: Any = None) -> Any:
-        asked.append((engine, session))
-        if isinstance(plan, Exception):
-            raise plan
-        return plan
-
-    pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-    pipeline._plan_workflows = dict(candidates or {})
-    pipeline._plan_result = reader
-    return pipeline, deps, asked
-
-
-class TestAuditFields:
-    def test_classification_present_leaves_id_confidence_and_grounds(self, tmp_path: Path) -> None:
-        pipeline, deps, asked = _pipeline(tmp_path, _plan(
-            workflow="web-lookup", workflow_confidence="high", workflow_reason="날씨"))
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_workflow_id"] == "web-lookup"
-        assert rec["plan_workflow_confidence"] == "high"
-        assert rec["plan_workflow_reason"] == "날씨"
-        assert rec["plan_status"] == "ok"
-        assert asked and asked[0][1]
-
-    @pytest.mark.parametrize("status", ["timeout", "error:cli", "bad_output"])
-    def test_unfinished_or_failed_plan_leaves_only_status(self, tmp_path: Path, status: str) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, {"status": status, "started_at": 9e9})
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_status"] == status
-        assert "plan_workflow_id" not in rec
-
-    def test_plan_still_pending_is_recorded_as_short(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, {"status": "pending", "started_at": 9e9})
-        pipeline.handle(make_ctx())
-        assert deps["audit"].records[0]["plan_status"] == "short"
-
-    def test_plan_succeeded_but_no_classification_gives_ok_no_workflow(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, _plan(workflow_error="invalid"))
-        pipeline.handle(make_ctx())
-        assert deps["audit"].records[0]["plan_status"] == "ok_no_workflow"
-
-    def test_fallback_engine_reads_the_plan_by_the_engine_name_to_run_this_turn(self, tmp_path: Path) -> None:
-        pipeline, _, asked = _pipeline(tmp_path, _plan(workflow="web-lookup",
-                                                          workflow_confidence="high", workflow_reason="r"))
-
-        class _Fallback(type(pipeline._engine)):  # type: ignore[misc]
-            name = "fallback"
-
-            def serving_name(self) -> str:
-                return "claude"
-
-        pipeline._engine = _Fallback()
-        pipeline.handle(make_ctx())
-        assert asked and {a[0] for a in asked} == {"claude"}
-
-    def test_no_plan_file_gives_no_plan_file(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, None)
-        pipeline.handle(make_ctx())
-        assert deps["audit"].records[0]["plan_status"] == "no_plan_file"
-
-    def test_plan_finished_before_this_request_is_stale(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, _plan(finished_at=1.0, workflow="deep",
-                                                      workflow_confidence="low", workflow_reason="r"))
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_status"] == "stale" and "plan_workflow_id" not in rec
-
-    def test_swallows_read_exception_and_read_error(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, RuntimeError("고장"))
-        outcome = pipeline.handle(make_ctx())
-        assert outcome.ok is True
-        assert deps["audit"].records[0]["plan_status"] == "read_error"
-
-    def test_does_not_write_the_field_when_there_are_no_candidates(self, tmp_path: Path) -> None:
-        pipeline, deps, asked = _pipeline(tmp_path, _plan(), candidates={})
-        pipeline.handle(make_ctx())
-        assert not [k for k in deps["audit"].records[0] if k.startswith("plan_")]
-        assert asked == []
-
-    def test_does_not_write_field_when_no_reading_function(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, _plan())
-        pipeline._plan_result = None
-        pipeline.handle(make_ctx())
-        assert not [k for k in deps["audit"].records[0] if k.startswith("plan_")]
 
 
 class TestPipelineEnv:

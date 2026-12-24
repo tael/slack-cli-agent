@@ -30,7 +30,6 @@ STARTED = "started"
 
 BOT_EXCEPTION = "bot_exception"
 ENGINE_FAILURE = "engine_failure"
-DEGRADED = "degraded"
 NO_REPLY = "no_reply"
 
 #: The sim turn is an owner request in the admin channel, so it takes the same planning
@@ -85,8 +84,6 @@ def classify_canary(
         return CanaryResult(UNKNOWN, elapsed=elapsed, detail="요청 기록 행을 찾지 못했다")
     if not audit_row.get("ok"):
         return CanaryResult(FAILED, ENGINE_FAILURE if model else BOT_EXCEPTION, elapsed, model)
-    if audit_row.get("plan_prestart_status") == "error":
-        return CanaryResult(FAILED, DEGRADED, elapsed, model, "plan_prestart")
     if not reply_texts:
         return CanaryResult(FAILED, NO_REPLY, elapsed, model)
     return CanaryResult(PASSED, elapsed=elapsed, model=model)
@@ -102,7 +99,6 @@ def canary_warning(result: CanaryResult, head: str) -> str:
     text = {
         BOT_EXCEPTION: "이 봇 코드 안에서 실패했습니다. 요청 처리 경로를 확인하세요",
         ENGINE_FAILURE: "에서 엔진이 실패를 돌려줬습니다. 엔진 장애일 수 있어 코드 결함으로 단정할 수 없습니다",
-        DEGRADED: f"은 통과했지만 선택 단계가 실패했습니다 : {result.detail}",
         NO_REPLY: "이 답을 게시하지 않았습니다",
     }.get(result.kind, "이 실패했습니다")
     return f"경고 : 배포 뒤 시험 요청{text} {where}"

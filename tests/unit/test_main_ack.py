@@ -10,11 +10,10 @@ from typing import Any
 
 import pytest
 from test_engine import FakeCompleted, RecordingEngine, claude_profile, pass_policy, request
-from test_intake_ack import Poster, _hold, _plan, _wait_for, _write
+from test_intake_ack import Poster, _hold, _wait_for
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.intake_ack import (
-    AckFiles,
     IntakeAck,
     read_main_ack,
     strip_leading_ack,
@@ -109,42 +108,32 @@ class TestStripLeadingAck:
         assert strip_leading_ack(body) == expected
 
 
-def _watcher(plan_file: Path, transcript: Path, poster: Poster, **kw: Any) -> IntakeAck:
+def _watcher(transcript: Path, poster: Poster, **kw: Any) -> IntakeAck:
     return IntakeAck(
-        resolve_plan=lambda: plan_file, files=AckFiles(transcript=lambda: transcript), post=poster,
+        transcript=lambda: transcript, read_main=True, post=poster,
         after_sec=0, start=time.time(), poll_sec=0.01, **kw,
     )
 
 
 class TestIntakeAckMainSource:
-    def test_main_ack_posts_before_the_plan_exists(self, tmp_path: Path) -> None:
-        plan_file, transcript, poster = tmp_path / "s.plan.json", tmp_path / "s.jsonl", Poster()
-        with _watcher(plan_file, transcript, poster) as ack:
+    def test_main_ack_posts_once_its_line_is_written(self, tmp_path: Path) -> None:
+        transcript, poster = tmp_path / "s.jsonl", Poster()
+        with _watcher(transcript, poster) as ack:
             _append(transcript, _line("text", at=time.time(), text=f"ACK: {ACK_TEXT}"))
             _wait_for(lambda: poster.texts)
         assert poster.texts == [ACK_TEXT]
         assert ack.outcome.posted and ack.outcome.audit_fields()["ack_source"] == "main"
 
     def test_lines_already_in_the_file_at_start_are_not_posted(self, tmp_path: Path) -> None:
-        plan_file, transcript, poster = tmp_path / "s.plan.json", tmp_path / "s.jsonl", Poster()
+        transcript, poster = tmp_path / "s.jsonl", Poster()
         _append(transcript, _line("text", at=time.time() + 5, text=f"ACK: {ACK_TEXT}"))
-        with _watcher(plan_file, transcript, poster):
+        with _watcher(transcript, poster):
             _hold(0.1)
         assert poster.texts == []
 
-    def test_plan_ack_still_posts_when_the_main_wrote_none(self, tmp_path: Path) -> None:
-        plan_file, transcript, poster = tmp_path / "s.plan.json", tmp_path / "s.jsonl", Poster()
-        with _watcher(plan_file, transcript, poster) as ack:
-            _append(transcript, _line("tool", at=time.time()))
-            _hold(0.05)
-            _write(plan_file, _plan())
-            _wait_for(lambda: poster.texts)
-        assert poster.texts == [_plan()["ack"]]
-        assert ack.outcome.audit_fields()["ack_source"] == "plan"
-
     def test_main_ack_goes_through_the_same_filters(self, tmp_path: Path) -> None:
-        plan_file, transcript, poster = tmp_path / "s.plan.json", tmp_path / "s.jsonl", Poster()
-        with _watcher(plan_file, transcript, poster):
+        transcript, poster = tmp_path / "s.jsonl", Poster()
+        with _watcher(transcript, poster):
             _append(transcript, _line(
                 "text", at=time.time(), text=f"ACK: 권한이 없어 할 수 없어요. {ACK_TEXT}",
             ))
@@ -152,12 +141,12 @@ class TestIntakeAckMainSource:
         assert poster.texts == [ACK_TEXT]
 
     def test_a_new_session_path_is_read_from_its_start(self, tmp_path: Path) -> None:
-        plan_file, poster = tmp_path / "s.plan.json", Poster()
+        poster = Poster()
         first, second = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
         _append(first, _line("text", at=time.time() + 5, text="ACK: 이전 턴"))
         current = [first]
         ack = IntakeAck(
-            resolve_plan=lambda: plan_file, files=AckFiles(transcript=lambda: current[0]), post=poster,
+            transcript=lambda: current[0], read_main=True, post=poster,
             after_sec=0, start=time.time(), poll_sec=0.01,
         )
         with ack:
@@ -205,11 +194,14 @@ class TestPipelineWiring:
     def _pipeline(self, tmp_path: Path, *, main_ack: bool, engine: str = "claude") -> Any:
         from test_intake_ack import TestPipeline
 
-        pipeline, deps, _, order = TestPipeline()._pipeline(tmp_path, on=True, plan=None)
+        pipeline, deps, _, order = TestPipeline()._pipeline(tmp_path, on=True)
         pipeline._main_ack = main_ack
 
         class _Engine(type(pipeline._engine)):  # type: ignore[misc]
             name = engine
+
+            def serving_name(self) -> str:
+                return engine
 
         pipeline._engine = _Engine()
         return pipeline, deps, order
@@ -234,7 +226,7 @@ class TestPipelineWiring:
         assert deps["audit"].records[0]["ack_source"] == "main"
         assert pipeline._composer.contexts[-1].main_ack is True
 
-    def test_off_gives_no_rule_and_keeps_the_plan_source(self, tmp_path: Path) -> None:
+    def test_off_gives_no_rule(self, tmp_path: Path) -> None:
         from test_pipeline import make_ctx
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=False)

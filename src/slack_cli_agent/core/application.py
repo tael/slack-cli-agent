@@ -813,11 +813,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         path = find(session_id) if find else None
         return Path(path) if path is not None else None
 
-    def _read_plan_result(
-        self, engine: str, session_id: str, workdir: Path | None = None,
-    ) -> dict[str, Any] | None:
-        return self._pipeline_wiring.read_plan_result(engine, session_id, workdir)
-
     def transcript_reader(self, engine: str = "") -> SessionTranscriptReader:
         """Transcript format and home dir differ per engine, so the reader is
         chosen by the engine that actually answered — a fallback response comes

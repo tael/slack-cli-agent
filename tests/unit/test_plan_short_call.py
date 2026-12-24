@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
-from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook, main_direct, pending_ledger, plan_start, short_call
 from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
@@ -121,13 +120,6 @@ def _pipeline(awaiting: bool) -> Any:
 def test_pipeline_short_call_env(text: str, awaiting: bool, files: tuple[str, ...], expected: dict[str, str]) -> None:
     ctx: Any = SimpleNamespace(text=text, files=files, channel="D1", thread_ts="1.0")
     assert EngineEnvMixin._short_call_env(_pipeline(awaiting), (ctx, False)) == expected
-
-
-@pytest.mark.parametrize(("flag", "expected"), [({}, True), ({short_call.SHORT_CALL_ENV: "1"}, False)])
-def test_prestart_skipped_for_short_call(flag: dict[str, str], expected: bool) -> None:
-    pipeline: Any = SimpleNamespace(_plan_prestart=True, _engine=SimpleNamespace(serving_name=lambda: "claude"))
-    env = {plan_start.PLAN_GATE_ENV: "1", AGENT_DELEGATION_ENV: "1", **flag}
-    assert PlanStageMixin._plan_prestart_applies(pipeline, env) is expected
 
 
 def test_the_flag_reaches_the_hooks_through_the_engine_environment() -> None:

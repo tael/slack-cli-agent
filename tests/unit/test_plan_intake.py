@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 from planner_reply import settle
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
@@ -139,44 +138,6 @@ class TestInjectionUnchanged:
         for text in (plan_gate.render(plan, intake=True), plan_gate.render_compact(plan)):
             for value in ("의도값", "빠진값", "질문값", "응답값"):
                 assert value not in text
-
-
-class TestPipeline:
-    def _pipeline(self, tmp_path: Path, plan: Any, *, intake: bool = True, workflows: Any = None) -> tuple[Any, Any]:
-        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-        pipeline._plan_intake = intake
-        pipeline._plan_workflows = dict(workflows or {})
-        pipeline._plan_result = lambda engine, session, workdir=None: plan
-        return pipeline, deps
-
-    def test_remains_in_the_row_even_without_a_workflow_candidate(self, tmp_path: Path) -> None:
-        pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE})
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_status"] == "ok"
-        assert rec["plan_intent"] == INTAKE["intent"] and rec["plan_ack"] == INTAKE["ack"]
-        assert rec["plan_assumed"] == ["오늘 기준"] and "plan_missing" not in rec and "plan_ask" not in rec
-        assert rec["plan_checks_count"] == 1 and rec["plan_checks"] == INTAKE["checks"]
-        assert "plan_workflow_id" not in rec
-
-    def test_a_long_string_is_truncated(self, tmp_path: Path) -> None:
-        plan = {**SHORT_PLAN, **INTAKE, "ack": "가" * 1000, "assumed": ["나" * 500] * 9}
-        pipeline, deps = self._pipeline(tmp_path, plan)
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert len(rec["plan_ack"]) == 300 and len(rec["plan_assumed"]) == 5 and len(rec["plan_assumed"][0]) == 100
-
-    def test_when_off_and_no_candidates_there_is_no_field(self, tmp_path: Path) -> None:
-        pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE}, intake=False)
-        pipeline.handle(make_ctx())
-        assert not [key for key in deps["audit"].records[0] if key.startswith("plan_")]
-
-    def test_both_remain_even_with_workflow(self, tmp_path: Path) -> None:
-        plan = {**SHORT_PLAN, **INTAKE, "workflow": "deep", "workflow_confidence": "low", "workflow_reason": "r"}
-        pipeline, deps = self._pipeline(tmp_path, plan, workflows={"deep": "기본"})
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_workflow_id"] == "deep" and rec["plan_intent"] == INTAKE["intent"]
 
 
 class TestWiring:

@@ -589,7 +589,7 @@
   },
   "tests/unit/test_intake_ack.py::type-ignore:misc": {
     "total": 1,
-    "unreasoned": 1
+    "unreasoned": 0
   },
   "tests/unit/test_json_safe.py::type-ignore:method-assign": {
     "total": 1,
@@ -631,6 +631,10 @@
     "total": 1,
     "unreasoned": 1
   },
+  "tests/unit/test_oneshot_claude.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 0
+  },
   "tests/unit/test_owner_only_audit.py::type-ignore:arg-type": {
     "total": 1,
     "unreasoned": 1
@@ -646,10 +650,6 @@
   "tests/unit/test_pipeline.py::type-ignore:no-untyped-def": {
     "total": 1,
     "unreasoned": 1
-  },
-  "tests/unit/test_pipeline_plan_prestart_fail_open.py::type-ignore:method-assign": {
-    "total": 3,
-    "unreasoned": 3
   },
   "tests/unit/test_pipeline_retrieval.py::type-ignore:attr-defined": {
     "total": 4,
@@ -671,23 +671,7 @@
     "total": 1,
     "unreasoned": 1
   },
-  "tests/unit/test_plan_prestart.py::type-ignore:assignment": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_prestart.py::type-ignore:method-assign": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_prestart.py::type-ignore:override": {
-    "total": 1,
-    "unreasoned": 1
-  },
   "tests/unit/test_plan_steps.py::noqa:E731": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_workflow_classify.py::type-ignore:misc": {
     "total": 1,
     "unreasoned": 1
   },

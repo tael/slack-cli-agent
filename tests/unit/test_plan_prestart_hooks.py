@@ -13,8 +13,7 @@ from typing import Any
 import pytest
 from test_plan_agent import PLAN
 
-from slack_cli_agent.core.plan_prestart import TIMEOUT_SEC
-from slack_cli_agent.engine.guard_hooks import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_prestart as pp
@@ -27,6 +26,7 @@ from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 OLD_PRESTART_LIMIT_SEC = 20.0
 REQUEST = "세 가지를 알려줘"
+TIMEOUT_SEC = 40.0
 TURN = "C1:1.5"
 PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
 WORKER_INPUT = {
@@ -377,11 +377,6 @@ class TestGate:
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and result.context != pp.NO_PLAN_LINE
         assert _record(transcript)["delivery"] == "gate"
-
-    def test_the_late_limit_fits_the_bot_limit_and_both_hook_waits(self) -> None:
-        assert pp.LATE_SEC <= TIMEOUT_SEC
-        assert pp.LATE_SEC <= pp.PROMPT_MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
-        assert pp.LATE_SEC <= pp.MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
 
     def test_another_turns_result_is_ignored(self, transcript: str, result_path: Path) -> None:
         _pending(transcript)

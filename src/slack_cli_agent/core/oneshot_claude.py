@@ -1,7 +1,7 @@
 """A tool-less one-shot `claude -p` the bot launches beside a turn.
 
-Shared by every bot-side side call that needs one short model answer (the
-plan prestart, a separate ack call): the caller gives the env, the time limit
+Shared by every bot-side side call that needs one short model answer (such
+as the greeting reply): the caller gives the env, the time limit
 and gets the process group cleaned up whichever way the call ends.
 """
 

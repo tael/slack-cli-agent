@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -12,9 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..engine.base import EngineResponse, Usage
 from ..engine.turn_cancel import turn_stopped
-from ..guard import lite
 from ..guard.codex_finish_review import FinishReviewOutcome, review_codex_turn
-from ..guard.plan_start import plan_path
 from ..prompt.sections import is_silent
 
 if TYPE_CHECKING:
@@ -51,10 +48,8 @@ def _summed_usage(first: Usage | None, second: Usage | None) -> Usage | None:
 class FinishReviewStageMixin:
     _audit: AuditPort
     _codex_review: CodexReviewSource | None
-    _transcript_file: Callable[[str, str, Path | None], Path | None] | None
     _invoker: EngineInvoker
     _monotonic: Callable[[], float]
-    _lite_open: bool
 
     def _finish_reviewed(self, turn: _Turn, response: EngineResponse) -> EngineResponse:
         """The response after one finish review. Never raises: the answer as it was ships on any failure."""
@@ -64,8 +59,6 @@ class FinishReviewStageMixin:
             source is None or not session or not response.ok or response.engine != CODEX_ENGINE
             or is_silent(response.body) or turn_stopped()
         ):
-            return response
-        if self._lite_unpromoted(turn, response):
             return response
         reruns: list[EngineResponse] = []
 
@@ -102,18 +95,6 @@ class FinishReviewStageMixin:
             engine=response.engine or rerun.engine,
             elapsed=response.elapsed + rerun.elapsed,
         )
-
-    def _lite_unpromoted(self, turn: _Turn, response: EngineResponse) -> bool:
-        """True when the lite gate is open and the session's plan is still lite."""
-        if not (self._lite_open or lite.lite_open(turn.request.engine_env)):
-            return False
-        try:
-            find = getattr(self, "_transcript_file", None)
-            path = find(response.engine or CODEX_ENGINE, response.session_id or "", turn.workdir) if find else None
-            plan = json.loads(plan_path(str(path)).read_text(encoding="utf-8")) if path is not None else None
-        except (OSError, ValueError):
-            return False
-        return lite.is_lite(plan)
 
     def _book_finish_review(self, turn: _Turn, outcome: FinishReviewOutcome) -> None:
         total = outcome.total_sec

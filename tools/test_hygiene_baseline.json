@@ -118,6 +118,10 @@
   "tests/unit/test_one_shot_judge_env.py": {
     "subprocess": 2
   },
+  "tests/unit/test_oneshot_claude.py": {
+    "sleep": 1,
+    "subprocess": 2
+  },
   "tests/unit/test_patch_notes.py": {
     "subprocess": 3
   },
@@ -138,10 +142,6 @@
   },
   "tests/unit/test_plan_output_check.py": {
     "subprocess": 3
-  },
-  "tests/unit/test_plan_prestart.py": {
-    "sleep": 2,
-    "subprocess": 2
   },
   "tests/unit/test_plugin_hooks.py": {
     "sleep": 2

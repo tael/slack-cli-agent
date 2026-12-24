@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 from test_claude_account_rotation import _request, _setup
 from test_pipeline import build_pipeline, make_ctx, ok_response
-from test_plan_prestart import FLOW_ENV, _Host, _turn
 
 from slack_cli_agent.core.fast_ack_wiring import fast_ack_environment
 from slack_cli_agent.engine.environment import ACCOUNT_PIN_ENV, ClaudeEnvironmentPolicy
@@ -42,19 +41,6 @@ class TestEnvironmentPolicy:
         source = {**_accounts(tmp_path, "company"), ACCOUNT_PIN_ENV: "keychain-only"}
         env = ClaudeEnvironmentPolicy("bot", None).build(source)
         assert TOKEN_KEY not in env
-
-
-class TestPlanPrestart:
-    def test_the_planner_process_gets_the_turn_pinned_token(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _with_process_env(monkeypatch, _accounts(tmp_path, "company"))
-        host = _Host()
-        turn = _turn(tmp_path, {**FLOW_ENV, ACCOUNT_PIN_ENV: "personal"})
-        with host._plan_prestart_stage(turn):
-            pass
-        assert host.launched[0]["env"][TOKEN_KEY] == "tok-personal"
-        assert host.launched[0]["env"]["CLAUDE_ACCOUNT"] == "personal"
 
 
 class TestFastAck:

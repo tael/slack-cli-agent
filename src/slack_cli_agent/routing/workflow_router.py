@@ -1,7 +1,6 @@
 """Rule router that picks a workflow from the request text and context.
 
-Pure function. The pipeline records the result on every request row; it changes
-a turn only for the workflows a profile lists (routing/route_activation).
+Pure function. The pipeline records the result on every request row.
 
 Decision order:
 

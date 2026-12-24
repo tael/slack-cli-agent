@@ -432,21 +432,14 @@ class RuntimeSettings:
     # Opens the planner's lite type to the real path. Off keeps the judgment as a shadow record
     # only (guard/lite). Passed as SCA_LITE_OPEN.
     lite_open: bool = False
-    # On: an owner turn that asks for one value change in an allowlisted config file (channels.json)
-    # runs the main directly, without workers or a model review (guard/lite_change). Off restores
-    # the old path. Independent of lite_open.
-    lite_change_open: bool = True
     # An owner DM that is only a greeting is answered by one short tool-less haiku call, without the
     # engine session, planner, retrieval or model review (core/greeting). A failed call takes the usual path.
     greeting_fast_path: bool = True
     # On an owner or delegated turn that has workers, the main runs lookups itself, several in one response,
     # and keeps workers for long or wide work (guard/main_direct). Off sends every call to a worker.
     main_direct_reads: bool = True
-    # Workflow ids of the rule router (routing/workflow_router) that branch the turn onto an existing
-    # path (routing/route_activation). Empty keeps the router record-only.
-    route_active: tuple[str, ...] = ()
     # The ingress process posts the first reply from its own haiku call right after the request
-    # is stored (core/fast_ack); the planner and main acks stay as the fallback. Needs
+    # is stored (core/fast_ack); the main ack stays as the fallback. Needs
     # intake_ack, which decides the requests it applies to.
     fast_ack: bool = False
     # Seconds before that call is killed and the request is left to the other ack sources.

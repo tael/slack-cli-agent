@@ -93,21 +93,6 @@ def test_failure_replans_and_stops_at_upper_bound(tmp_path: Path) -> None:
     assert "상한" in out and ledger["status"] == "halted"
 
 
-def test_reads_skill_list_from_frontmatter(tmp_path: Path) -> None:
-    skill = tmp_path / "browser"
-    skill.mkdir()
-    (skill / "SKILL.md").write_text("---\nname: browser\ndescription: 브라우저 조작\n---\n본문\n", encoding="utf-8")
-    assert [(s["name"], s["description"]) for s in plan_steps.scan_skills(tmp_path)] == [("browser", "브라우저 조작")]
-
-
-def test_trailing_trigger_word_in_description_is_not_truncated(tmp_path: Path) -> None:
-    skill = tmp_path / "casting"
-    skill.mkdir()
-    desc = "쓰임" * 200 + ' 트리거 - "팀으로 해줘".'
-    (skill / "SKILL.md").write_text(f"---\nname: casting\ndescription: {desc}\n---\n본문\n", encoding="utf-8")
-    assert "팀으로 해줘" in plan_steps.scan_skills(tmp_path)[0]["description"]
-
-
 def test_steps_in_plan_file_become_ledger_and_are_injected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     transcript = str(tmp_path / "s.jsonl")
     monkeypatch.setenv("SCA_PLAN_STEPS", "1")

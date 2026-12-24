@@ -61,7 +61,6 @@ class _Turn:
     excerpts: str = ""
     excerpt_paths: tuple[str, ...] = ()
     retrieval_audit: dict[str, Any] = field(default_factory=dict)
-    plan_prestart_audit: dict[str, Any] = field(default_factory=dict)
     auto_resume_audit: dict[str, Any] = field(default_factory=dict)
     # Audit fields of a turn answered without the engine session (pipeline_greeting).
     fast_path: dict[str, Any] = field(default_factory=dict)

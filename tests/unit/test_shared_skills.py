@@ -24,7 +24,7 @@ from slack_cli_agent.engine.shared_skills import (
     link_shared_skills,
     shared_skill_names,
 )
-from slack_cli_agent.guard.plan_steps import scan_skills
+from slack_cli_agent.guard.skill_scan import scan_skills
 from slack_cli_agent.preflight.check import PreflightContext
 from slack_cli_agent.preflight.integration_checks import SkillSymlinkCheck
 

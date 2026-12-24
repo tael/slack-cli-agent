@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ..engine.base import Engine, EngineRequest
 from ..engine.invokers import EngineInvoker
 from ..engine.warm import MISS_START_FAILED, WARM_TURNS, engine_can_warm, warm_block_reason
-from ..guard.plan_agent import PRESTART_ENV
 from ..guard.pretool.plan_gate import GUIDANCE_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from ..prompt.sections import is_silent
@@ -19,7 +18,6 @@ from .context import is_continuation
 from .meta_turn import META_TURN_NOTE, meta_turn_for
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 from .pipeline_ports import GuidanceComposer
-from .plan_prestart import new_result_path
 
 if TYPE_CHECKING:
     from .pipeline import _Turn
@@ -40,8 +38,6 @@ class WarmStageMixin:
 
         def _composition_context(self, *args: Any, **kwargs: Any) -> Any: ...
         def _flow_env(self, *args: Any, **kwargs: Any) -> dict[str, str]: ...
-
-        def _plan_prestart_applies(self, engine_env: Mapping[str, str]) -> bool: ...
 
         def _excerpts_for(self, *args: Any) -> tuple[str, tuple[str, ...], dict[str, Any]]: ...
 
@@ -83,11 +79,6 @@ class WarmStageMixin:
                 WARM_TURNS.note_miss(turn.request.request_id, warm_block_reason(self._engine, turn.request))
                 return
             turn.request = self._compose_request(turn)
-            env = turn.request.engine_env
-            if self._plan_prestart_applies(env):
-                # The planner starts after the prompt exists; its result file path is fixed now so the early
-                # process carries the same env as the one the prestart stage would have started.
-                turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(new_result_path())})
             self._invoker.warm_up(turn.request)
         except Exception:
             WARM_TURNS.note_miss(turn.request.request_id, MISS_START_FAILED)

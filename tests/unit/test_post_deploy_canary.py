@@ -33,7 +33,7 @@ from slack_cli_agent.reliability.supervisor import Service
 HEAD = "a" * 40
 CONFIG_NOTICE = failure_notice(ConfigError("x"), ts="1.0", source_changed=False)
 FAILED_NOTICE = failure_notice(RuntimeError("x"), ts="1.0", source_changed=False)
-OK_ROW = {"ok": True, "model": "haiku", "plan_prestart_status": "ok"}
+OK_ROW = {"ok": True, "model": "haiku"}
 
 
 class TestClassify:
@@ -60,11 +60,6 @@ class TestClassify:
         result = classify_canary(timed_out=False, reply_texts=["x"], audit_row=row, elapsed=1.0)
         assert (result.status, result.kind) == ("failed", "engine_failure")
 
-    def test_optional_stage_error_is_degraded(self) -> None:
-        row = {**OK_ROW, "plan_prestart_status": "error"}
-        result = classify_canary(timed_out=False, reply_texts=["답"], audit_row=row, elapsed=1.0)
-        assert (result.status, result.kind) == ("failed", "degraded")
-
     def test_timeout(self) -> None:
         result = classify_canary(timed_out=True, reply_texts=[], audit_row=None, elapsed=120.0)
         assert result.status == "timeout"
@@ -88,7 +83,6 @@ class TestWarningAndWire:
         [
             (CanaryResult("failed", "bot_exception"), "봇 코드 안에서 실패"),
             (CanaryResult("failed", "engine_failure"), "엔진 장애일 수 있어"),
-            (CanaryResult("failed", "degraded"), "선택 단계"),
             (CanaryResult("failed", "no_reply"), "답을 게시하지 않았"),
             (CanaryResult("timeout", elapsed=120.0), "120초 안에 끝나지 않았"),
         ],
@@ -100,7 +94,7 @@ class TestWarningAndWire:
         assert "\n" not in line
 
     def test_result_line_round_trips_and_garbage_is_unknown(self) -> None:
-        original = CanaryResult("failed", "degraded", elapsed=2.5, model="haiku", detail="d")
+        original = CanaryResult("failed", "engine_failure", elapsed=2.5, model="haiku", detail="d")
         assert parse_result_line("log noise\n" + result_line(original) + "\n") == original
         assert parse_result_line("no json here").status == "unknown"
         assert parse_result_line("").status == "unknown"
@@ -287,7 +281,7 @@ class TestSupervisorCanary:
         assert env.calls == []
 
     def test_thread_report_gets_the_warning_too(self, env: SupEnv) -> None:
-        env.result = CanaryResult("failed", "degraded")
+        env.result = CanaryResult("failed", "engine_failure")
         threads: list[str] = []
         env.marker(age=20)
         assert env.sup(notify_thread=lambda c, t, text: threads.append(text)).tick() == "restarted"

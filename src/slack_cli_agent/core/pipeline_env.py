@@ -1,4 +1,4 @@
-"""Engine env, plan-gate env and participant lookups of RequestPipeline, split out of pipeline.py."""
+"""Engine env, flow env and participant lookups of RequestPipeline, split out of pipeline.py."""
 
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ from ..guard.delegation import AGENT_DELEGATION_ENV
 from ..guard.finish_env_diff import VERIFY_ONE_BLOCK_TIERS
 from ..guard.finish_review import VERIFY_MAX_BLOCKS_ENV
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
-from ..guard.plan_steps import scan_skills
 from ..guard.pretool.main_direct_guard import ATTACHED_IMAGES_ENV, attached_images_value
 from ..guard.short_call import SHORT_CALL_ENV
 from ..guard.short_call import kind as short_kind
+from ..guard.skill_scan import scan_skills
 from ..guard.steering import ELIGIBLE_TIERS as STEERING_TIERS
 from ..guard.steering import INBOX_ENV as STEERING_INBOX_ENV
 from ..guard.steering import inbox_file
@@ -38,7 +38,6 @@ from ..prompt.sections import (
     flow_applies,
 )
 from ..reliability.restart import REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
-from ..routing.route_activation import RouteActivation
 from ..routing.workflow_router import gemini_shadow
 from ..session.awaiting import AwaitingPort
 from .context import RequestContext, is_continuation
@@ -112,26 +111,11 @@ class EngineEnvMixin:
         _participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None
         _monotonic: Callable[[], float]
         _plan_gate_responses: int
-        _plan_workflows: Mapping[str, str]
-        _plan_intake: bool
-        _plan_effort: str
-        _plan_prestart_wait: bool
-        _plan_refine: str
-        _plan_intake_inject: bool
-        _plan_steps: bool
-        _lite_open: bool
         _main_direct_reads: bool
-        _lite_env: Mapping[str, str]
-        _route_activation: RouteActivation
         _plan_skills_dir: Path | None
-        _plan_intake_check: bool
-        _plan_intake_schema: int
-        _plan_output_check: str
         _steering_dir: Path | None
 
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
-
-        def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]: ...
 
         def _advisor_model(self) -> str: ...
 
@@ -245,14 +229,10 @@ class EngineEnvMixin:
             return kind
         return "" if self._awaiting.is_awaiting(ctx.channel, ctx.thread_ts) else kind
 
-    def _plan_sources(self, tools: ToolSelection | None, skills: list[dict[str, str]]) -> list[str]:
-        """Tool names then skill names, without repeats."""
-        names = list(tools.names) if tools is not None else []
-        return list(dict.fromkeys([*names, *(s["name"] for s in skills)]))
-
-    def _turn_plan_sources(self, tools: ToolSelection) -> list[str]:
+    def _ack_sources(self, tools: ToolSelection) -> list[str]:
+        """Tool names then skill names, without repeats: the systems an ack may name."""
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
-        return self._plan_sources(tools, skills)
+        return list(dict.fromkeys([*tools.names, *(s["name"] for s in skills)]))
 
     def _delegation_env(self, tools: ToolSelection, tier: str = "") -> dict[str, str]:
         """AGENT_DELEGATION for the guard hooks, set when _can_delegate, and

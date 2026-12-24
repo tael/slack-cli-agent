@@ -18,8 +18,8 @@ def test_bundle_field_names_are_unique_across_bundles() -> None:
 
 
 def test_route_moves_each_name_into_its_bundle_and_keeps_the_rest() -> None:
-    routed = route_pipeline_kwargs({**REQUIRED, "plan_steps": True, "intake_ack_after_sec": 3.0, "unbundled": 1})
-    assert routed["plan"].plan_steps is True
+    routed = route_pipeline_kwargs({**REQUIRED, "plan_gate_responses": 3, "intake_ack_after_sec": 3.0, "unbundled": 1})
+    assert routed["plan"].plan_gate_responses == 3
     assert routed["ack"].intake_ack_after_sec == 3.0
     assert routed["unbundled"] == 1
     assert set(routed) == {"unbundled", *BUNDLES}
@@ -27,10 +27,10 @@ def test_route_moves_each_name_into_its_bundle_and_keeps_the_rest() -> None:
 
 def test_bundle_defaults_match_the_constructor_defaults() -> None:
     routed = route_pipeline_kwargs(REQUIRED)
-    assert routed["plan"].plan_intake_schema == 1
+    assert routed["plan"].main_direct_reads is False
     assert routed["ack"].intake_ack_after_sec == 12.0
 
 
 def test_bundles_are_frozen() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
-        route_pipeline_kwargs(REQUIRED)["plan"].plan_steps = True
+        route_pipeline_kwargs(REQUIRED)["plan"].plan_gate_responses = 3

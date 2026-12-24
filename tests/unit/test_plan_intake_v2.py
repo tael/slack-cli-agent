@@ -9,11 +9,10 @@ from typing import Any
 
 import pytest
 from planner_reply import settle
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from test_pipeline import build_pipeline, ok_response
 from test_plan_intake import BRANCH_PLAN, INTAKE, SHORT_PLAN
 
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard import plan_start as ps
@@ -52,14 +51,6 @@ class TestV1Unchanged:
             "9cc2dbf9da7490dd1424b3b1c4a8dab78e9ae279d7d5be2eb4382bd7ea11263d")
         assert _sha(pg.render({**BRANCH_PLAN, **ODD_V1}, intake=True)) == (
             "d3b046c82e7670a1ef5a0a1a4c5e1e379df028f38be3939d3485aeb6a6da1d91")
-
-    def test_v1_audit_field_is_byte_identical(self) -> None:
-        def dump(plan: dict[str, Any]) -> str:
-            return json.dumps(RequestPipeline._plan_intake_fields(plan), sort_keys=True, ensure_ascii=False)
-
-        assert _sha(dump(ODD_V1)) == "ea81071e90875b729bc5ea680e1bfa329c11aecf85b53c7b0e6f771ebc9da959"
-        assert _sha(dump({**SHORT_PLAN, **INTAKE})) == (
-            "8d24d881983f9b0298c8fb0c509e7b240cf43a5de2a9cc7205a890abbf150840")
 
     def test_v1_check_baseline(self) -> None:
         assert fr.plan_checks({"status": "ok", **INTAKE}) == [{"what": "기온 수치가 있다", "how": "웹 조회 결과"}]
@@ -238,15 +229,6 @@ class TestPipelineV2:
         pipeline._plan_result = lambda engine, session, workdir=None: plan
         pipeline._plan_gate_responses = 3
         return pipeline, deps
-
-    def test_audit_key_remains_in_v2_too(self, tmp_path: Path) -> None:
-        inputs = [*V2["inputs"], {"name": "수신자", "value": "", "kind": "ask", "reason": "x"}]
-        pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **V2, "inputs": inputs, "ask": "누구?"})
-        pipeline.handle(make_ctx())
-        rec = deps["audit"].records[0]
-        assert rec["plan_assumed"] == ["대상 봇: 신지"] and rec["plan_missing"] == ["수신자"]
-        assert rec["plan_intent"] == V2["intent"] and rec["plan_ack"] == V2["ack"] and rec["plan_ask"] == "누구?"
-        assert "plan_checks_count" not in rec
 
     def test_config_and_allowlist(self) -> None:
         assert RuntimeSettings().plan_intake_schema == 1

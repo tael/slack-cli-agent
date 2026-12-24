@@ -18,20 +18,8 @@ Exit codes: 0 canary passed, 1 canary failed and the profile was restored,
 2 usage error or nothing to do, 3 canary failed and the restore itself failed.
 
 Default probe sentence
-The plan stage that starts the planner beside the engine (`plan_prestart`) applies to a
-turn when all of these hold (`PlanStageMixin._plan_prestart_applies`):
-- the option is on
-- PLAN_GATE is in the turn env: the tier is a flow tier, the channel is not a chat
-  channel, `plan_gate_responses` is above 0, and the turn can delegate
-  (`Pipeline._plan_gate_env`)
-- AGENT_DELEGATION is in the turn env: the owner's tool list has Agent and the engine
-  has subagents (`Pipeline._delegation_env`)
-- the main engine is claude
-None of these reads the request text, and the owner tool list does not depend on it, so
-the owner turn this tool runs takes that path whatever it says. The planner receives the
-tail of the request and splits it into branches, so the default sentence is made of two
-independent read-only lookups: it gives the planner something to split and delegate, and
-it cannot edit files or leave a restart marker.
+Two independent read-only lookups: the turn has something to delegate, and it cannot edit
+files or leave a restart marker.
 """
 
 from __future__ import annotations

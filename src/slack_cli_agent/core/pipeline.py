@@ -96,7 +96,6 @@ from .pipeline_deps import (
 from .pipeline_env import EngineEnvMixin
 from .pipeline_greeting import GreetingStageMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
-from .pipeline_plan_prestart import PlanStageMixin
 from .pipeline_ports import (
     AdvisorEngine,
     AuditPort,
@@ -169,7 +168,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
 
 
 class RequestPipeline(
-    EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin, WarmStageMixin, GreetingStageMixin,
+    EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
 ):
     def __init__(
         self,
@@ -227,22 +226,12 @@ class RequestPipeline(
         self._require_recipient = delivery.require_recipient
         self._owner_elapsed_footer = facts.owner_elapsed_footer
         self._plan_gate_responses = plan.plan_gate_responses
-        self._plan_workflows = dict(plan.plan_workflows or {})
-        self._plan_intake, self._plan_prestart_wait = plan.plan_intake, plan.plan_prestart_wait
-        self._plan_refine, self._plan_effort = plan.plan_refine, plan.plan_effort
-        self._plan_intake_inject, self._main_direct_reads = plan.plan_intake_inject, plan.main_direct_reads
-        self._plan_steps = plan.plan_steps
+        self._main_direct_reads = plan.main_direct_reads
         self._plan_skills_dir = plan.plan_skills_dir
-        self._plan_intake_check = plan.plan_intake_check
-        self._plan_intake_schema = plan.plan_intake_schema
-        self._plan_output_check = plan.plan_output_check
-        self._plan_result = plan.plan_result
         self._transcript_file = plan.transcript_file
         self._intake_ack = ack.intake_ack
         self._intake_ack_after_sec = ack.intake_ack_after_sec
         self._main_ack = ack.main_ack
-        self._plan_prestart, self._lite_open, self._lite_env = plan.plan_prestart, plan.lite_open, plan.lite_change_env
-        self._route_activation = plan.route
         self._ack_claims = ack.ack_claims
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
@@ -576,7 +565,7 @@ class RequestPipeline(
         # person watching, and closing the display between the two attempts
         # would read as the request having finished.
         turn.ack = self._intake_ack_watcher(turn)
-        with self._progress_session(turn), turn.ack or nullcontext(), self._prestart_or_serial(turn):
+        with self._progress_session(turn), turn.ack or nullcontext():
             self._invoke(turn)
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
                 self._retry_on_new_session(turn, budget)
@@ -1400,8 +1389,7 @@ class RequestPipeline(
         extra.update(auto_resume_audit_fields(ctx), **turn.auto_resume_audit, **turn_contention_fields())
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
-        extra.update(self._plan_audit_fields(
-            turn, plan_session, start=self._now() - turn.elapsed))
+        extra.update(turn.fast_path)
         self._audit.record_request(
             channel=ctx.channel,
             thread_ts=ctx.thread_ts,
@@ -1421,7 +1409,7 @@ class RequestPipeline(
         )
 
     def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]:
-        """Router fields for the request row, the progress ETA and an activated branch; errors go to `route_error`."""
+        """Router fields for the request row and the progress ETA; errors go to `route_error`."""
         try:
             decision = route(
                 ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed),
@@ -1430,12 +1418,10 @@ class RequestPipeline(
         except Exception as exc:  # a router failure must not block the request
             log.warning("라우터 실행 실패", exc_info=True)
             return {"route_error": f"{type(exc).__name__}: {exc}"[:200]}
-        fields = {
+        return {
             "route_workflow_id": decision.workflow_id, "router_version": decision.router_version,
             "route_reason": decision.reason, "route_matched": decision.matched, **decision.shadow_fields(),
         }
-        branch = self._route_activation.path_for(fields, ctx.text)  # asked for; the planner may still decline
-        return {**fields, "route_branch": branch} if branch else fields
 
     def _time_breakdown(self, turn: _Turn) -> RequestTiming | None:
         if self._request_timing is None:

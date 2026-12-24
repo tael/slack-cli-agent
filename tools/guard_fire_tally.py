@@ -97,6 +97,7 @@ SUPPORT: tuple[str, ...] = (
     "plan_start.py",
     "plan_short.py",
     "short_call.py",
+    "skill_scan.py",
     "finish_checks.py",
     "review_rules.py",
     "lite_change.py",

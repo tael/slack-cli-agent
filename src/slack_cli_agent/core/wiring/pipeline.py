@@ -2,23 +2,19 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from ...auth.delegation import DelegationRecorder
 from ...config.settings import RuntimeSettings
 from ...engine.transcript import (
     BlockedToolCall,
 )
-from ...guard import lite_change
 from ...guard.figurative import FigurativeGuard
 from ...guard.payment_config import PaymentGuardConfig
-from ...guard.plan_start import plan_path
 from ...observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
@@ -36,7 +32,6 @@ from ...observability.slow_report import (
     UsageRowBuilder,
 )
 from ...observability.worker_usage import ToolCapResolver
-from ...routing.route_activation import RouteActivation
 from ...session.awaiting import SqliteAwaitingStore
 from ...session.manager import SessionManager
 from ...session.store import SqliteSessionStore
@@ -72,23 +67,8 @@ class PipelineWiring:
                 plan=deps.PlanOptions(
                     # 0 when the profile turned the flow off.
                     plan_gate_responses=app._settings.plan_gate_responses if app._settings.plan_flow else 0,
-                    plan_intake=app._settings.plan_intake, plan_refine=app._settings.plan_refine,
-                    plan_intake_inject=app._settings.plan_intake_inject, plan_steps=app._settings.plan_steps,
-                    plan_intake_check=app._settings.plan_intake_check,
-                    plan_skills_dir=app._profile.paths.skills, plan_intake_schema=app._settings.plan_intake_schema,
-                    plan_output_check=app._settings.plan_output_check,
-                    # The plan file's workflow classification goes to the request row (record only).
-                    plan_result=app._read_plan_result, transcript_file=app._transcript_file_path,
-                    plan_prestart=app._settings.plan_prestart, plan_effort=app._settings.plan_effort,
-                    plan_prestart_wait=app._settings.plan_prestart_wait,
-                    lite_open=app._settings.lite_open, main_direct_reads=app._settings.main_direct_reads,
-                    lite_change_env=lite_change.env_for(
-                        app._settings.lite_change_open, {"channels.json": app._profile.paths.channels}, sys.executable,
-                    ),
-                    route=RouteActivation.from_names(
-                        app._settings.route_active,
-                        lite_change.env_for(True, {"channels.json": app._profile.paths.channels}, sys.executable),
-                    ),
+                    plan_skills_dir=app._profile.paths.skills, transcript_file=app._transcript_file_path,
+                    main_direct_reads=app._settings.main_direct_reads,
                 ),
                 ack=deps.AckOptions(
                     intake_ack=app._settings.intake_ack, intake_ack_after_sec=app._settings.intake_ack_after_sec,
@@ -273,20 +253,6 @@ class PipelineWiring:
         notifier.handle(
             failures, channel=origin_channel, thread_ts=origin_ts, turn_id=f"{session_id}@{int(start)}",
         )
-
-    def read_plan_result(
-        self, engine: str, session_id: str, workdir: Path | None = None,
-    ) -> dict[str, Any] | None:
-        """The planner's plan file (guard/plan_start) for a session, or None."""
-        app = self._app
-        path = app._transcript_file_path(engine, session_id, workdir)
-        if path is None:
-            return None
-        try:
-            data = json.loads(plan_path(str(path)).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
 
     def image_home_for(self, engine: str) -> Path | None:
         """Home of the slot that answered when its engine writes generated

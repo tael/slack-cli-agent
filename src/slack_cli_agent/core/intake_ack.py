@@ -1,8 +1,8 @@
-"""Posts the planner's ack once if the answer is still unfinished after T seconds.
+"""Posts one ack if the answer is still unfinished after T seconds.
 
-The trigger is observed elapsed time, not the planner's predicted type. The
-post and the stop flag share one lock, so an ack can never land after the
-final answer. Failures never reach the request; they end up in the outcome.
+The sentence is the main model's own `ACK:` line, or one the ingress process already
+posted (core/fast_ack). The post and the stop flag share one lock, so an ack can never
+land after the final answer. Failures never reach the request; they end up in the outcome.
 """
 
 from __future__ import annotations
@@ -26,19 +26,15 @@ log = logging.getLogger(__name__)
 
 ACK_LIMIT = 300
 STALE_SLACK_SEC = 1.0
-#: guard/plan_start's optional ``work`` field. This value means the request has
-#: no lookup, write or send in it (an acknowledgement, an agreement, a
-#: greeting), so the ack is skipped and the turn posts one answer only.
-NO_WORK = "none"
 #: ``AckOutcome.source`` of an ack the ingress process posted from its own haiku call.
 HAIKU_SOURCE = "haiku"
 #: How long the worker waits for a claimant that has the claim but has not written its record yet.
 CLAIM_WAIT_SEC = 2.0
 
 
-def ack_record_path(plan_file: Path) -> Path:
-    """`<transcript>.plan.json` -> `<transcript>.plan.ack.json`."""
-    return plan_file.with_name(plan_file.name.removesuffix(".json") + ".ack.json")
+def ack_record_path(transcript: Path) -> Path:
+    """`<transcript>.plan.ack.json`, the name the trace hook reads."""
+    return transcript.with_name(transcript.name + ".plan.ack.json")
 
 
 @dataclass(frozen=True)
@@ -73,29 +69,7 @@ class AckOutcome:
         }
 
 
-def read_plan(path: Path | None) -> dict[str, Any] | None:
-    if path is None:
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def prestart_plan(result: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The fields judge_plan reads, from a finished prestart result; None while it runs or failed."""
-    if result is None or result.get("status") != "ok":
-        return None
-    plan = result.get("plan")
-    if not isinstance(plan, dict):
-        return None
-    return {
-        "status": "ok", "ack": plan.get("ack"), "work": plan.get("work"), "finished_at": result.get("finished_at"),
-    }
-
-
-#: The planner has no tools, so an ack that denies a named product's existence or ownership
+#: An ack is written before any lookup, so one that denies a named product's existence or ownership
 #: is a guess stated as fact.
 _DENIAL_RE = re.compile(r"(제품|서비스|모델|회사|앱|이름)[은는이가]?\s*(아니|아닌|없|존재하지)")
 #: Posted in place of such an ack, so the user still gets a first message.
@@ -142,28 +116,6 @@ def _drop_unavailable_systems(ack: str, sources: Sequence[str]) -> str:
     ack = re.sub(r"^[\s,]+|\s*,(?=\s*(?:[.!?]|$))", "", ack)
     ack = re.sub(r"\s{2,}", " ", ack)
     return ack.strip()
-
-
-def judge_plan(
-    plan: dict[str, Any] | None, *, start: float, sources: Sequence[str] = (),
-) -> tuple[str, str]:
-    """(ack text, "") when postable, else ("", reason)."""
-    if plan is None:
-        return "", "no_plan_file"
-    stamp = plan.get("finished_at") or plan.get("started_at")
-    if isinstance(stamp, (int, float)) and stamp < start - STALE_SLACK_SEC:
-        return "", "stale"
-    status = str(plan.get("status") or "unknown")
-    if status == "pending":
-        return "", "plan_pending"
-    if status != "ok":
-        return "", f"plan_not_ok:{status}"
-    if str(plan.get("work") or "").strip() == NO_WORK:
-        return "", "no_work"
-    ack = plan.get("ack")
-    if not isinstance(ack, str) or not ack.strip():
-        return "", "no_ack"
-    return clean_ack(ack, sources), ""
 
 
 def clean_ack(ack: str, sources: Sequence[str] = ()) -> str:
@@ -260,23 +212,13 @@ def _ts_of(result: object) -> tuple[str, ...]:
     return ()
 
 
-@dataclass(frozen=True)
-class AckFiles:
-    """Lookups of the files besides the plan file that an ack can come from; None leaves a source out."""
-
-    #: The session transcript, where the main model's `ACK:` line is.
-    transcript: Callable[[], Path | None] | None = None
-    #: The planner prestart result the bot writes before the engine has started.
-    prestart: Callable[[], Path | None] | None = None
-
-
 class IntakeAck:
     """Context manager entered beside the engine call; one per request."""
 
     def __init__(
         self,
         *,
-        resolve_plan: Callable[[], Path | None],
+        transcript: Callable[[], Path | None],
         post: Callable[[str], object],
         after_sec: float,
         start: float,
@@ -284,22 +226,19 @@ class IntakeAck:
         poll_sec: float = 1.0,
         alive: Callable[[], bool | None] | None = None,
         sources: Sequence[str] = (),
-        files: AckFiles | None = None,
+        read_main: bool = False,
         claims: RequestClaim | None = None,
         origin_at: float | None = None,
     ) -> None:
         self._sources = tuple(sources)
-        files = files or AckFiles()
-        # The bot's own planner result: ready before the engine starts, unlike the hook-written plan file.
-        self._resolve_prestart = files.prestart
         # None keeps this watcher the only poster; set, the first to claim the request posts.
         self._claims = claims
         self._origin_at = origin_at
-        self._resolve_plan = resolve_plan
-        # The main model's `ACK:` line; None leaves the plan as the only source.
-        self._resolve_transcript = files.transcript
+        self._resolve_transcript = transcript
         self._transcript_offsets: dict[Path, int] = {}
-        self._main_decided = files.transcript is None
+        # False leaves the claim files as the only source.
+        self._read_main = read_main
+        self._main_decided = False
         # The asker can delete the question mid-turn, leaving the ack alone in the channel
         # with its parent gone. ``alive`` is checked right before the ack posts; only a
         # definite deletion (False) skips, an unknown (None) still posts.
@@ -321,7 +260,9 @@ class IntakeAck:
     def __enter__(self) -> IntakeAck:
         if self._claims is not None and self._adopt(self._claims.read()):
             return self
-        transcript = self._safe_call(self._resolve_transcript)
+        if not self._read_main:
+            return self
+        transcript = self._transcript()
         if transcript is not None:
             try:
                 self._transcript_offsets[transcript] = transcript.stat().st_size
@@ -354,25 +295,12 @@ class IntakeAck:
             main = self._main_ack()
             if main and self._try_post(main, source="main"):
                 return
-            text, _ = self._judge()
-            if text and self._try_post(text, source="plan"):
+            if self._main_decided:
                 return
             self._stop.wait(self._poll)
 
-    def _judge(self) -> tuple[str, str]:
-        """(ack, "") or ("", reason), from the settled plan file, else the prestart result once the planner is done."""
-        text, reason = judge_plan(read_plan(self._safe_resolve()), start=self._start, sources=self._sources)
-        if text or reason == "no_work":
-            return text, reason
-        plan = prestart_plan(read_plan(self._safe_call(self._resolve_prestart)))
-        if plan is None:
-            return text, reason
-        return judge_plan(plan, start=self._start, sources=self._sources)
-
     def _main_ack(self) -> str:
-        if self._main_decided:
-            return ""
-        path = self._safe_call(self._resolve_transcript)
+        path = self._transcript()
         if path is None:
             return ""
         # A retry on a new session writes a file that did not exist at enter: read it all.
@@ -380,15 +308,9 @@ class IntakeAck:
         self._main_decided = decided
         return clean_ack(sentence, self._sources) if sentence else ""
 
-    def _safe_resolve(self) -> Path | None:
-        return self._safe_call(self._resolve_plan)
-
-    @staticmethod
-    def _safe_call(resolve: Callable[[], Path | None] | None) -> Path | None:
-        if resolve is None:
-            return None
+    def _transcript(self) -> Path | None:
         try:
-            return resolve()
+            return self._resolve_transcript()
         except Exception:  # noqa: BLE001 -- path lookup is best effort
             return None
 
@@ -481,16 +403,11 @@ class IntakeAck:
         return gone
 
     def _finish(self) -> None:
-        path = self._safe_resolve()
+        path = self._transcript()
         if self._posted is not None:
             self.outcome = self._posted
         else:
-            _, reason = self._judge()
-            if not reason:
-                reason = (
-                    "answer_before_threshold" if self._now() - self._start < self._after
-                    else "answer_before_post"
-                )
+            reason = "answer_before_threshold" if self._now() - self._start < self._after else "no_ack"
             self.outcome = AckOutcome(posted=False, reason=reason)
         if path is not None:
             target = ack_record_path(path)

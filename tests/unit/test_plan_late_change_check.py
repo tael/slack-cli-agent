@@ -10,7 +10,6 @@ import pytest
 from test_plan_prestart_hooks import _env, _pending, _record, _result, result_path, transcript
 from test_plan_prestart_nowait import LITE_PLAN, _returned
 
-from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.guard import finish_hook, lite_change
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_prestart as pp
@@ -59,7 +58,6 @@ def test_a_valid_config_passes_and_the_run_is_recorded(transcript: str, result_p
     assert pp.late_change_block(transcript) == ""
     record = _record(transcript)
     assert record["late_change_check"] == "ok"
-    assert PlanStageMixin._plan_prestart_fields(record)["plan_late_change_check"] == "ok"
 
 
 def test_a_plan_no_call_ever_settled_is_still_checked(transcript: str, result_path: Path, config: Path) -> None:

@@ -53,11 +53,6 @@ class _Stage(WarmStageMixin):
         self._engine = engine
         self._invoker = invoker
 
-    prestart = False
-
-    def _plan_prestart_applies(self, engine_env: Any) -> bool:
-        return self.prestart
-
     def _compose_request(self, turn: Any, prompt: str | None = None) -> Any:
         return _Req(prompt="" if prompt is None else prompt)
 
@@ -101,20 +96,6 @@ def test_cancel_reaches_the_invoker_and_tolerates_an_invoker_without_it() -> Non
     assert invoker.cancelled == ["r1"]
 
     _Stage(_Engine(True), object())._cancel_warm("r1")
-
-
-def test_a_plan_prestart_turn_gets_its_result_path_before_the_start() -> None:
-    from slack_cli_agent.guard.plan_agent import PRESTART_ENV
-
-    invoker = _Invoker()
-    stage = _Stage(_Engine(True), invoker)
-    stage.prestart = True
-    turn = _turn()
-
-    stage._warm_start(turn)
-
-    assert invoker.warmed[0].engine_env[PRESTART_ENV] == turn.request.engine_env[PRESTART_ENV]
-    assert turn.request.engine_env[PRESTART_ENV].endswith(".json")
 
 
 def test_an_engine_that_cannot_warm_leaves_its_reason_for_the_runner() -> None:

@@ -90,7 +90,6 @@ class TestAllowlist:
         "settings.plan_effort.extra",
         "settings.PLAN_EFFORT",
         "settings. plan_effort",
-        "settings.lite_change_open",
         "settings.secure_input",
         "settings.action_hooks",
         "settings.payment_guard",
@@ -98,7 +97,6 @@ class TestAllowlist:
         "settings.engine_run_as",
         "settings.tcc_exempt_paths",
         "settings.dev_checkout_dir",
-        "settings.route_active",
         "settings.retrieval",
         "settings.unknown",
     ])

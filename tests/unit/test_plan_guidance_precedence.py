@@ -10,7 +10,6 @@ from typing import Any, ClassVar
 import pytest
 from test_plan_intake_v2 import V2_BRANCH, V2_SHORT
 
-from slack_cli_agent.core import plan_prestart
 from slack_cli_agent.guard import finish_hook as fh
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard import plan_agent
@@ -70,11 +69,6 @@ class TestPlannerInput:
     def test_no_guidance_leaves_the_prompt_as_it_was(self, tmp_path: Path, unguided: None) -> None:
         found = plan_agent.planner_input(self._saved(tmp_path))
         assert found is not None and found.prompt == "원인 분석해줘"
-
-    def test_prestart_prompt_carries_the_same_block(self, guided: None) -> None:
-        env = {plan_agent.GUIDANCE_ENV: json.dumps(GUIDE, ensure_ascii=False)}
-        text, _ = plan_prestart.planner_call(env, "요청", "")
-        assert plan_agent.GUIDANCE_HEAD in text
 
     def test_planner_rule_is_general(self) -> None:
         text = plan_agent.agent_prompt(intake=True, intake_version=2)

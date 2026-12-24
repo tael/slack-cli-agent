@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..auth.policy import turn_tier
 from ..config.channel import channel_is_rich, reply_is_flat
-from ..guard.plan_agent import PRESTART_ENV
-from ..guard.plan_start import plan_path
 from ..guard.short_call import short_call
-from .intake_ack import AckFiles, IntakeAck
+from .intake_ack import IntakeAck
 from .pipeline_ports import MessageDeleter
 
 if TYPE_CHECKING:
@@ -24,12 +22,6 @@ if TYPE_CHECKING:
     from .context import RequestContext
     from .pipeline import _Turn
     from .pipeline_ports import AccessPolicyPort, ChannelLookupPort, PublisherPort
-
-
-def prestart_path_of(engine_env: Mapping[str, str]) -> Path | None:
-    """The planner prestart result file of a turn; None until its engine env has the path."""
-    value = str(engine_env.get(PRESTART_ENV, "")).strip()
-    return Path(value) if value else None
 
 
 class TurnBasis(NamedTuple):
@@ -82,7 +74,7 @@ class IntakeAckStageMixin:
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
         def _short_call_kind(self, ctx: RequestContext) -> str: ...
 
-        def _turn_plan_sources(self, tools: ToolSelection) -> list[str]: ...
+        def _ack_sources(self, tools: ToolSelection) -> list[str]: ...
 
     def _turn_basis(self, ctx: RequestContext) -> TurnBasis:
         """Who asks, the tier, the tools and whether the turn can delegate.
@@ -130,21 +122,12 @@ class IntakeAckStageMixin:
                 return None
             return self._transcript_file(engine.serving_name(), request.session_id, turn.workdir)
 
-        def plan() -> Path | None:
-            path = transcript()
-            return plan_path(str(path)) if path is not None else None
-
-        main_ack = self._main_ack_applies(tier, config, delegation)
-        files = AckFiles(
-            transcript=transcript if main_ack else None,
-            prestart=lambda: prestart_path_of(turn.request.engine_env),
-        )
         return IntakeAck(
-            resolve_plan=plan, post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
+            transcript=transcript, read_main=self._main_ack_applies(tier, config, delegation),
+            post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
             start=turn.start, now=self._now, poll_sec=self._intake_ack_poll_sec,
-            sources=self._turn_plan_sources(turn.tools),
+            sources=self._ack_sources(turn.tools),
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
-            files=files,
             claims=self._ack_claims.for_request(ctx.channel, ctx.ts) if self._ack_claims is not None else None,
             origin_at=_slack_ts(ctx.ts),
         )
@@ -154,7 +137,7 @@ class IntakeAckStageMixin:
         return lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat)
 
     def _intake_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
-        """Whether a turn opens an ack: a delegating turn on the plan flow, where the channel allows it."""
+        """Whether a turn opens an ack: a delegating turn on the work flow, where the channel allows it."""
         return bool(
             self._intake_ack and (config is None or config.intake_ack)
             and delegation and self._plan_flow_on(tier, config)

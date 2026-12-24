@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,6 @@ from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import RetrievalConfig
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
-from ..routing.route_activation import RouteActivation
 from ..session.awaiting import AwaitingPort
 from ..session.manager import SessionManager
 from ..slack.generated_images import GeneratedImagePoster
@@ -53,49 +52,19 @@ from .pipeline_ports import (
 
 @dataclass(frozen=True, kw_only=True)
 class PlanOptions:
-    # > 0 turns on the engine planner (guard/plan_start) and its one-time
-    # injection (guard/pretool/plan_gate). Set as PLAN_GATE on turns
-    # FlowSection applies to; 0 leaves it off.
+    # > 0 turns the work flow on where flow_applies; 0 leaves it off.
     plan_gate_responses: int = 0
-    # {workflow id: description} the planner classifies each request into
-    # (guard/plan_start, record only). Empty leaves classification off.
-    plan_workflows: Mapping[str, str] | None = None
-    # True asks the planner for intake fields too (SCA_PLAN_INTAKE, record only).
-    plan_intake: bool = False
-    # "combined" has the planner refine the request first (SCA_PLAN_REFINE).
-    plan_refine: str = ""
-    plan_intake_inject: bool = False
-    plan_intake_check: bool = False
-    # True asks the planner for ordered steps and writes the step ledger (SCA_PLAN_STEPS).
-    plan_steps: bool = False
-    # Where the bot's skills live; scanned per turn for SCA_PLAN_SKILLS.
+    # Where the bot's skills live; scanned per turn for the names an ack may use.
     plan_skills_dir: Path | None = None
-    plan_intake_schema: int = 1
-    plan_output_check: str = ""
-    # (engine name, session id) -> the planner's plan file content or None.
-    # Lets the request row carry the classification; None leaves the row
-    # without plan_* fields.
-    plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None = None
     # (engine, session id, cwd the engine ran in) -> session transcript path.
     transcript_file: Callable[[str, str, Path | None], Path | None] | None = None
-    plan_prestart: bool = False
-    # False sets SCA_PLAN_NOWAIT: worker calls do not wait for a running prestart.
-    plan_prestart_wait: bool = True
-    # --effort of the planner call (SCA_PLAN_EFFORT); empty keeps the CLI default.
-    plan_effort: str = ""
-    # True opens the lite type to the real path (SCA_LITE_OPEN).
-    lite_open: bool = False
     # The main runs lookups itself on an owner or delegated turn (guard/main_direct).
     main_direct_reads: bool = False
-    # Env of the single-change lite path (guard/lite_change.env_for); empty keeps it closed.
-    lite_change_env: Mapping[str, str] = field(default_factory=dict)
-    # Which router workflows branch onto an existing path (routing/route_activation); default none.
-    route: RouteActivation = field(default_factory=RouteActivation)
 
 
 @dataclass(frozen=True, kw_only=True)
 class AckOptions:
-    # Posts the planner's ack once when the answer is still unfinished
+    # Posts one ack when the answer is still unfinished
     # intake_ack_after_sec after the request started.
     intake_ack: bool = False
     intake_ack_after_sec: float = 12.0
