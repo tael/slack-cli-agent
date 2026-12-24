@@ -3234,7 +3234,7 @@ class TestRouterShadowRecord:
         def boom(*_a: Any, **_k: Any) -> Any:
             raise RuntimeError("라우터 고장")
 
-        monkeypatch.setattr("slack_cli_agent.core.pipeline.route", boom)
+        monkeypatch.setattr("slack_cli_agent.core.pipeline_record.route", boom)
         pipeline, deps = build_pipeline(responses=[ok_response(body="정상 답")], tmp_path=tmp_path)
         outcome = pipeline.handle(make_ctx())
 

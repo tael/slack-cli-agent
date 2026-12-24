@@ -819,7 +819,7 @@ class TestCallSiteFailures:
     ) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
         pipeline, _, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
-        monkeypatch.setattr(pipeline, "_record", self._boom)
+        monkeypatch.setattr(pipeline._recorder, "record", self._boom)
         outcome = pipeline.handle(owner_ctx())
         assert not outcome.ok and outcome.resumed is True
         assert len(queued_contexts(database)) == 1

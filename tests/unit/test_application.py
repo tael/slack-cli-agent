@@ -336,7 +336,7 @@ class TestWiring:
         assert app.pipeline()._watch_follow_up._reactions is not None
 
     def test_pipeline_knows_owner_id(self, app: Application) -> None:
-        assert app.pipeline()._owner_user_id == "U_OWNER"
+        assert app.pipeline()._after_post._owner_user_id == "U_OWNER"
 
 
 class TestEngine:
@@ -375,7 +375,7 @@ class TestNameWiring:
         client.users_info = lambda user: {  # type: ignore[method-assign, assignment, misc]
             "user": {"profile": {"real_name": "홍길동"}, "name": "gildong"}
         }
-        assert app.pipeline()._name_resolver("U_ASKER") == "홍길동"
+        assert app.pipeline()._composition._name_resolver("U_ASKER") == "홍길동"
 
     def test_name_tag_enters_pipeline(self, app: Application, client: FakeSlackClient) -> None:
         client.users_info = lambda user: {  # type: ignore[method-assign, assignment, misc]
@@ -1053,7 +1053,7 @@ class TestFigurativeCorrectionGuardConnection:
             write_profile(tmp_path, settings={"figurative_check": True, "figurative_after_post": True}),
             client=FakeSlackClient())
         assert not any(isinstance(g, FigurativeGuard) for g in app._guards()._guards)
-        assert isinstance(app.pipeline()._post_corrector, FigurativeGuard)
+        assert isinstance(app.pipeline()._after_post._post_corrector, FigurativeGuard)
 
     def test_enabled_passes_stop_hook_correction_environment_per_turn_with_new_path(self, tmp_path: Path) -> None:
         from slack_cli_agent.guard.figurative import MODE_ENV, OUT_ENV
@@ -2107,7 +2107,7 @@ class TestResponseRecord:
     """
 
     def test_response_record_goes_into_pipeline(self, app: Application) -> None:
-        assert app.pipeline()._response_archive is app.response_archive()
+        assert app.pipeline()._recorder._response_archive is app.response_archive()
 
     def test_returns_the_same_object(self, app: Application) -> None:
         assert app.response_archive() is app.response_archive()

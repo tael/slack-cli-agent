@@ -35,10 +35,6 @@
     "total": 3,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/core/pipeline.py::noqa:BLE001": {
-    "total": 2,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/core/pipeline_env.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
@@ -48,6 +44,14 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline_prompt.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_publish.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_record.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },

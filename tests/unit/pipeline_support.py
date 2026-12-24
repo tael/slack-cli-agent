@@ -7,12 +7,16 @@ from typing import Any
 from slack_cli_agent.core.origin_probe import OriginCheck
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.pipeline_ack import IntakeAckStage
+from slack_cli_agent.core.pipeline_after_post import AfterPost
 from slack_cli_agent.core.pipeline_env import EngineEnv
 from slack_cli_agent.core.pipeline_finish import FinishOutcomes
 from slack_cli_agent.core.pipeline_finish_review import FinishReview
 from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.core.pipeline_footer import TurnInspector
+from slack_cli_agent.core.pipeline_greeting import GreetingStage
 from slack_cli_agent.core.pipeline_prompt import UserPrompt
+from slack_cli_agent.core.pipeline_publish import PublishStage
+from slack_cli_agent.core.pipeline_record import TurnRecorder
 from slack_cli_agent.core.pipeline_reply import ReplyStage
 from slack_cli_agent.core.pipeline_retrieval import ExcerptStage
 from slack_cli_agent.core.pipeline_warm import WarmStage
@@ -22,8 +26,9 @@ from slack_cli_agent.core.turn_basis import TurnBasisResolver
 from slack_cli_agent.core.turn_composition import TurnComposition
 
 STAGES = (
-    EngineEnv, ExcerptStage, FinishOutcomes, FinishReview, IntakeAckStage, OriginCheck, PresentPeople, ReplyStage,
-    TurnBasisResolver, TurnComposition, TurnFlow, TurnInspector, UserPrompt, WarmStage, WatchFollowUp,
+    AfterPost, EngineEnv, ExcerptStage, FinishOutcomes, FinishReview, GreetingStage, IntakeAckStage, OriginCheck,
+    PresentPeople, PublishStage, ReplyStage, TurnBasisResolver, TurnComposition, TurnFlow, TurnInspector,
+    TurnRecorder, UserPrompt, WarmStage, WatchFollowUp,
 )
 
 

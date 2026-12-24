@@ -42,7 +42,7 @@ def _reply(body: str = "반가움") -> EngineResponse:
 
 def _pipeline(reply: EngineResponse, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
     pipeline, parts = build_pipeline(responses=[ok_response("엔진 답"), ok_response("엔진 답")], **kwargs)
-    pipeline._greeting = lambda text: reply
+    pipeline._greeting._greeting = lambda text: reply
     return pipeline, parts
 
 

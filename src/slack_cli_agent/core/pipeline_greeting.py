@@ -7,8 +7,9 @@ Slack as an unseen message, and gets the reply sent here from `GreetingReplies`.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from ..auth.principal import Principal
 from ..config.channel import channel_is_rich, channel_slug, reply_is_flat
@@ -18,7 +19,7 @@ from ..engine.turn_cancel import turn_stopped
 from ..guard.short_call import is_call_only
 from ..observability.stage_marks import StageMarks
 from ..session.awaiting import ChannelAwaitingPort
-from ..session.manager import SessionDecision, SessionManager
+from ..session.manager import SessionDecision
 from ..session.ports import SessionKey
 from .auto_resume import is_synthetic_request, take_resume_signal
 from .channel_kind import is_direct_message_channel
@@ -30,10 +31,11 @@ from .turn_decisions import is_owner_dm_turn
 from .turn_state import _Draft, _Turn
 
 if TYPE_CHECKING:
-    from ..observability.request_timing import RequestTiming
     from ..session.awaiting import AwaitingPort
+    from .pipeline_deps import PipelineCore, Seams
     from .pipeline_finish import FinishOutcomes
-    from .pipeline_ports import AuditPort, ChannelLookupPort
+    from .pipeline_publish import PublishStage
+    from .pipeline_record import TurnRecorder
     from .pipeline_reply import ReplyStage
     from .turn_basis import TurnBasis, TurnBasisResolver
 
@@ -69,57 +71,67 @@ class GreetingReplies:
         return f"{transcript}\n\n{note}" if transcript else note
 
 
-class GreetingStageMixin:
-    _audit: AuditPort
-    _awaiting: AwaitingPort | None
-    _basis: TurnBasisResolver
-    _channels: ChannelLookupPort
-    _default_workdir: Path
-    _greeting: Callable[[str], EngineResponse] | None
-    _greeting_replies: GreetingReplies
-    _monotonic: Callable[[], float]
-    _new_request_id: Callable[[], str]
-    _new_run_id: Callable[[], str]
-    _now: Callable[[], float]
-    _outcomes: FinishOutcomes
-    _reply: ReplyStage
-    _request_timing: Any
-    _sessions: SessionManager
+@dataclass(frozen=True, kw_only=True)
+class GreetingShared:
+    basis: TurnBasisResolver
+    outcomes: FinishOutcomes
+    reply: ReplyStage
+    publisher: PublishStage
+    recorder: TurnRecorder
+    replies: GreetingReplies
+    awaiting: AwaitingPort | None
 
-    if TYPE_CHECKING:
-        def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome: ...
-        def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
-        def _timing_stamp(self) -> float: ...
 
-    def open_greeting(self) -> None:
+class GreetingStage:
+    def __init__(
+        self, core: PipelineCore, greeting: Callable[[str], EngineResponse] | None, default_workdir: Path,
+        seams: Seams, shared: GreetingShared,
+    ) -> None:
+        self._audit = core.audit
+        self._sessions = core.session_manager
+        self._greeting = greeting
+        self._default_workdir = default_workdir
+        self._awaiting = shared.awaiting
+        self._new_request_id = seams.new_request_id
+        self._new_run_id = seams.new_run_id
+        self._now = seams.now
+        self._monotonic = seams.monotonic
+        self._basis = shared.basis
+        self._outcomes = shared.outcomes
+        self._reply = shared.reply
+        self._publish = shared.publisher
+        self._recorder = shared.recorder
+        self._replies = shared.replies
+
+    def open(self) -> None:
         """Keeps a greeting process waiting; called by the long-running worker only."""
         if isinstance(self._greeting, GreetingCall):
             self._greeting.open()
 
-    def close_greeting(self) -> None:
+    def close(self) -> None:
         if isinstance(self._greeting, GreetingCall):
             self._greeting.close()
 
-    def _greet(self, ctx: RequestContext) -> HandleOutcome | None:
+    def greet(self, ctx: RequestContext) -> HandleOutcome | None:
         """The outcome of a greeting answered here, or None for the usual path. Nothing is posted before a None."""
         if self._greeting is None or not is_greeting_message(ctx):
             return None
         start, mono_start = self._now(), self._monotonic()
-        stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
+        stages = self._recorder.stage_marks(mono_start)
         basis = self._basis.resolve(ctx)
         key = session_key(ctx, scope_for(ctx.channel, basis.config))
         if not is_owner_dm_turn(basis.principal, ctx.channel) or self._owes_decision(ctx, key):
             return None
         stages.mark("turn_basis")
         turn = self._greeting_turn(ctx, basis, key, (start, mono_start, stages))
-        turn.engine_start = self._timing_stamp()
+        turn.engine_start = self._recorder.stamp()
         turn.response = self._greeting(ctx.text)
-        turn.engine_end = self._timing_stamp()
+        turn.engine_end = self._recorder.stamp()
         turn.calls = [turn.response]
         stages.mark("engine")
         turn.elapsed = self._now() - start
         turn.mono_elapsed = self._monotonic() - mono_start
-        turn.timing = self._time_breakdown(turn)
+        turn.timing = self._recorder.time_breakdown(turn)
         call_ms = round(turn.response.elapsed * 1000)
         prewarm = prewarm_audit_fields(turn.response)
         turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms, **prewarm}
@@ -132,9 +144,9 @@ class GreetingStageMixin:
                 reason=turn.response.failure_reason or "no_recipient", call_ms=call_ms, **prewarm,
             )
             return None
-        outcome = self._publish(turn, draft)
+        outcome = self._publish.publish(turn, draft)
         if outcome.posted_ts:
-            self._greeting_replies.add(key, draft.body)
+            self._replies.add(key, draft.body)
         return outcome
 
     def _owes_decision(self, ctx: RequestContext, key: SessionKey) -> bool:

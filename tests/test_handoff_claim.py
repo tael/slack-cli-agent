@@ -88,11 +88,11 @@ def _pipeline_stub(tools):
     from types import SimpleNamespace
     from typing import cast
 
-    from slack_cli_agent.core.pipeline import RequestPipeline
+    from slack_cli_agent.core.pipeline_after_post import AfterPost
     from slack_cli_agent.engine.base import Engine
 
     rows = []
-    pipe = object.__new__(RequestPipeline)
+    pipe = object.__new__(AfterPost)
     pipe._audit = SimpleNamespace(record=lambda kind, **kw: rows.append((kind, kw)))
     pipe._engine = cast(Engine, SimpleNamespace(name="claude"))
     pipe._turn_tools = tools
@@ -105,7 +105,7 @@ def _call(pipe, body):
 
     ctx = SimpleNamespace(channel="C1", thread_ts="1.0")
     response = SimpleNamespace(session_id="sid", engine="claude")
-    pipe._audit_handoff_claim(ctx, body, response, SimpleNamespace(session_id="sid"))
+    pipe.audit_handoff_claim(ctx, body, response, SimpleNamespace(session_id="sid"))
 
 
 def test_pipeline_records_unbacked_and_survives_failure():
