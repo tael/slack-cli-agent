@@ -13,7 +13,8 @@ from slack_cli_agent.engine.base import Engine
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.gemini import GeminiEngine
-from slack_cli_agent.prompt.sections import CompositionContext, SelfConfigSection
+from slack_cli_agent.prompt.sections import CompositionContext
+from slack_cli_agent.prompt.self_config_sections import SelfConfigDetailSection
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 _NAME_BRANCH = re.compile(r"""\.type\s*[!=]=\s*["'](claude|codex|gemini)["']""")
@@ -63,6 +64,6 @@ def test_the_model_id_guidance_is_the_handed_over_phrase() -> None:
     owner = CompositionContext(principal=Principal(
         user_id="U", channel="C", trust=TrustLevel.OWNER, is_direct_message=False,
     ))
-    text = SelfConfigSection(_profile("codex"), model_id_note="모델 ID 확인 안내").render(owner)
+    text = SelfConfigDetailSection(_profile("codex"), model_id_note="모델 ID 확인 안내").render(owner)
     assert "- 모델 ID 확인 안내" in text
-    assert "claude -p" not in SelfConfigSection(_profile("claude")).render(owner)
+    assert "claude -p" not in SelfConfigDetailSection(_profile("claude")).render(owner)

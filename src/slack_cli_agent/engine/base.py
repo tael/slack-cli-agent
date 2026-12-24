@@ -533,7 +533,7 @@ class Engine(ProcessEnvMixin, ABC):
     #: to prove a per-bot home's config parses. None skips the check.
     home_config_probe: ClassVar[tuple[str, tuple[str, ...]] | None] = None
     #: One line the owner's turn gets on how to write and verify a model ID
-    #: in the profile (SelfConfigSection). "" adds nothing.
+    #: in the profile (SelfConfigDetailSection). "" adds nothing.
     model_id_note: ClassVar[str] = ""
 
     def serving_name(self) -> str:

@@ -58,7 +58,6 @@ from ...prompt.sections import (
     PromptSection,
     ReviewFormatSection,
     RosterSection,
-    SelfConfigSection,
     SensitiveGuardSection,
     SilenceRuleSection,
     SlackFormatSection,
@@ -70,6 +69,7 @@ from ...prompt.sections import (
     WorkStyleSection,
     mode_prompt_names,
 )
+from ...prompt.self_config_sections import SelfConfigDetailSection, SelfConfigSection
 
 if TYPE_CHECKING:
     from ..application import Application
@@ -97,7 +97,7 @@ class PromptWiring:
             ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT),
             OwnerNoteSection(),
             GoalSection(),
-            SelfConfigSection(app._profile, model_id_note=app._primary_engine_class().model_id_note),
+            SelfConfigSection(app._profile),
             MemoryPathSection(app._profile),
             SlackFormatSection(),
             ReviewFormatSection(),
@@ -121,6 +121,7 @@ class PromptWiring:
             ThreadCoordsSection(),
             AttachmentSection(),
             KnowledgeRowsSection(),
+            SelfConfigDetailSection(app._profile, model_id_note=app._primary_engine_class().model_id_note),
             SilenceRuleSection(),
             # Documents picked by this request's `when:` words, last.
             KnowledgeSection(part="selected"),

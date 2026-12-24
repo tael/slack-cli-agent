@@ -15,8 +15,8 @@ from slack_cli_agent.prompt.sections import CompositionContext
 #: sha256 of the production assembled instructions.
 #: Change it deliberately when a change edits the instructions.
 GOLDEN = {
-    "owner-chat": "d696d5e97cd6c9aa5a0e8f15abbb6cc303a49f703bfff40987866e2d1c24ac64",
-    "owner-work": "d696d5e97cd6c9aa5a0e8f15abbb6cc303a49f703bfff40987866e2d1c24ac64",
+    "owner-chat": "24fb02960b88d46a7bb5b6875e70024e99e5136ad1d10f66bdde4f741d812491",
+    "owner-work": "24fb02960b88d46a7bb5b6875e70024e99e5136ad1d10f66bdde4f741d812491",
     "read-work": "fbffc4de72033ab3f73afa680b33c8081e2c171ce6ae94d6329d7824f6a2a20b",
 }
 
@@ -38,9 +38,9 @@ class TestInstructionBytes:
         finally:
             app.close()
         text = text.replace(str(tmp_path), "<TMP>")
-        from slack_cli_agent.prompt import sections
+        from slack_cli_agent.prompt import self_config_sections
 
-        code_dir = sections._package_dir()
+        code_dir = self_config_sections._package_dir()
         if code_dir is not None:
             text = text.replace(str(code_dir), "<PKG>")
         return hashlib.sha256(text.encode("utf-8")).hexdigest()

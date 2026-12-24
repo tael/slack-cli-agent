@@ -40,6 +40,7 @@ from .sections import (
     WatchSection,
     WorkStyleSection,
 )
+from .self_config_sections import SelfConfigDetailSection
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ _SESSION_SECTIONS = (
 #: current value: the header of every turn carries them.
 _TURN_SECTIONS = (
     TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection,
-    KnowledgeRowsSection,
+    KnowledgeRowsSection, SelfConfigDetailSection,
 )
 
 
