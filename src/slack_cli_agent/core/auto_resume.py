@@ -1,7 +1,7 @@
-"""Auto-resume: a turn that leaves work behind queues a synthetic owner turn in the same thread.
+"""Auto-resume: a turn that leaves work behind queues a synthetic turn in the same thread.
 
-The synthetic turn's text is fixed. Nothing the model wrote reaches it, because it runs at
-the owner's trust.
+For the owner and for a trusted delegate bot. The synthetic turn's text is fixed. Nothing the
+model wrote reaches it, because it runs with the sender's authority.
 """
 
 from __future__ import annotations
@@ -82,6 +82,14 @@ class ResumeLimits:
 NOTICE_QUEUED = "남은 작업을 자동으로 이어서 진행함 ({n}/{cap})."
 NOTICE_CHAIN_SPENT = "자동 이어받기 {cap}회를 모두 사용함. 봇을 멘션해 '계속'이라고 보내면 이어서 진행함."
 NOTICE_DEFERRAL_CAUSE = " 남은 원인 : 마지막 답이 일을 다음 턴으로 미룬 채 끝났음."
+NOTICE_REFUSED = "남은 작업이 자동으로 이어지지 않음. 재요청 필요. 사유 : {cause}"
+#: Refusals after which nothing else picks the work up.
+REFUSAL_CAUSES = {
+    "delegated": "이 위임은 이어받기 대상이 아님",
+    "budget_exhausted": "이어받기 시간 상한 초과",
+    "daily_cap": "하루 이어받기 횟수 상한 도달",
+    "chain_limit": "감시 후속 턴은 이어받기 대상이 아님",
+}
 # A direct message needs no mention to reach the bot.
 NOTICE_CHAIN_SPENT_DM = "자동 이어받기 {cap}회를 모두 사용함. '계속'이라고 보내면 이어서 진행함."
 
@@ -124,10 +132,12 @@ def resume_done(ctx: RequestContext) -> int:
 
 def continuation_block(principal: Any, ctx: RequestContext, max_continuations: int) -> str:
     """Why this turn can never queue a follow-up; empty when it can."""
-    if principal.delegated:
-        return "delegated"
-    if principal.trust is not TrustLevel.OWNER or ctx.from_bot:
-        return "not_owner"
+    if not principal.standing_delegate:
+        if principal.delegated:
+            # Its ledger row names the origin ts, so the synthetic ts would lose the authority.
+            return "delegated"
+        if principal.trust is not TrustLevel.OWNER or ctx.from_bot:
+            return "not_owner"
     if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or resume_done(ctx) >= max_continuations:
         return "chain_limit"
     return ""
@@ -456,7 +466,8 @@ class AutoResume:
         if verdict.skip_reason == "chain_limit" and verdict.n > cap:
             spent = (NOTICE_CHAIN_SPENT_DM if direct else NOTICE_CHAIN_SPENT).format(cap=cap)
             return spent + NOTICE_DEFERRAL_CAUSE if verdict.trigger == TRIGGER_DEFERRAL else spent
-        return ""
+        cause = REFUSAL_CAUSES.get(verdict.skip_reason)
+        return NOTICE_REFUSED.format(cause=cause) if cause else ""
 
     def _shadow_verdict(
         self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watching: bool,
@@ -553,7 +564,7 @@ class AutoResume:
         ts = synthetic_ts(verdict.origin_ts, verdict.n)
         resumed = RequestContext(
             channel=ctx.channel, user=ctx.user, ts=ts, thread_ts=ctx.thread_ts, text=verdict.text,
-            is_direct_message=ctx.is_direct_message,
+            is_direct_message=ctx.is_direct_message, from_bot=ctx.from_bot, bot_id=ctx.bot_id,
             extra={AUTO_RESUME_KEY: {"n": verdict.n, "origin_ts": verdict.origin_ts, "origin_start": origin_start}},
         )
         fence = current_fence()

@@ -12,7 +12,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
@@ -127,6 +127,32 @@ class FollowupQueuePort(Protocol):
     def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool: ...
 
     def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class FollowupSource:
+    """What queues the follow-up turn of a failed watch, and whom that turn may run as."""
+
+    queue: FollowupQueuePort
+    owner_user_id: str = ""
+    # (channel, user, bot_id) -> whether the sender is a trusted delegate bot
+    trusted: Callable[[str, str, str], bool] = lambda _channel, _user, _bot_id: False
+
+    def sender_of(self, job: WatchJob) -> tuple[str, str]:
+        """(user, bot_id) of the registrant; the owner's ID stands in only on an owner watch."""
+        extra = job.extra or {}
+        user = str(extra.get("user") or "")
+        if job.trust is TrustLevel.OWNER:
+            return user or self.owner_user_id, ""
+        return user, str(extra.get("bot_id") or "")
+
+    def skip_reason(self, job: WatchJob, max_steps: int) -> str:
+        user, bot_id = self.sender_of(job)
+        if job.trust is not TrustLevel.OWNER and not self.trusted(job.channel, user, bot_id):
+            return "not_owner"
+        if followup_step(job) >= max_steps:
+            return "chain_limit"
+        return "" if user or bot_id else "no_user"
 
 
 @runtime_checkable
@@ -323,12 +349,10 @@ class WatchJobChecker:
         # None skips the deleted-question check and posts as before.
         origin_alive: OriginAliveChecker | None = None,
         # None turns the failed-watch follow-up off.
-        job_queue: FollowupQueuePort | None = None,
-        owner_user_id: str = "",
+        followups: FollowupSource | None = None,
         now: Callable[[], float] = time.time,
     ) -> None:
-        self._job_queue = job_queue
-        self._owner_user_id = owner_user_id
+        self._followups = followups
         self._queue = queue
         self._run_check = run_check
         self._results = results
@@ -629,9 +653,10 @@ class WatchJobChecker:
     def _queue_followup(self, job: WatchJob, *, cause: str, gave_up: bool = False) -> None:
         """A failed or abandoned watch ends here, so its leftover work needs a turn of its own.
 
-        Owner watches only, up to `watch_followup_max` per watch chain, and never
-        behind or on top of another request in the thread. A chain at its cap
-        escalates to the owner with the cause instead.
+        Watches of the owner or a trusted delegate bot only, up to
+        `watch_followup_max` per watch chain, and never behind or on top of
+        another request in the thread. A chain at its cap escalates to the
+        owner with the cause instead.
         """
         reason = self._followup_skip_reason(job)
         if reason:
@@ -639,8 +664,8 @@ class WatchJobChecker:
             if reason == "chain_limit" and not gave_up:
                 self._escalate(job, cause)
             return
-        assert self._job_queue is not None
-        user = str((job.extra or {}).get("user") or self._owner_user_id)
+        assert self._followups is not None
+        user, bot_id = self._followups.sender_of(job)
         path = self._results.path_for(job.run_id) if self._results is not None else None
         # Digits shaped like a Slack ts but never a real message: the jobs key
         # (channel, message_ts) must not hit the finished original request.
@@ -648,10 +673,11 @@ class WatchJobChecker:
         ctx = RequestContext(
             channel=job.channel, user=user, ts=ts, thread_ts=job.thread_ts,
             text=watch_followup_text(job.condition, str(path) if path else "", gave_up=gave_up),
+            from_bot=job.trust is not TrustLevel.OWNER, bot_id=bot_id,
             extra={FOLLOWUP_KEY: followup_step(job) + 1},
         )
         try:
-            queued = self._job_queue.enqueue(
+            queued = self._followups.queue.enqueue(
                 ctx, max_attempts=self._settings.job_max_attempts,
             )
         except Exception as exc:  # noqa: BLE001 - the report is already posted
@@ -673,16 +699,12 @@ class WatchJobChecker:
         ))
 
     def _followup_skip_reason(self, job: WatchJob) -> str:
-        if self._job_queue is None:
+        if self._followups is None:
             return "no_queue"
-        if job.trust is not TrustLevel.OWNER:
-            return "not_owner"
-        if followup_step(job) >= self._settings.watch_followup_max:
-            return "chain_limit"
-        if not ((job.extra or {}).get("user") or self._owner_user_id):
-            return "no_user"
+        if reason := self._followups.skip_reason(job, self._settings.watch_followup_max):
+            return reason
         try:
-            if self._job_queue.blocked_on_thread(job.thread_ts, ""):
+            if self._followups.queue.blocked_on_thread(job.thread_ts, ""):
                 return "thread_busy"
         except Exception as exc:  # noqa: BLE001 - unknown busy state must not queue a second turn
             log.warning("감시 실패 이어가기 스레드 조회 실패 : 작업 %d, %s", job.id, exc)

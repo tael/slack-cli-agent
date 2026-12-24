@@ -24,6 +24,7 @@ from slack_cli_agent.reliability.watchresult import WatchOutcome, WatchResultRea
 from slack_cli_agent.reliability.watchrunner import (
     REPORT_FORMAT,
     TERMINAL_REPORT_FORMAT,
+    FollowupSource,
     WatchJobChecker,
     watch_check_prompt,
 )
@@ -50,7 +51,7 @@ def job_queue(database: Database) -> SqliteJobQueue:
 
 def checker(
     queue, job_queue, result=WatchOutcome.FAILED, body=report_body, audit=None, owner="UOWN",
-    settings=None, notify=None,
+    settings=None, notify=None, trusted=(),
 ):
     return WatchJobChecker(
         queue=queue,
@@ -61,8 +62,7 @@ def checker(
         settings=settings or config(),
         audit=audit,
         notify_owner=notify,
-        job_queue=job_queue,
-        owner_user_id=owner,
+        followups=FollowupSource(job_queue, owner, lambda _ch, user, bot: user in trusted or bot in trusted),
         now=lambda: queue.clock_time["값"],
     )
 
@@ -119,6 +119,23 @@ class TestFailureContinuation:
 
         assert job_queue.pending() == []
         assert any(f.get("followup_reason") == "not_owner" for _k, f in audit.audit_records)
+
+    @pytest.mark.parametrize("trusted", ["UPEER", "BPEER"])
+    def test_a_trusted_delegate_failure_continues_as_that_bot(self, queue, job_queue, trusted) -> None:
+        queue.enqueue("C1", "111.1", "배포 확인", trust=TrustLevel.GENERAL, run_id="r1",
+                      extra={"user": "UPEER", "bot_id": "BPEER"})
+        running(checker(queue, job_queue, trusted=(trusted,)), queue)
+
+        (job,) = job_queue.pending()
+        assert (job.context.user, job.context.bot_id, job.context.from_bot) == ("UPEER", "BPEER", True)
+        assert job.context.extra == {WATCH_FOLLOWUP_KEY: 1}
+
+    def test_a_trusted_delegate_without_a_user_id_never_runs_as_the_owner(self, queue, job_queue) -> None:
+        queue.enqueue("C1", "111.1", "배포 확인", trust=TrustLevel.GENERAL, run_id="r1", extra={"bot_id": "BPEER"})
+        running(checker(queue, job_queue, trusted=("BPEER",)), queue)
+
+        (job,) = job_queue.pending()
+        assert (job.context.user, job.context.bot_id) == ("", "BPEER")
 
     @pytest.mark.parametrize("result", [WatchOutcome.SUCCEEDED])
     def test_success_does_not_register(self, queue, job_queue, result) -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...auth.principal import Principal, TrustLevel, TurnTier
-from ...config.channel import ChannelConfig, channel_is_rich
+from ...config.channel import ChannelConfig, channel_is_rich, trusted_delegate_checker
 from ...config.channel import channel_slug as slug_for
 from ...engine.base import CallOrigin, EngineRequest, EngineResponse
 from ...engine.tool_selection import ToolSelection
@@ -18,6 +18,7 @@ from ...reliability.watch_processes import process_snapshot_note
 from ...reliability.watchjobs import WatchJob, WatchJobQueue
 from ...reliability.watchresult import WatchOutcome, WatchResultReader
 from ...reliability.watchrunner import (
+    FollowupSource,
     WatchJobChecker,
     extra_report_targets,
     extra_targets_note,
@@ -103,9 +104,10 @@ class WatchWiring:
             # A question deleted between registration and report would leave
             # the report in a thread that is no longer the asker's.
             origin_alive=SlackOriginAliveChecker(app._client),
-            # A failed watch of the owner queues one follow-up work turn here.
-            job_queue=app.queue(),
-            owner_user_id=app._profile.owner_user_id,
+            followups=FollowupSource(
+                app.queue(), app._profile.owner_user_id,
+                trusted_delegate_checker(app._profile.trusted_delegate_bots, app._channels.get),
+            ),
         )
 
     def result_cleanup_runner(self) -> PeriodicRunner:

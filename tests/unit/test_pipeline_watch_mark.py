@@ -83,3 +83,13 @@ def test_a_watch_registered_by_a_resume_step_marks_the_origin_message(tmp_path: 
 
 def test_a_watch_registered_by_a_watch_followup_has_no_message_to_mark(tmp_path: Path) -> None:
     assert _registered_msg_ts(tmp_path, extra={"watch_followup": True}) == ""
+
+
+def test_a_watch_keeps_the_bot_id_of_the_sender(tmp_path: Path) -> None:
+    queue = FakeWatchQueue()
+    pipeline, _deps = build_pipeline(
+        responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")], guards=[WatchPromiseGuard()],
+        watch_queue=queue, reactions=MarkReactions(), tmp_path=tmp_path,
+    )
+    pipeline.handle(make_ctx(bot_id="BPEER"))
+    assert queue.enqueued[0]["extra"]["bot_id"] == "BPEER"

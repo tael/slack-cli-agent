@@ -32,6 +32,9 @@ class Principal:
     #: A controller's message the delegation ledger names as handed to this
     #: bot. Trust stays where it is; only the tool axis widens (auth/tools.py).
     delegated: bool = False
+    #: Delegated by a trusted_delegate_bots entry, not by a ledger row: the sender alone
+    #: decides it, so a synthetic follow-up of the turn is judged the same way.
+    standing_delegate: bool = False
 
 
 class TurnTier(StrEnum):

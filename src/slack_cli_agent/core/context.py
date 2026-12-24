@@ -94,6 +94,13 @@ class RequestContext:
         return cls(**data)
 
 
+def watch_extra(ctx: RequestContext) -> dict[str, Any] | None:
+    """What a watch keeps of the turn that registered it: who a follow-up runs as, and the chain step."""
+    step = int((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY) or 0)
+    kept = {"user": ctx.user, "bot_id": getattr(ctx, "bot_id", ""), WATCH_FOLLOWUP_KEY: step}
+    return {key: value for key, value in kept.items() if value} or None
+
+
 def is_continuation(ctx: RequestContext) -> bool:
     """An auto-resume turn: it carries on work an earlier turn of the thread planned and started."""
     return bool((ctx.extra or {}).get(AUTO_RESUME_KEY))

@@ -98,7 +98,7 @@ def test_delegation_verdict_passes_request_message_ts_into_engine_request() -> N
     seen: list[str] = []
 
     class Delegating(FakeAccessPolicy):
-        def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
+        def principal_for(self, channel: str, user: str, message_ts: str = "", bot_id: str = "") -> Principal:
             seen.append(message_ts)
             return Principal(user_id=user, channel=channel, trust=TrustLevel.GENERAL,
                              is_direct_message=False, is_controller=True, delegated=True)
@@ -127,7 +127,7 @@ def test_delegation_turn_assembles_guideline_as_bot_speaker_and_operator() -> No
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 
     class Delegating(FakeAccessPolicy):
-        def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
+        def principal_for(self, channel: str, user: str, message_ts: str = "", bot_id: str = "") -> Principal:
             return Principal(user_id=user, channel=channel, trust=TrustLevel.GENERAL,
                              is_direct_message=False, is_controller=True, delegated=True)
 
@@ -148,7 +148,7 @@ def _controller_access(delegated: bool = False):
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 
     class Controller(FakeAccessPolicy):
-        def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
+        def principal_for(self, channel: str, user: str, message_ts: str = "", bot_id: str = "") -> Principal:
             return Principal(user_id=user, channel=channel, trust=TrustLevel.GENERAL,
                              is_direct_message=False, is_controller=True, delegated=delegated)
 

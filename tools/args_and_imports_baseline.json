@@ -86,7 +86,7 @@
     "src/slack_cli_agent/reliability/watchjobs.py::WatchJobPort.enqueue": 10,
     "src/slack_cli_agent/reliability/watchjobs.py::WatchJobQueue._fold_open_siblings": 6,
     "src/slack_cli_agent/reliability/watchjobs.py::WatchJobQueue.enqueue": 10,
-    "src/slack_cli_agent/reliability/watchrunner.py::WatchJobChecker.__init__": 16,
+    "src/slack_cli_agent/reliability/watchrunner.py::WatchJobChecker.__init__": 15,
     "src/slack_cli_agent/review/base.py::EngineCaller.run": 6,
     "src/slack_cli_agent/review/base.py::ReviewTask.__init__": 15,
     "src/slack_cli_agent/review/base.py::ReviewTask._report_if_slow": 6,

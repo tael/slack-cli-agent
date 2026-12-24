@@ -52,7 +52,7 @@ class FakeAccessPolicy:
         self._owner_user_id = owner_user_id
         self.disclose_channels: set[str] = set()
 
-    def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
+    def principal_for(self, channel: str, user: str, message_ts: str = "", bot_id: str = "") -> Principal:
         trust = TrustLevel.OWNER if user == self._owner_user_id else TrustLevel.GENERAL
         return Principal(
             user_id=user, channel=channel, trust=trust,

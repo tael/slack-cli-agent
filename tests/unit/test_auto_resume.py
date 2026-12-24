@@ -76,18 +76,20 @@ def make(audit: AuditLog, jobs: SqliteJobQueue, clock: Clock, mode: str = "on", 
 
 
 def turn(
-    *, user: str = "UOWN", trust: TrustLevel = TrustLevel.OWNER, delegation: bool = False, delegated: bool = False,
-    from_bot: bool = False, extra: dict[str, Any] | None = None, started: float = NOW - 100,
+    *, user: str = "UOWN", trust: TrustLevel = TrustLevel.OWNER, delegation: bool = False,
+    delegated: bool = False, standing: bool = False, from_bot: bool = False, bot_id: str = "",
+    extra: dict[str, Any] | None = None, started: float = NOW - 100,
     response: EngineResponse | None = None, ts: str = "1700000001.000100",
 ) -> Any:
     ctx = RequestContext(
-        channel="C1", user=user, ts=ts, thread_ts=ts, text="배포해 줘", from_bot=from_bot,
+        channel="C1", user=user, ts=ts, thread_ts=ts, text="배포해 줘", from_bot=from_bot, bot_id=bot_id,
         extra=extra or {},
     )
     return SimpleNamespace(
         ctx=ctx, delegation=delegation,
         principal=Principal(
             user_id=user, channel="C1", trust=trust, is_direct_message=False, delegated=delegated,
+            standing_delegate=standing,
         ),
         start=started, response=response or ok_response("끝나지 않음"),
         decision=SimpleNamespace(session_id="s1"), request=SimpleNamespace(interactive_session=False),

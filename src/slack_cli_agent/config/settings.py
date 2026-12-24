@@ -174,7 +174,7 @@ class RuntimeSettings:
     pending_ledger: bool = True
 
     #: off, shadow (records the decision only) or on. A turn that leaves work
-    #: behind queues a synthetic owner turn in the same thread.
+    #: behind queues a synthetic turn in the same thread.
     auto_resume: str = "off"
     auto_resume_max_continuations: int = 2
     auto_resume_budget_sec: float = 5400

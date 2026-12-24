@@ -121,7 +121,7 @@ class AccessPolicy:
         delegated = trusted or (is_controller and self._is_delegated(channel, message_ts, user))
         return Principal(
             user_id=user, channel=channel, trust=trust, is_direct_message=is_dm,
-            is_controller=is_controller, delegated=delegated,
+            is_controller=is_controller, delegated=delegated, standing_delegate=trusted,
         )
 
     def _is_delegated(self, channel: str, message_ts: str, user: str = "") -> bool:

@@ -73,7 +73,7 @@ def test_parsing_ignores_bad_values() -> None:
 def test_trusted_bot_turn_is_delegated_and_gets_owner_tools(tmp_path: Path) -> None:
     policy = AccessPolicy(_profile(trusted_delegate_bots=[USER]), make_channels(tmp_path / "c.json", {}))
     principal = policy.principal_for("C1", USER, "1.0")
-    assert principal.delegated and principal.is_controller
+    assert principal.delegated and principal.is_controller and principal.standing_delegate
     assert principal.trust is TrustLevel.GENERAL
     assert turn_tier(principal, None, full_authority=False, delegated=principal.delegated) is TurnTier.DELEGATED
     tools = ToolPolicy(("Read",), ("Write", "Bash"))

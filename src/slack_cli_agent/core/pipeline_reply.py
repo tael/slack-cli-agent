@@ -45,7 +45,7 @@ from ..slack.generated_images import (
 )
 from ..slack.late_addendum import late_addendum_prompt
 from .auto_resume import AutoResume, is_synthetic_request, reaction_ts
-from .context import WATCH_FOLLOWUP_KEY, RequestContext
+from .context import WATCH_FOLLOWUP_KEY, RequestContext, watch_extra
 from .markers import (
     missing_recipient_prompt,
     pick_recipient_tag,
@@ -945,8 +945,8 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
     ) -> bool:
         if self._watch_queue is None:
             return False
-        followup_step = int((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY) or 0)
-        followup = followup_step > 0
+        extra = watch_extra(ctx)
+        followup = WATCH_FOLLOWUP_KEY in (extra or {})
         before = self._open_watch_msg_ts(ctx)
         try:
             self._watch_queue.enqueue(
@@ -956,10 +956,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 msg_ts="" if followup else reaction_ts(ctx), trust=principal.trust,
                 # Kept so the check turn runs as the person who registered it.
                 # The follow-up flag carries the one-per-chain cap forward.
-                extra={
-                    **({"user": ctx.user} if ctx.user else {}),
-                    **({WATCH_FOLLOWUP_KEY: followup_step} if followup else {}),
-                } or None,
+                extra=extra,
                 # Pinned here rather than recomputed at check time: the channel
                 # config can change in between, and the result of the work sits
                 # under the directory the request actually ran in.
