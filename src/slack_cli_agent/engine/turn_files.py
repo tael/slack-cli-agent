@@ -11,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from ..guard.pretool.plan_gate import PLAN_GATE_ENV
 from ..storage.atomic_file import write_text_atomic
 from .base import EngineRequest
 
@@ -19,6 +20,9 @@ log = logging.getLogger(__name__)
 PROMPT_MANIFEST_ENV = "SCA_PROMPT_MANIFEST"
 PROMPT_SENT_SHA_ENV = "SCA_PROMPT_SENT_SHA256"
 PROMPT_ENV_NAMES = (PROMPT_MANIFEST_ENV, PROMPT_SENT_SHA_ENV)
+#: Set per turn, so never taken from the parent process: a sim started inside a bot turn
+#: inherits that turn's PLAN_GATE, and its hook then names a planner this turn does not have.
+PER_TURN_ENV_NAMES = (*PROMPT_ENV_NAMES, PLAN_GATE_ENV)
 MANIFEST_RETENTION_SEC = 30 * 86400
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 
