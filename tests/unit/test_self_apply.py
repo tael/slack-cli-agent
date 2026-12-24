@@ -135,6 +135,8 @@ def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
 
 
 def test_delegated_turn_gets_service_lists_but_not_marker_or_owner_turn() -> None:
+    from pipeline_builders import make_ctx
+
     from slack_cli_agent.auth.principal import Principal, TrustLevel
     from slack_cli_agent.core.pipeline_env import EngineEnv
 
@@ -145,10 +147,6 @@ def test_delegated_turn_gets_service_lists_but_not_marker_or_owner_turn() -> Non
         "RESTART_GUARD_SERVICES": "local.t.worker,local.t.ingress",
     }
 
-    class _Ctx:
-        channel = "C1"
-        ts = "1.0"
-
     principal = Principal(
         user_id="UBOT",
         channel="C1",
@@ -157,7 +155,7 @@ def test_delegated_turn_gets_service_lists_but_not_marker_or_owner_turn() -> Non
         is_controller=True,
         delegated=True,
     )
-    out = env_builder._owner_restart_env(_Ctx(), principal)
+    out = env_builder._owner_restart_env(make_ctx(channel="C1", user="UBOT"), principal)
     assert out == {
         "RESTART_GUARD_LABELS": "local.t",
         "RESTART_GUARD_SERVICES": "local.t.worker,local.t.ingress",
