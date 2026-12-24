@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,8 @@ class SavedAttachment:
     path: str
     name: str
     kind: str
+    # Position in the event's files; names can repeat within one message.
+    index: int
 
 
 Downloader = Callable[[str, str], DownloadResult]
@@ -63,8 +66,9 @@ class AttachmentStore:
             return []
 
         saved: list[SavedAttachment] = []
+        used: set[str] = set()
         where = self._attach_dir / str(event.get("ts") or "misc")
-        for f in files[: self._max_files]:
+        for index, f in enumerate(files[: self._max_files]):
             url = f.get("url_private_download") or f.get("url_private")
             if not url:
                 continue
@@ -72,7 +76,12 @@ class AttachmentStore:
             if size > self._max_bytes:
                 continue
             name = re.sub(r"[^\w.\-가-힣]+", "_", f.get("name") or f.get("id") or "file")
-            dest = where / name
+            # The sanitizer never emits '+', so a renamed copy cannot hit another file's name.
+            # The default macOS filesystem ignores case and Unicode normalization, so Image.png
+            # and image.png, or NFC and NFD spellings of one name, would be stored as one file.
+            key = unicodedata.normalize("NFC", name).casefold()
+            dest = where / (f"{index}+{name}" if key in used else name)
+            used.add(key)
             try:
                 result = self._downloader(url, token)
             except Exception:  # noqa: BLE001 - one attachment failing shouldn't block the rest
@@ -97,6 +106,7 @@ class AttachmentStore:
                     path=str(dest.resolve()),
                     name=f.get("name") or name,
                     kind=f.get("mimetype") or result.content_type,
+                    index=index,
                 )
             )
         return saved
@@ -112,10 +122,10 @@ class AttachmentStore:
         missed = max(0, requested - len(saved))
         if not saved:
             return (), missed
-        originals = {f.get("name"): f for f in (event.get("files") or [])}
+        originals = event.get("files") or []
         merged: list[dict[str, Any]] = []
         for item in saved:
-            original = dict(originals.get(item.name) or {})
+            original = dict(originals[item.index])
             original["name"] = item.name
             original["mimetype"] = item.kind
             original["local_path"] = item.path
