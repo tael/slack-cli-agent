@@ -7,6 +7,7 @@ import pwd
 import shutil
 import sys
 import types
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,15 @@ from test_engine import FakeCompleted, RecordingEngine, claude_profile, request
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine import isolation, stream
+from slack_cli_agent.engine.claude_sdk import SdkTransport
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.runner import EngineRunner
+from slack_cli_agent.engine.stream_json import run_until_result
 from slack_cli_agent.preflight.check import PreflightContext
 from slack_cli_agent.preflight.isolation_checks import EngineIdentityCheck, OauthTokenFileCheck
 
 TOKEN = "dummy-subscription-token-value"
+STREAM_FORMAT = ["--output-format", "stream-json", "--verbose"]
 
 
 def token_file(tmp_path: Path, mode: int = 0o600, content: str = TOKEN + "\n") -> Path:
@@ -141,7 +145,34 @@ def test_launch_form_refuses_a_host_that_cannot_switch(monkeypatch: pytest.Monke
         isolation.launch_form(["engine"], {isolation.RUN_AS_ENV: "dummy-engine"})
 
 
-def test_run_streaming_spawns_the_prefixed_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _never_settled(_stdout: str) -> bool:
+    return False
+
+
+def _spawn_plain(cwd: Path, env: dict[str, str]) -> object:
+    return stream.run_streaming(["engine"], str(cwd), 5, env)
+
+
+def _spawn_stream_json(cwd: Path, env: dict[str, str]) -> object:
+    return run_until_result(["engine"], str(cwd), 5, env, _never_settled)
+
+
+def _spawn_sdk(cwd: Path, env: dict[str, str]) -> object:
+    return SdkTransport(_never_settled).run(["engine", "-p", *STREAM_FORMAT, "--", "hello"], str(cwd), 5, env)
+
+
+@pytest.mark.parametrize(
+    ("spawn", "command"),
+    [
+        (_spawn_plain, ["engine"]),
+        (_spawn_stream_json, ["engine"]),
+        (_spawn_sdk, ["engine", *STREAM_FORMAT, "--input-format", "stream-json"]),
+    ],
+)
+def test_every_transport_spawns_the_prefixed_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spawn: Callable[[Path, dict[str, str]], object],
+    command: list[str],
+) -> None:
     fake_account(monkeypatch)
     seen: dict[str, Any] = {}
 
@@ -154,8 +185,8 @@ def test_run_streaming_spawns_the_prefixed_command(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr("subprocess.Popen", fake_popen)
     with pytest.raises(Stop):
-        stream.run_streaming(["engine"], str(tmp_path), 5, {isolation.RUN_AS_ENV: "dummy-engine"})
-    assert seen["argv"][-1] == "engine"
+        spawn(tmp_path, {isolation.RUN_AS_ENV: "dummy-engine"})
+    assert seen["argv"][5:] == command
     assert seen["argv"][1] == "--reuid=4242"
     assert isolation.RUN_AS_ENV not in seen["env"]
 

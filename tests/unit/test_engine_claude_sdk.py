@@ -67,6 +67,13 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "ses
                   "result": "API Error: 429 rate limit", "usage": {"input_tokens": 0}}), flush=True)
 """
 
+SCRIPT_USAGE_LIMIT = """
+import json
+print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "session_id": "s",
+                  "api_error_status": 429, "result": "You've hit your session limit",
+                  "usage": {"input_tokens": 0}}), flush=True)
+"""
+
 SCRIPT_NO_RESULT = """
 import json
 print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
@@ -161,6 +168,17 @@ def test_a_429_result_is_parsed_as_the_error_it_is(engine: ClaudeEngine, tmp_pat
 
     assert not response.ok
     assert "429" in "".join(str(v) for v in response.raw.values())
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_a_usage_limit_is_detected_for_the_account_rotation(
+    engine: ClaudeEngine, tmp_path: Path, exit_code: int,
+) -> None:
+    response, _ = _run(engine, f"{SCRIPT_USAGE_LIMIT}\nraise SystemExit({exit_code})\n", tmp_path)
+
+    limit = engine.detect_usage_limit(response)
+    assert limit is not None
+    assert limit.source == "status_code"
 
 
 def test_an_event_the_sdk_cannot_type_does_not_lose_the_answer(engine: ClaudeEngine, tmp_path: Path) -> None:
