@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import time
@@ -25,7 +26,7 @@ from slack_cli_agent.observability.e2e_timing import INTERVAL_KEYS
 
 DAY_SEC = 86400
 DEFAULT_DAYS = 7
-DEFAULT_LOG = Path.home() / ".shinji" / "audit.jsonl"
+LOG_ENV = "SCA_AUDIT_LOG"
 
 #: (audit group, keys). Order is the order printed.
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -106,11 +107,15 @@ def table(rows: Sequence[Mapping[str, Any]]) -> list[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--log", type=Path, default=DEFAULT_LOG)
+    parser.add_argument(
+        "--log", type=Path, default=os.environ.get(LOG_ENV) or None, help=f"audit 기록 파일(생략 시 {LOG_ENV})",
+    )
     parser.add_argument("--days", type=float, default=DEFAULT_DAYS)
     parser.add_argument("--max-question-chars", type=int, default=None)
     parser.add_argument("--include-failed", action="store_true")
     args = parser.parse_args(argv)
+    if args.log is None:
+        parser.error(f"audit 기록 파일을 --log 나 환경변수 {LOG_ENV} 로 준다")
     with args.log.open(encoding="utf-8") as handle:
         rows = select(
             read_rows(handle), since=time.time() - args.days * DAY_SEC,

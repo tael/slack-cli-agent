@@ -69,7 +69,7 @@
 동작 규칙은 [WORKFLOW.md](../WORKFLOW.md)의 "이슈 매니저" 절을 따른다. 해당 장비의 운영 체크아웃에서 실행하며, `gh` 로그인과 `claude` 로그인이 완료되어 있어야 한다.
 
 - 사전 확인: `.venv/bin/python tools/issue_manager.py --dry-run`은 선정 순서만 출력하고 상태를 변경하지 않는다. `--once` 옵션은 1회차만 실행한다
-- 설치: `SCA_HOST_ALIAS=<별칭> tools/register-issue-manager.sh`를 실행한다. 별칭은 `host:` 라벨로 공개되므로 컴퓨터 이름은 사용하지 않는다. `--print` 옵션은 설정 파일만 출력한다
+- 설치: `SCA_HOST_ALIAS=<별칭> SCA_BOT_NAME=<봇 이름> tools/register-issue-manager.sh`를 실행한다. `SCA_BOT_NAME` 은 소유자 보고를 내보낼 봇이고 기본값이 없다. 별칭은 `host:` 라벨로 공개되므로 컴퓨터 이름은 사용하지 않는다. `--print` 옵션은 설정 파일만 출력한다
 - 리눅스에서는 systemd user 서비스로 동작한다. 로그인하지 않은 상태에서도 실행되도록 하려면 `loginctl enable-linger`를 활성화한다
 - 중지(맥): `launchctl bootout gui/$(id -u)/local.sca-issue-manager`를 실행한 뒤 `~/Library/LaunchAgents/local.sca-issue-manager.plist`를 삭제한다
 - 중지(리눅스): `systemctl --user disable --now sca-issue-manager.service`를 실행한다

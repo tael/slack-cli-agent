@@ -64,7 +64,6 @@ REQUEST_FORM = """## 목적
 원문 확인 전이라 정해지지 않음. 착수할 때 첫 항목에서 정한다
 
 ## 접수 기록"""
-AGENT_BUS = Path("~/.shinji/agent-share/bin/agent-bus").expanduser()
 DEFAULT_STATE = Path("~/.local/state/sca/agent_bus_issue_bridge.json").expanduser()
 LEGACY_STATE = Path("~/.local/state/sca/agent_bus_bd_bridge.json").expanduser()
 LIST_LIMIT = 1000
@@ -266,9 +265,13 @@ def pr_events_of(pr: dict[str, Any], owner: str, now: datetime) -> list[PrEvent]
     return found
 
 
+def agent_bus() -> Path:
+    return Path.home() / f".{owner_report.bot_name()}" / "agent-share" / "bin" / "agent-bus"
+
+
 def bot_mention() -> str:
     """Mention of the bot to wake, asked from Slack so that no user ID is committed."""
-    token = read_bot_token(Path.home() / f".{owner_report.BOT_NAME}")
+    token = read_bot_token(Path.home() / f".{owner_report.bot_name()}")
     request = urllib.request.Request(AUTH_TEST_URL, data=b"", headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=30) as response:
         data = json.loads(response.read())
@@ -309,7 +312,7 @@ def run_pr_events(
             )
             elsewhere = ["--channel", owner_report.channel_id(event.channel)] if event.channel else []
             send([
-                str(AGENT_BUS), "send", "--to", owner_report.BOT_NAME, "--from", PR_SENDER,
+                str(agent_bus()), "send", "--to", owner_report.bot_name(), "--from", PR_SENDER,
                 *elsewhere, "--thread", event.thread, "--msg", text,
             ])
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
@@ -370,7 +373,7 @@ def pr_events(args: argparse.Namespace) -> int:
 
 def bridge_bus(args: argparse.Namespace) -> int:
     try:
-        bus_text = subprocess_runner([str(AGENT_BUS), "read", "--limit", str(args.limit)])
+        bus_text = subprocess_runner([str(agent_bus()), "read", "--limit", str(args.limit)])
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"버스 조회 실패: {exc}", file=sys.stderr)
         return 1

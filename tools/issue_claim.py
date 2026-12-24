@@ -27,11 +27,11 @@ from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from owner_report import BOT_NAME, GH_REPO, TRUSTED, WIP_LABEL, Gh, gh_command
+from owner_report import GH_REPO, TRUSTED, WIP_LABEL, Gh, gh_command
 
 OK, UNKNOWN, STOP = 0, 2, 3
 LOCAL_WORKER = "claude-code"
-WORKERS = (BOT_NAME, LOCAL_WORKER)
+_WORKER = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 ASSIGNEE_PREFIX = "assignee:"
 SESSION_ENV = "SCA_CLAIM_SESSION_ID"
 HOST_PREFIX = "host:"
@@ -88,7 +88,7 @@ def session_id(env: Mapping[str, str]) -> str:
 def worker_name(env: Mapping[str, str]) -> str:
     """A bot turn carries BOT_PROFILE; a local Claude Code shell carries only CLAUDECODE."""
     name = env.get("BOT_PROFILE") or (LOCAL_WORKER if env.get("CLAUDECODE") else "")
-    return name if name in WORKERS else ""
+    return name if _WORKER.fullmatch(name) else ""
 
 
 def read_issue(gh: Gh, number: int) -> Issue:
@@ -298,7 +298,8 @@ def run(argv: list[str] | None, gh: Gh, env: Mapping[str, str]) -> int:
         return UNKNOWN
     worker = worker_name(env)
     if args.command == "claim" and not worker:
-        print(f"작업 주체를 정할 수 없다. 허용 값: {', '.join(WORKERS)}", file=sys.stderr)
+        print("작업 주체를 정할 수 없다. BOT_PROFILE 에 32자 이하 영문 소문자·숫자·- 값을 주거나 "
+            "Claude Code 셸에서 실행한다", file=sys.stderr)
         return UNKNOWN
     alias = env.get(HOST_ENV, "")
     host = alias if _HOST_ALIAS.fullmatch(alias) else ""

@@ -231,7 +231,7 @@ def test_unclaimable_issues_are_refused(labels: tuple[str, ...], state: str) -> 
     {"CLAUDECODE": "1"},
     {"BOT_PROFILE": "shinji"},
     {"CLAUDE_CODE_SESSION_ID": "aaaaaaaa"},
-    {**MINE, "BOT_PROFILE": "other-bot"},
+    {**MINE, "BOT_PROFILE": "Bad Name"},
     {**MINE, "SCA_CLAIM_SESSION_ID": "has space"},
 ])
 def test_unknown_session_or_worker_does_not_start(env: dict[str, str]) -> None:

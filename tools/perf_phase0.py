@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import statistics
 import sys
@@ -21,7 +22,7 @@ from typing import Any
 
 from slack_cli_agent.core.timezones import KST
 
-DEFAULT_LOG = Path.home() / ".shinji" / "audit.jsonl"
+LOG_ENV = "SCA_AUDIT_LOG"
 MIN_SAMPLES = 5
 MISSING = "기록 없음"
 SIM = "sim"
@@ -199,12 +200,16 @@ def _timestamp(text: str) -> float:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--log", type=Path, default=DEFAULT_LOG, help="audit 기록 파일")
+    parser.add_argument(
+        "--log", type=Path, default=os.environ.get(LOG_ENV) or None, help=f"audit 기록 파일(생략 시 {LOG_ENV})",
+    )
     parser.add_argument("--since", type=_timestamp, help="시작 시각(ISO, 기본 KST), 포함")
     parser.add_argument("--until", type=_timestamp, help="끝 시각(ISO, 기본 KST), 제외")
     parser.add_argument("--channel", action="append", default=[], help="채널 ID, 여러 번 지정 가능")
     parser.add_argument("--turns", type=int, default=10, help="턴별로 출력할 최근 건수")
     args = parser.parse_args(argv)
+    if args.log is None:
+        parser.error(f"audit 기록 파일을 --log 나 환경변수 {LOG_ENV} 로 준다")
     with args.log.open(encoding="utf-8") as handle:
         rows = select(read_rows(handle), since=args.since, until=args.until, channels=args.channel)
     print("\n".join(report(rows, source_of(args.log), args.turns)))

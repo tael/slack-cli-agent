@@ -3,9 +3,16 @@
 #
 #   tools/register-manifest-audit.sh [<sending-bot>]
 #
+# Without the argument the bot comes from SCA_BOT_NAME; with neither, it stops. The plist
+# passes the bot as an argument, so a registered job does not depend on the environment.
+#
 # Independent of bot startup: tying it to a bot would remove the audit when that bot is taken down.
 set -e
-BOT="${1:-shinji}"
+BOT="${1:-${SCA_BOT_NAME:-}}"
+if [ -z "$BOT" ]; then
+    echo "보내는 봇 이름을 인자나 환경변수 SCA_BOT_NAME 으로 준다" >&2
+    exit 2
+fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLIST="$HOME/Library/LaunchAgents/local.manifest-audit.plist"
 mkdir -p ~/Library/LaunchAgents "$HOME/.$BOT/logs"

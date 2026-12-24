@@ -1,6 +1,6 @@
 """Probe whether the learning batch analysis yields proposals regardless of engine.
 
-    ~/.<bot>/venv/bin/python tools/learning-probe.py shinji rei asuka
+    ~/.<bot>/venv/bin/python tools/learning-probe.py <bot> <bot> ...
 
 Each bot has its own venv, so the repo python3 does not run it. The Slack token
 is read from the profile credentials file.

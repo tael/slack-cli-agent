@@ -4,11 +4,17 @@
 #
 #   tools/manifest-audit.sh [<sending-bot>]
 #
+# Without the argument the bot comes from SCA_BOT_NAME; with neither, it stops.
+#
 # Not on the bot startup path. A failure leaves the bots running: a lookup failing from a
 # Slack outage cannot be told apart here from drifted settings, so a person decides.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-BOT="${1:-shinji}"
+BOT="${1:-${SCA_BOT_NAME:-}}"
+if [ -z "$BOT" ]; then
+    echo "보내는 봇 이름을 인자나 환경변수 SCA_BOT_NAME 으로 준다" >&2
+    exit 2
+fi
 LOG="$HOME/.$BOT/logs/manifest-audit.log"
 mkdir -p "$(dirname "$LOG")"
 
@@ -20,7 +26,7 @@ printf '%s  종료코드=%s\n%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$CODE" "$OUT"
 # covering everything after it.
 audit_engine_settings() {
     # install-settings.py skips files that already exist, so a template fix never
-    # reaches a running bot on its own (2026-11-18: ~/.claude deny left on shinji 9 days).
+    # reaches a running bot on its own (2026-11-18: ~/.claude deny left on a running bot for 9 days).
     local profile bot drift="" out
     for profile in "$("$REPO/tools/profile-dir.sh")"/*.json; do
         bot="$(basename "$profile" .json)"

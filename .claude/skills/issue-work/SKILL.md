@@ -7,12 +7,12 @@ description: 이 저장소의 GitHub Issue 작업을 시작·중단·종료할 �
 
 자세한 규칙은 [WORKFLOW.md](../../../WORKFLOW.md) 를 따른다. 여기에 복사하지 않는다.
 
-신지 봇은 모든 claim·release 앞에 `SCA_CLAIM_SESSION_ID=shinji-<이슈 스레드 ts>` 를 붙인다. 턴이 바뀌면 엔진 세션 ID 가 바뀔 수 있다.
+봇은 모든 claim·release 앞에 `SCA_CLAIM_SESSION_ID=<봇 프로필 이름>-<이슈 스레드 ts>` 를 붙인다. 턴이 바뀌면 엔진 세션 ID 가 바뀔 수 있다.
 
 1. 이슈 고르기: 열려 있고 `wip`·`epic`·`status:blocked` 라벨이 없는 이슈
 2. claim: `python3 tools/issue_claim.py claim <번호>`. 종료 코드가 0 이 아니면 시작하지 않는다
    - 3 은 맡을 수 없음, 2 는 확인 불가
-   - `wip` 는 한 세션이 지금 맡아 작업 중, `assignee:<shinji|claude-code>` 는 맡은 작업 주체
+   - `wip` 는 한 세션이 지금 맡아 작업 중, `assignee:<작업 주체>`(봇 프로필 이름 또는 `claude-code`) 는 맡은 작업 주체
    - `claim <번호> --lease`: 갱신 주체가 있을 때만 쓴다(`SCA_HOST_ALIAS` 필요, `host:<별칭>` 라벨). `renew <번호>` 로 갱신하지 않으면 30분 뒤 다른 세션이 이어받는다
    - `check <번호>`: push·머지·종결·운영 반영 직전에 실행한다. 0 이 아니면 멈춘다(3 은 내 것이 아님, 2 는 확인 불가)
 3. 계획 댓글

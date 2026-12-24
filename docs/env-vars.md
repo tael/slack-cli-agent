@@ -22,6 +22,8 @@
 | `SCA_GEMINI_WORKER` | gemini 작업자 활성화 플래그. 기본 꺼짐 | `src/slack_cli_agent/config/gemini_worker.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_RESEARCH_GEMINI` | `0` 이면 lookup 의 Gemini 우선 조회 절을 끈다. 기본은 gemini 엔진 세팅이 있으면 켜짐 | `src/slack_cli_agent/config/research_routing.py` |
 | `SCA_RESEARCH_GEMINI_MODEL` | lookup 의 Gemini 조회 모델. 비면 gemini 엔진 설정의 model | `src/slack_cli_agent/config/research_routing.py` |
+| `SCA_AUDIT_LOG` | `tools/audit_e2e_table.py`·`tools/perf_phase0.py` 가 읽을 audit 기록 파일. `--log` 로도 준다. 둘 다 없으면 안내하고 끝난다 | `tools/audit_e2e_table.py`, `tools/perf_phase0.py` |
+| `SCA_BOT_NAME` | 이슈 도구가 말하는 봇의 이름(상태 디렉터리 `~/.<이름>` 의 이름). 기본값이 없어 없으면 안내하고 끝난다. 이슈 매니저 등록 때 넘긴다 | `tools/owner_report.py`, `tools/manifest-audit.sh`, `tools/register-issue-manager.sh`, `tools/register-manifest-audit.sh` |
 | `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
 | `SCA_BREW_PREFIX` | bin 에 링크되지 않은 Homebrew Python 을 찾을 접두 경로. 기본 /opt/homebrew | `tools/venv-python.sh` |
@@ -29,6 +31,7 @@
 | `SCA_CLAIM_SESSION_ID` | 이슈를 맡고 해제하는 세션 값. 없으면 `CLAUDE_CODE_SESSION_ID` 앞 8자 | `tools/issue_claim.py` |
 | `SCA_CLAUDE_ACCOUNT_PIN` | 계정 순환이 이 호출의 계정을 지정. 동시 턴이 공유하는 CLAUDE_ACCOUNT_FILE 보다 우선한다 | `src/slack_cli_agent/engine/environment.py` |
 | `SCA_CLAUDE_ACCOUNT_STRICT` | 계정 순환이 켜진 턴에 세팅. 토큰 파일이 없으면 런처 토큰 대신 키체인 로그인을 쓴다 | `src/slack_cli_agent/engine/environment.py` |
+| `SCA_CLAUDE_TOKEN_FILE` | `tools/interactive_turn_smoke.py` 가 읽을 토큰 파일. `--token-file` 로도 준다. 둘 다 없으면 안내하고 끝난다 | `tools/interactive_turn_smoke.py` |
 | `SCA_CMD_FAIL_NOTIFY` | 명령 반복 실패 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/command_fail_notify.py` |
 | `SCA_FIGURATIVE_MIN_CHARS` | 비유 표현 판정을 하는 최소 글자 수 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/figurative.py` |
 | `SCA_FIGURATIVE_MODE` | 채널별 비유 표현 판정 모드 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/figurative.py` |

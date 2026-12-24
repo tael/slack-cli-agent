@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
-BOT_NAME = "shinji"
+BOT_ENV = "SCA_BOT_NAME"
 # Overridden to rehearse the issue tools against a practice repository.
 GH_REPO = os.environ.get("SCA_GH_REPO") or "tael/slack-cli-agent"
 DEFAULT_STATE = Path("~/.local/state/sca/owner_report.json").expanduser()
@@ -53,8 +53,17 @@ Snapshot = dict[str, Any]
 State = dict[str, Any]
 
 
-def channel_id(name: str, bot: str = BOT_NAME) -> str:
+def bot_name() -> str:
+    """The bot the tools speak as; there is no default, since every bot differs."""
+    name = os.environ.get(BOT_ENV, "")
+    if not name:
+        raise SystemExit(f"봇 이름을 모른다. 환경변수 {BOT_ENV} 에 봇 이름(상태 디렉터리 ~/.<이름> 의 이름)을 준다")
+    return name
+
+
+def channel_id(name: str, bot: str = "") -> str:
     """Looked up in the bot's local channel map so that no channel ID is committed."""
+    bot = bot or bot_name()
     data = json.loads((Path.home() / f".{bot}" / "channels.json").read_text(encoding="utf-8"))
     found = [key for key, value in data.items() if isinstance(value, dict) and value.get("name") == name]
     if len(found) != 1:
@@ -400,11 +409,11 @@ def gh_command(cmd: list[str]) -> str:
 
 
 def send_dm(text: str) -> None:
-    run_command([sys.executable, str(NOTIFY_TOOL), "--dm", BOT_NAME, text])
+    run_command([sys.executable, str(NOTIFY_TOOL), "--dm", bot_name(), text])
 
 
 def send_board(text: str) -> None:
-    run_command([sys.executable, str(NOTIFY_TOOL), "--channel", BOARD_CHANNEL, BOT_NAME, text])
+    run_command([sys.executable, str(NOTIFY_TOOL), "--channel", BOARD_CHANNEL, bot_name(), text])
 
 
 def report(repo: str = GH_REPO, state_path: Path = DEFAULT_STATE, *, dry_run: bool = False) -> int:

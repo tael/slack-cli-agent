@@ -19,6 +19,12 @@ from fake_gh import FakeGh, GhError
 
 from slack_cli_agent.core.timezones import KST
 
+
+@pytest.fixture(autouse=True)
+def _bot_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(owner_report.BOT_ENV, "testbot")
+
+
 REQUEST = "100.000001 tester -> claude-code-sca: 위임 작업을 남겨라 상세 설명"
 CITING = "100.000002 tester -> claude-code-sca: #12 진행 부탁"
 OWN = "100.000003 claude-code-sca -> tester: 처리 완료"
@@ -298,3 +304,9 @@ def test_new_trusted_review_wakes_once_alongside_ci(tmp_path: Path) -> None:
     assert "CI 통과" in texts[0]
     assert "PR #7 새 리뷰." in texts[1]
     assert "REVIEWBODY" not in " ".join(texts)
+
+
+def test_without_a_bot_name_the_bridge_says_which_variable_to_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(owner_report.BOT_ENV)
+    with pytest.raises(SystemExit, match=owner_report.BOT_ENV):
+        bridge.agent_bus()

@@ -1,6 +1,6 @@
 """Check that the secondary engine actually answers.
 
-    ~/.<bot>/venv/bin/python tools/fallback-probe.py shinji
+    ~/.<bot>/venv/bin/python tools/fallback-probe.py <bot>
 
 Calls the secondary directly without waiting for a fallback switch; read-only, touching neither switch state nor
 sessions.
