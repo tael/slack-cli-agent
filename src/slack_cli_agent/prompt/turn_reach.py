@@ -31,6 +31,10 @@ class SingleLoopAware:
     def single_loop(self, ctx: CompositionContext) -> bool:
         return main_direct.applies(self._main_direct, ctx.turn_tier, ctx.delegation)
 
+    def lean(self, ctx: CompositionContext) -> bool:
+        """A single-loop turn that names no planner: rules another section states are said once."""
+        return self.single_loop(ctx) and not ctx.plan_agent
+
 
 def reach_note(reads_only: bool, names: Sequence[str], delegation: bool, direct: bool = False) -> str:
     if delegation and direct:
