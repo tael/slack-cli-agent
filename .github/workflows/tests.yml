@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 # Only a superseded pull request run is cancelled. Every main push keeps its own
-# group so the verdict on a merge commit is never discarded.
+# group so the verdict on a merge commit is never discarded. The macos job is the one
+# exception: its own job-level group lets a newer push replace an older one.
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -138,7 +139,13 @@ jobs:
 
   # Not a required check: a macOS runner queue wait must not block a pull request.
   # It runs the modules the ubuntu unit job skips (plutil, /Users/Shared).
+  # It runs on main pushes only, and a newer push replaces the earlier macos job, so
+  # only the latest commit stays in the queue.
   macos:
+    if: github.event_name == 'push'
+    concurrency:
+      group: macos-ci
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 30
     env:
