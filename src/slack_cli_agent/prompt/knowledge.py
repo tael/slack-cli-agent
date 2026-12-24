@@ -19,6 +19,10 @@ WHEN_MARK = "<!-- when:"
 #: These are dated incident notes, not standing rules, so they leave the
 #: prompt and stay one Grep away in the file they live in.
 LEARN_MARK = "<!-- learn:"
+#: The lines the learner writes above what it appends (learning/apply.py). A
+#: document holding only these has no body of its own.
+LEARN_SECTION_NOTE_WRITTEN = "가 대화에서 확인한 것을 날짜와 함께 쌓는다."
+LEARN_SECTION_NOTE_REVERT = "틀린 것이 보이면 그 줄을 지우면 된다."
 #: A comment line among the leading ones marks the file as first to keep when
 #: the byte budget is tight.
 PRIORITY_MARK = "<!-- priority: high -->"
@@ -49,6 +53,11 @@ _CHANNEL_HEADER = "# 이 채널의 지식\n\n앞에 적힌 것과 다르게 적�
 #: everything the mirror could have replaced.
 _LOCAL_HEADER = (
     "# 이 봇만의 채널 규정\n\n앞에 적힌 것과 다르게 적힌 항목이 있으면 여기를 따른다.\n\n"
+)
+_RECORD_ONLY_HEADER = (
+    "# 학습 기록만 있는 파일\n\n"
+    "아래 파일은 본문 없이 학습 기록만 있어 싣지 않았다. 과거 정정이 필요하면 "
+    "Grep 으로 키워드와 'learn:' 을 찾는다.\n\n"
 )
 _LEARNED_HEADER = (
     "# 학습이 쌓은 지식\n\n"
@@ -81,6 +90,8 @@ class KnowledgeDocument:
     pinned: bool = False
     #: Index rows taken out of `text` (ROWS_MARK).
     rows: tuple[str, ...] = ()
+    #: Nothing but learner lines: `text` is empty and only the path is named.
+    record_only: bool = False
 
     @property
     def size(self) -> int:
@@ -222,7 +233,7 @@ class KnowledgeLoader:
         documents += [dataclasses.replace(doc, learned=True) for doc in learned]
         documents += self._local_overlay(channel_slug)
         if self._defer_learn_lines and not chat:
-            documents = [_defer_learn_lines(doc) for doc in documents]
+            documents = [d for doc in documents if (d := _defer_learn_lines(doc)) is not None]
         return tuple(documents), tuple(skipped)
 
     def _local_overlay(self, channel_slug: str) -> list[KnowledgeDocument]:
@@ -312,6 +323,7 @@ class KnowledgeLoader:
 #: night does not reset every open session.
 LEARN_NOTE_COUNT = re.compile(r"\(학습 기록 \d+줄은 지침에서 뺐다")
 LEARN_NOTE_COUNT_FIXED = "(학습 기록 N줄은 지침에서 뺐다"
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 def _has_priority_mark(text: str) -> bool:
@@ -338,12 +350,15 @@ def _priority(doc: KnowledgeDocument) -> int:
     return 1 if doc.selected else 0
 
 
-def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
+def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument | None:
     """The document without its learner lines, plus one line saying where
-    they went. Unchanged when it has none."""
+    they went. Unchanged when it has none. With no body left it is reduced to
+    its path, or dropped when it has no learner line to point at."""
     lines = doc.text.split("\n")
     kept = [line for line in lines if LEARN_MARK not in line]
     moved = len(lines) - len(kept)
+    if (moved or doc.learned) and not _has_body("\n".join(kept)):
+        return dataclasses.replace(doc, text="", record_only=True) if moved else None
     if moved == 0:
         return doc
     # No line count: a learned line added at night changed the number and with
@@ -353,6 +368,19 @@ def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
         f"Grep 으로 {doc.path} 에서 키워드와 'learn:' 을 찾는다.)\n"
     )
     return dataclasses.replace(doc, text="\n".join(kept).rstrip() + "\n" + note)
+
+
+def _has_body(text: str) -> bool:
+    """Whether anything but headings, comments, blank lines and the learner's
+    own notes is left."""
+    text = text.removeprefix(_CHANNEL_HEADER).removeprefix(_LOCAL_HEADER)
+    for line in _COMMENT.sub("", text).split("\n"):
+        line = line.strip()
+        if not line or line.startswith("#") or line == LEARN_SECTION_NOTE_REVERT:
+            continue
+        if not line.endswith(LEARN_SECTION_NOTE_WRITTEN):
+            return True
+    return False
 
 
 def _without_rows(doc: KnowledgeDocument) -> KnowledgeDocument:
@@ -408,9 +436,12 @@ def _render(
     skipped: Sequence[Path],
 ) -> str:
     parts: list[str] = []
-    for i, doc in enumerate(kept):
-        first_learned = doc.learned and not any(d.learned for d in kept[:i])
+    bodies = [doc for doc in kept if not doc.record_only]
+    for i, doc in enumerate(bodies):
+        first_learned = doc.learned and not any(d.learned for d in bodies[:i])
         parts.append(_LEARNED_HEADER + doc.text if first_learned else doc.text)
+    if records := [f"- {doc.path}" for doc in kept if doc.record_only]:
+        parts.append(_RECORD_ONLY_HEADER + "\n".join(records))
     if skipped:
         parts.append(_SKIPPED_HEADER + _name_lines(skipped))
     if omitted:

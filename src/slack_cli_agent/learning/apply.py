@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..prompt.knowledge import LEARN_SECTION_NOTE_REVERT, LEARN_SECTION_NOTE_WRITTEN
 from ..storage.atomic_file import write_text_atomic
 from .proposal import LearningProposal
 
@@ -58,8 +59,8 @@ class LearningApplier:
         if SECTION_HEADING not in text:
             text += (
                 f"\n\n{SECTION_HEADING}\n\n"
-                f"{self._bot_name}가 대화에서 확인한 것을 날짜와 함께 쌓는다.\n"
-                "틀린 것이 보이면 그 줄을 지우면 된다.\n"
+                f"{self._bot_name}{LEARN_SECTION_NOTE_WRITTEN}\n"
+                f"{LEARN_SECTION_NOTE_REVERT}\n"
             )
         stamp = STAMP_TEMPLATE.format(day=day)
         lines = []
