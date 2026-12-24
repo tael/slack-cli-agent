@@ -100,11 +100,17 @@ class EngineEnv:
         }
 
     def _owner_restart_env(self, ctx: RequestContext, principal: Principal) -> dict[str, str]:
-        """Owner turns only: knowing the marker path is what lets a turn ask for a restart,
-        so another grade or a delegated turn never gets it."""
-        if principal.trust is not TrustLevel.OWNER or principal.delegated:
-            return {}
-        return {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
+        """Owner turns get the marker path (what lets a turn ask for a self-restart)
+        and OWNER_TURN_ENV. Delegated turns still get the bot's own service/label
+        lists so restart_guard only blocks self-restart instead of every launchctl
+        call, while keeping RESTART_GUARD_MARKER and OWNER_TURN_ENV withheld."""
+        if principal.trust is TrustLevel.OWNER and not principal.delegated:
+            return {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
+        if principal.delegated:
+            return {
+                k: v for k, v in self._restart_env.items() if k in ("RESTART_GUARD_LABELS", "RESTART_GUARD_SERVICES")
+            }
+        return {}
 
     def _account_pin_env(self) -> dict[str, str]:
         """The Claude account this turn runs on, read once here so the main run and every helper process share it."""

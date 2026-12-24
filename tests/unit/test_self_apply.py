@@ -121,11 +121,49 @@ def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
     from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-    swap(pipeline, restart_env={"RESTART_GUARD_MARKER": "/s/apply-request"})
+    swap(pipeline, restart_env={
+        "RESTART_GUARD_MARKER": "/s/apply-request",
+        "RESTART_GUARD_LABELS": "local.t",
+        "RESTART_GUARD_SERVICES": "local.t.worker,local.t.ingress",
+    })
     pipeline.handle(make_ctx(channel="C1", user="U1"))
     env = deps["runner"].calls[0].engine_env
     assert "RESTART_GUARD_MARKER" not in env
+    assert "RESTART_GUARD_LABELS" not in env
+    assert "RESTART_GUARD_SERVICES" not in env
     assert env["TURN_ID"].startswith("C1:")
+
+
+def test_delegated_turn_gets_service_lists_but_not_marker_or_owner_turn() -> None:
+    from slack_cli_agent.auth.principal import Principal, TrustLevel
+    from slack_cli_agent.core.pipeline_env import EngineEnv
+
+    env_builder = object.__new__(EngineEnv)
+    env_builder._restart_env = {
+        "RESTART_GUARD_MARKER": "/s/apply-request",
+        "RESTART_GUARD_LABELS": "local.t",
+        "RESTART_GUARD_SERVICES": "local.t.worker,local.t.ingress",
+    }
+
+    class _Ctx:
+        channel = "C1"
+        ts = "1.0"
+
+    principal = Principal(
+        user_id="UBOT",
+        channel="C1",
+        trust=TrustLevel.GENERAL,
+        is_direct_message=False,
+        is_controller=True,
+        delegated=True,
+    )
+    out = env_builder._owner_restart_env(_Ctx(), principal)
+    assert out == {
+        "RESTART_GUARD_LABELS": "local.t",
+        "RESTART_GUARD_SERVICES": "local.t.worker,local.t.ingress",
+    }
+    assert "RESTART_GUARD_MARKER" not in out
+    assert "SCA_OWNER_TURN" not in out
 
 
 def test_the_check_command_splits_pass_by_exit_code_and_returns_output() -> None:
