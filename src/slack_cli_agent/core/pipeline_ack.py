@@ -3,37 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from ..auth.policy import turn_tier
 from ..config.channel import channel_is_rich, reply_is_flat
 from ..guard.short_call import short_call
 from .intake_ack import IntakeAck
 from .pipeline_ports import MessageDeleter
-from .turn_decisions import can_delegate
 
 if TYPE_CHECKING:
-    from ..auth.principal import Principal
     from ..config.channel import ChannelConfig
-    from ..engine.base import Engine
-    from ..engine.tool_selection import ToolSelection
     from ..slack.origin_alive import OriginAliveChecker
-    from .ack_claims import AckClaims
     from .context import RequestContext
+    from .pipeline_deps import AckOptions, PipelineCore
     from .pipeline_flow import TurnFlow
-    from .pipeline_ports import AccessPolicyPort, ChannelLookupPort, PublisherPort
+    from .turn_basis import TurnBasisResolver
     from .turn_state import _Turn
-
-
-class TurnBasis(NamedTuple):
-    """What decides a turn's tier, tools and ack, worked out once per request."""
-
-    principal: Principal
-    config: ChannelConfig | None
-    tier: str
-    tools: ToolSelection
-    delegation: bool
 
 
 class AckTarget(NamedTuple):
@@ -49,65 +35,47 @@ def _slack_ts(ts: str) -> float | None:
         return None
 
 
-class IntakeAckStageMixin:
-    _access: AccessPolicyPort
-    _ack_claims: AckClaims | None
-    _channels: ChannelLookupPort
-    _engine: Engine
-    _flow: TurnFlow
-    _intake_ack: bool
-    _intake_ack_after_sec: float
-    _intake_ack_poll_sec: float
-    _main_ack: bool
-    _now: Callable[[], float]
-    _origin_alive: OriginAliveChecker | None
-    _transcript_file: Callable[[str, str, Path | None], Path | None] | None
-    _publisher: PublisherPort
+@dataclass(frozen=True, kw_only=True)
+class AckShared:
+    basis: TurnBasisResolver
+    flow: TurnFlow
+    origin_alive: OriginAliveChecker | None
+    transcript_file: Callable[[str, str, Path | None], Path | None] | None
+    now: Callable[[], float]
 
-    if TYPE_CHECKING:
-        def _restricted_bot(self, principal: Principal, from_bot: bool) -> bool: ...
 
-        def _tools(
-            self, principal: Principal, prompt: str, config: ChannelConfig | None, *, from_bot: bool = False,
-        ) -> ToolSelection: ...
+class IntakeAckStage:
+    def __init__(self, core: PipelineCore, options: AckOptions, shared: AckShared) -> None:
+        self._engine = core.engine
+        self._publisher = core.publisher
+        self._intake_ack = options.intake_ack
+        self._intake_ack_after_sec = options.intake_ack_after_sec
+        self._intake_ack_poll_sec = 1.0
+        self._main_ack = options.main_ack
+        self._ack_claims = options.ack_claims
+        self._basis = shared.basis
+        self._flow = shared.flow
+        self._origin_alive = shared.origin_alive
+        self._transcript_file = shared.transcript_file
+        self._now = shared.now
 
-    def _turn_basis(self, ctx: RequestContext) -> TurnBasis:
-        """Who asks, the tier, the tools and whether the turn can delegate.
-
-        The tier is worked out once: the note tells the model which tier it runs as and the
-        audit row keeps the same value. Whether the turn can delegate to Agent is part of the
-        instructions it is told, so it is settled before the instruction fingerprint.
-        """
-        # bot_id only when the event had one, so a person's turn calls the same way as before.
-        extra = {"bot_id": ctx.bot_id} if ctx.bot_id else {}
-        principal = self._access.principal_for(ctx.channel, ctx.user, ctx.ts, **extra)
-        config = self._channels.get(ctx.channel)
-        tier = turn_tier(
-            principal, config,
-            full_authority=self._access.is_full_authority(principal),
-            delegated=principal.delegated,
-            is_bot=self._restricted_bot(principal, ctx.from_bot),
-        ).value
-        tools = self._tools(principal, ctx.text, config, from_bot=ctx.from_bot)
-        return TurnBasis(principal, config, tier, tools, can_delegate(self._engine, tools))
-
-    def ack_target(self, ctx: RequestContext) -> AckTarget | None:
+    def target(self, ctx: RequestContext) -> AckTarget | None:
         """Where the first ack of `ctx` posts, or None when the worker would open no ack for it.
 
         Reads and posts nothing, so it can run in a process that only receives events.
         """
-        basis = self._turn_basis(ctx)
-        if self._flow.short_call_kind(ctx) or not self._intake_ack_applies(basis.tier, basis.config, basis.delegation):
+        basis = self._basis.resolve(ctx)
+        if self._flow.short_call_kind(ctx) or not self.applies(basis.tier, basis.config, basis.delegation):
             return None
         rich = channel_is_rich(basis.config)
         flat = reply_is_flat(basis.config, ctx.ts, ctx.thread_ts)
         publisher = self._publisher
         return AckTarget(post=lambda text: publisher.post_receipt(ctx.channel, ctx.thread_ts, text, rich, flat=flat))
 
-    def _intake_ack_watcher(self, turn: _Turn) -> IntakeAck | None:
+    def watcher(self, turn: _Turn) -> IntakeAck | None:
         """The ack watcher for this request, or None when it does not apply."""
         ctx, config, tier, delegation = turn.ctx, turn.config, turn.tier, turn.delegation
-        if short_call(turn.request.engine_env) or not self._intake_ack_applies(tier, config, delegation):
+        if short_call(turn.request.engine_env) or not self.applies(tier, config, delegation):
             return None
         checker = self._origin_alive
         engine, request = self._engine, turn.request
@@ -118,7 +86,7 @@ class IntakeAckStageMixin:
             return self._transcript_file(engine.serving_name(), request.session_id, turn.workdir)
 
         return IntakeAck(
-            transcript=transcript, read_main=self._main_ack_applies(tier, config, delegation),
+            transcript=transcript, read_main=self.main_applies(tier, config, delegation),
             post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
             start=turn.start, now=self._now, poll_sec=self._intake_ack_poll_sec,
             sources=self._flow.ack_sources(turn.tools),
@@ -131,14 +99,14 @@ class IntakeAckStageMixin:
         ctx = turn.ctx
         return lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat)
 
-    def _intake_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
+    def applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
         """Whether a turn opens an ack: a delegating turn on the work flow, where the channel allows it."""
         return bool(
             self._intake_ack and (config is None or config.intake_ack)
             and delegation and self._flow.applies(tier, config)
         )
 
-    def _main_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
+    def main_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
         """Whether this turn gets MAIN_ACK_NOTE and reads its `ACK:` line.
 
         The prompt and the watcher share this, so the rule is never given where nobody posts it.
@@ -146,10 +114,10 @@ class IntakeAckStageMixin:
         """
         return (
             self._main_ack and self._engine.serving_name() == "claude"
-            and self._intake_ack_applies(tier, config, delegation)
+            and self.applies(tier, config, delegation)
         )
 
-    def _retract_ack(self, turn: _Turn) -> int:
+    def retract(self, turn: _Turn) -> int:
         """Deletes the intake ack when the question is gone; returns how many.
 
         A deleted question leaves no reply, so the ack must not stay behind as

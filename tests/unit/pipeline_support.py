@@ -6,6 +6,7 @@ from typing import Any
 
 from slack_cli_agent.core.origin_probe import OriginCheck
 from slack_cli_agent.core.pipeline import RequestPipeline
+from slack_cli_agent.core.pipeline_ack import IntakeAckStage
 from slack_cli_agent.core.pipeline_env import EngineEnv
 from slack_cli_agent.core.pipeline_finish import FinishOutcomes
 from slack_cli_agent.core.pipeline_finish_review import FinishReview
@@ -14,10 +15,11 @@ from slack_cli_agent.core.pipeline_footer import TurnInspector
 from slack_cli_agent.core.pipeline_reply import ReplyStage
 from slack_cli_agent.core.pipeline_watch import WatchFollowUp
 from slack_cli_agent.core.present_people import PresentPeople
+from slack_cli_agent.core.turn_basis import TurnBasisResolver
 
 STAGES = (
-    EngineEnv, FinishOutcomes, FinishReview, OriginCheck, PresentPeople, ReplyStage, TurnFlow, TurnInspector,
-    WatchFollowUp,
+    EngineEnv, FinishOutcomes, FinishReview, IntakeAckStage, OriginCheck, PresentPeople, ReplyStage,
+    TurnBasisResolver, TurnFlow, TurnInspector, WatchFollowUp,
 )
 
 

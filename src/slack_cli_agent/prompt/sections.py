@@ -155,7 +155,7 @@ class CompositionContext:
     #: Subagent names the profile registers; FlowSection drops delegation lines naming others, () keeps all.
     workers: tuple[str, ...] = ()
     continuation: bool = False
-    #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
+    #: This turn posts the main model's `ACK:` line as its intake ack (IntakeAckStage.main_applies).
     main_ack: bool = False
     chat_level: str = "normal"
     silent_mark: str = SILENT_MARK

@@ -32,10 +32,10 @@ from .turn_state import _Draft, _Turn
 if TYPE_CHECKING:
     from ..observability.request_timing import RequestTiming
     from ..session.awaiting import AwaitingPort
-    from .pipeline_ack import TurnBasis
     from .pipeline_finish import FinishOutcomes
     from .pipeline_ports import AuditPort, ChannelLookupPort
     from .pipeline_reply import ReplyStage
+    from .turn_basis import TurnBasis, TurnBasisResolver
 
 FAST_PATH = "greeting"
 FALLBACK_KIND = "greeting_fallback"
@@ -54,6 +54,7 @@ def is_greeting_message(ctx: RequestContext) -> bool:
 class GreetingStageMixin:
     _audit: AuditPort
     _awaiting: AwaitingPort | None
+    _basis: TurnBasisResolver
     _channels: ChannelLookupPort
     _default_workdir: Path
     _greeting: Callable[[str], EngineResponse] | None
@@ -68,7 +69,6 @@ class GreetingStageMixin:
     _sessions: SessionManager
 
     if TYPE_CHECKING:
-        def _turn_basis(self, ctx: RequestContext) -> TurnBasis: ...
         def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey: ...
         def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome: ...
         def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
@@ -89,7 +89,7 @@ class GreetingStageMixin:
             return None
         start, mono_start = self._now(), self._monotonic()
         stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
-        basis = self._turn_basis(ctx)
+        basis = self._basis.resolve(ctx)
         key = self._session_key(ctx, scope_for(ctx.channel, basis.config))
         if not is_owner_dm_turn(basis.principal, ctx.channel) or self._owes_decision(ctx, key):
             return None

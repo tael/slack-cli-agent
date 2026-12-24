@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.tools import ToolPolicy
@@ -64,7 +65,7 @@ def test_application_assembles_config_tools_into_policy(tmp_path) -> None:
 
     assert policy.tool_list_for(general) == ("Read", "Grep")
     assert policy.tool_list_for(owner) == ("Read", "Grep", "Write", "Edit")
-    assert app.pipeline().tool_policy is policy
+    assert app.pipeline()._basis._tool_policy is policy
 
 
 def test_application_wires_per_channel_user_tools_into_policy(tmp_path) -> None:
@@ -109,7 +110,7 @@ def test_delegation_verdict_passes_request_message_ts_into_engine_request() -> N
         operator_tools=("Write", "mcp__jira__create_issue"),
     )
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=policy)
-    pipeline._access = Delegating()
+    swap(pipeline, access=Delegating())
 
     pipeline.handle(make_ctx(user="U_CTRL", ts="1700000009.000900"))
 
@@ -132,8 +133,8 @@ def test_delegation_turn_assembles_guideline_as_bot_speaker_and_operator() -> No
                              is_direct_message=False, is_controller=True, delegated=True)
 
     pipeline, parts = build_pipeline(responses=[ok_response()])
-    pipeline._access = Delegating()
-    pipeline._asker_is_bot = lambda user: False
+    swap(pipeline, access=Delegating())
+    swap(pipeline, asker_is_bot=lambda user: False)
 
     pipeline.handle(make_ctx(user="U_CTRL", ts="1700000009.000900"))
 
@@ -168,8 +169,8 @@ def test_controller_bot_gets_same_tools_as_general_user_without_delegation() -> 
         channels={"C1": ChannelConfig(channel_id="C1", name="테스트", operators=frozenset({"*"}))},
         tool_policy=policy,
     )
-    pipeline._access = _controller_access()
-    pipeline._asker_is_bot = lambda user: True
+    swap(pipeline, access=_controller_access())
+    swap(pipeline, asker_is_bot=lambda user: True)
 
     pipeline.handle(make_ctx(user="U_CTRL", from_bot=True))
 
@@ -193,7 +194,7 @@ def test_non_controller_bot_is_still_bot_grade() -> None:
         channels={"C1": ChannelConfig(channel_id="C1", name="테스트", operators=frozenset({"*"}))},
         tool_policy=policy,
     )
-    pipeline._asker_is_bot = lambda user: True
+    swap(pipeline, asker_is_bot=lambda user: True)
 
     pipeline.handle(make_ctx(user="U_OTHERBOT", from_bot=True))
 

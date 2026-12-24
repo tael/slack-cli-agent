@@ -397,7 +397,7 @@ def is_channel_operator(config: ChannelConfig | None, user: str, *, is_bot: bool
     if is_bot:
         # Only a bot the channel names in operator_bots; "*" never covers bots.
         return user in config.operator_bots
-    # A controller bot reaches here with is_bot=False (pipeline._restricted_bot
+    # A controller bot reaches here with is_bot=False (TurnBasisResolver._restricted_bot
     # treats it like a person), so a channel that names it only under
     # operator_bots must still count it.
     return "*" in config.operators or user in config.operators or user in config.operator_bots

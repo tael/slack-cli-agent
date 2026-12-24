@@ -16,7 +16,6 @@ from typing import Any, TypeVar
 
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.principal import Principal, TrustLevel, TurnTier
-from ..auth.tools import ToolPolicy
 from ..config.channel import (
     ChannelConfig,
     advisor_enabled,
@@ -70,7 +69,7 @@ from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
 from .mcp_routing import encode_servers, select_mcp_servers
 from .meta_turn import meta_turn_for
 from .origin_probe import OriginCheck
-from .pipeline_ack import IntakeAckStageMixin
+from .pipeline_ack import AckShared, AckTarget, IntakeAckStage
 from .pipeline_compose import compose_turn_prompt, continued
 from .pipeline_deps import (
     AckOptions,
@@ -118,6 +117,7 @@ from .present_people import PresentPeople
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .timeout_retry import RetryPolicy
+from .turn_basis import TurnBasisResolver
 from .turn_contention import RETRIEVAL_LOCK, TimedLock, turn_contention_fields
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
@@ -166,7 +166,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
 
 
 class RequestPipeline(
-    IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
+    WarmStageMixin, GreetingStageMixin,
 ):
     def __init__(
         self,
@@ -217,12 +217,6 @@ class RequestPipeline(
         self._asker_is_bot = people.asker_is_bot
         self._owner_elapsed_footer = facts.owner_elapsed_footer
         self._main_direct_reads = plan.main_direct_reads
-        self._transcript_file = plan.transcript_file
-        self._intake_ack = ack.intake_ack
-        self._intake_ack_after_sec = ack.intake_ack_after_sec
-        self._main_ack = ack.main_ack
-        self._ack_claims = ack.ack_claims
-        self._intake_ack_poll_sec = 1.0
         self._slow_reporter = inspect.slow_reporter
         self._request_timing = inspect.request_timing
         self._turn_tools = inspect.turn_tools
@@ -231,9 +225,7 @@ class RequestPipeline(
         self._blocked_selfheal = inspect.blocked_selfheal
         self._command_fail_notify = inspect.command_fail_notify
         self._linked_threads = people.linked_threads
-        self._origin_alive = delivery.origin_alive
         self._tool_post_merger = delivery.tool_post_merger
-        self._tool_policy = policy.tool_policy
         self._execution_policy = policy.execution_policy or ExecutionPolicy()
         self._readable_dirs = facts.readable_dirs
         self._response_archive = records.response_archive
@@ -246,6 +238,11 @@ class RequestPipeline(
         self._transcriber = delivery.transcriber
         self._people = PresentPeople(people.participants, seams.monotonic)
         self._flow = TurnFlow(core.engine, facts, plan, delivery.awaiting)
+        self._basis = TurnBasisResolver(core, policy.tool_policy, people.asker_is_bot)
+        self._ack = IntakeAckStage(core, ack, AckShared(
+            basis=self._basis, flow=self._flow, origin_alive=delivery.origin_alive,
+            transcript_file=plan.transcript_file, now=seams.now,
+        ))
         self._env = EngineEnv(
             core=core, facts=facts, policy=policy,
             shared=EnvShared(flow=self._flow, name_resolver=people.name_resolver, stage_spans=records.stage_spans),
@@ -302,12 +299,11 @@ class RequestPipeline(
         return self._audit
 
     @property
-    def tool_policy(self) -> ToolPolicy | None:
-        return self._tool_policy
-
-    @property
     def readable_dirs(self) -> tuple[Path, ...]:
         return self._readable_dirs
+
+    def ack_target(self, ctx: RequestContext) -> AckTarget | None:
+        return self._ack.target(ctx)
 
     @staticmethod
     def _attachment_dirs(ctx: RequestContext) -> tuple[Path, ...]:
@@ -323,38 +319,6 @@ class RequestPipeline(
             if parent not in dirs:
                 dirs.append(parent)
         return tuple(dirs)
-
-    def _restricted_bot(self, principal: Principal, from_bot: bool) -> bool:
-        """Whether this asker is a bot held to the bot tier.
-
-        A controller bot (profile controller_user_ids) is treated like an
-        ordinary user of the channel: the same operators list, "*" included,
-        the same tools and tier a person gets there. Only other bots stay on
-        the read-only bot tier.
-        A delegated turn is decided before this and keeps its own tier.
-        """
-        if principal.trust is TrustLevel.OWNER or principal.is_controller:
-            return False
-        return bool(from_bot or self._asker_is_bot(principal.user_id))
-
-    def _tools(
-        self, principal: Principal, prompt: str, config: ChannelConfig | None,
-        *, from_bot: bool = False,
-    ) -> ToolSelection:
-        if self._tool_policy is None:
-            return ToolSelection.unrestricted()
-        # The bot check only matters off the owner path: operators never
-        # names a bot. The event's bot_id decides first; the users_info lookup
-        # reads a failed call as "a person", so it only adds a bot the event
-        # did not mark.
-        is_bot = self._restricted_bot(principal, from_bot)
-        return ToolSelection.from_names(
-            self._tool_policy.tool_list_for(
-                principal, prompt=prompt, skills_enabled=bool(config and config.skills),
-                asker_is_bot=is_bot,
-            ),
-            lookups=self._tool_policy.lookups_for(principal, asker_is_bot=is_bot),
-        )
 
     def _progress_session(self, turn: _Turn) -> AbstractContextManager[None]:
         """The progress display for this request, or a pass-through when it has none."""
@@ -404,7 +368,7 @@ class RequestPipeline(
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
-        basis = self._turn_basis(ctx)
+        basis = self._basis.resolve(ctx)
         principal, config, tier, tools, delegation = basis
         model = self._access.model_for(principal)
         effort = self._access.effort_for(principal, ctx.text)
@@ -534,7 +498,7 @@ class RequestPipeline(
         # Covers the retry too: a new-session retry is the same wait for the
         # person watching, and closing the display between the two attempts
         # would read as the request having finished.
-        turn.ack = self._intake_ack_watcher(turn)
+        turn.ack = self._ack.watcher(turn)
         with self._progress_session(turn), turn.ack or nullcontext():
             self._invoke(turn)
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
@@ -728,7 +692,7 @@ class RequestPipeline(
             self._audit.record(
                 IncidentKind.ORIGIN_DELETED.value, channel=ctx.channel,
                 thread_ts=ctx.thread_ts, snippet=body[:300],
-                ack_retracted=self._retract_ack(turn),
+                ack_retracted=self._ack.retract(turn),
             )
             self._record(turn)
             return HandleOutcome(ok=True)
@@ -1235,7 +1199,7 @@ class RequestPipeline(
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=tuple(workers_of(self._engine)) if delegation else (),
-            main_ack=self._main_ack_applies(tier, config, delegation),
+            main_ack=self._ack.main_applies(tier, config, delegation),
             owner_top_level=self._reply.owner_top_level(ctx, principal),
             request_header=request_header,
             session_header=session_header,

@@ -196,7 +196,7 @@ class TestPipelineWiring:
         from test_intake_ack import TestPipeline
 
         pipeline, deps, _, order = TestPipeline()._pipeline(tmp_path, on=True)
-        pipeline._main_ack = main_ack
+        swap(pipeline, main_ack=main_ack)
 
         class _Engine(type(pipeline._engine)):  # type: ignore[misc]
             name = engine
@@ -248,5 +248,5 @@ class TestPipelineWiring:
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=main_ack, engine=engine)
         config = ChannelConfig(channel_id="C1", intake_ack=channel_on)
-        assert pipeline._main_ack_applies(TurnTier.OWNER, config, True) is expected
-        assert pipeline._main_ack_applies(TurnTier.OWNER, config, False) is False
+        assert pipeline._ack.main_applies(TurnTier.OWNER, config, True) is expected
+        assert pipeline._ack.main_applies(TurnTier.OWNER, config, False) is False

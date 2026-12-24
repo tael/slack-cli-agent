@@ -175,11 +175,10 @@ class TestWorkerPipeline:
             _haiku_posted(claims.for_request(ctx.channel, ctx.ts), ts="150.2")
         swap(pipeline, plan_gate_responses=3)
         let_delegate(pipeline)
-        pipeline._intake_ack = True
-        pipeline._intake_ack_after_sec = after_sec
-        pipeline._intake_ack_poll_sec = 0.01
-        pipeline._transcript_file = lambda *_a: _transcript(tmp_path)
-        pipeline._ack_claims = claims
+        swap(
+            pipeline, intake_ack=True, intake_ack_after_sec=after_sec, intake_ack_poll_sec=0.01,
+            transcript_file=lambda *_a: _transcript(tmp_path), ack_claims=claims,
+        )
         pipeline.handle(ctx)
         return deps
 

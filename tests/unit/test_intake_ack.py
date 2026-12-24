@@ -196,12 +196,11 @@ class TestPipeline:
         swap(pipeline, plan_gate_responses=3)
         if delegates:
             let_delegate(pipeline)
-        pipeline._intake_ack = on
-        pipeline._main_ack = True
         swap(pipeline, engine=_as_claude(pipeline._engine))
-        pipeline._intake_ack_after_sec = after
-        pipeline._intake_ack_poll_sec = 0.01
-        pipeline._transcript_file = locate
+        swap(
+            pipeline, intake_ack=on, main_ack=True, intake_ack_after_sec=after, intake_ack_poll_sec=0.01,
+            transcript_file=locate,
+        )
         runner = deps["runner"]
         original = runner.run
         order: list[str] = []
@@ -291,7 +290,7 @@ class TestPipeline:
     def test_the_previous_requests_ack_field_does_not_leak_into_the_next_request_row(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, says=ACK, engine_delay=0.0, after=5.0)
         pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
-        pipeline._intake_ack = False
+        swap(pipeline, intake_ack=False)
         deps["runner"]._responses.append(ok_response())
         pipeline.handle(make_ctx(user="UOWNER", text=REQUEST, ts="1700000002.000100", thread_ts="1700000002.000100"))
         first, second = deps["audit"].records

@@ -32,8 +32,8 @@ from .pipeline_flow import TurnFlow
 from .pipeline_ports import AdvisorEngine, ChannelListing
 
 if TYPE_CHECKING:
-    from .pipeline_ack import TurnBasis
     from .pipeline_deps import PipelineCore, ProfileFacts, TurnPolicy
+    from .turn_basis import TurnBasis
 
 # Same name as the pipeline module so log lines keep their %(name)s.
 log = logging.getLogger("slack_cli_agent.core.pipeline")

@@ -109,7 +109,7 @@ class TestIngressStart:
 def _pipeline(tmp_path: Path, channels: dict[str, ChannelConfig] | None, **knobs: Any) -> Any:
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path, channels=channels)
     swap(pipeline, plan_gate_responses=knobs.get("gate", 3))
-    pipeline._intake_ack = knobs.get("on", True)
+    swap(pipeline, intake_ack=knobs.get("on", True))
     if knobs.get("delegates", True):
         let_delegate(pipeline)
     return pipeline, deps
@@ -128,8 +128,8 @@ class TestApplicabilityMatchesTheWorker:
     ) -> None:
         pipeline, _deps = _pipeline(tmp_path, {"C1": channel} if channel else None, **knobs)
         ctx = make_ctx(user=user, text=REQUEST)
-        basis = pipeline._turn_basis(ctx)
-        worker_side = pipeline._intake_ack_applies(basis.tier, basis.config, basis.delegation)
+        basis = pipeline._basis.resolve(ctx)
+        worker_side = pipeline._ack.applies(basis.tier, basis.config, basis.delegation)
         assert (pipeline.ack_target(ctx) is not None) is worker_side
 
     def test_the_default_setup_has_a_target_and_it_posts_like_the_worker(self, tmp_path: Path) -> None:
@@ -146,13 +146,13 @@ class TestApplicabilityMatchesTheWorker:
         pipeline, _deps = _pipeline(tmp_path, None)
         ctx = make_ctx(user="UOWNER", text=text)
         assert (pipeline.ack_target(ctx) is not None) is acked
-        basis = pipeline._turn_basis(ctx)
+        basis = pipeline._basis.resolve(ctx)
         env = {SHORT_CALL_ENV: FEEDBACK} if not acked else {}
         turn = SimpleNamespace(
             ctx=ctx, config=basis.config, tier=basis.tier, delegation=basis.delegation, start=0.0,
             tools=basis.tools, workdir=tmp_path, request=SimpleNamespace(engine_env=env, session_id=""),
         )
-        assert (pipeline._intake_ack_watcher(turn) is not None) is acked
+        assert (pipeline._ack.watcher(turn) is not None) is acked
 
     def test_building_the_target_posts_and_reads_nothing(self, tmp_path: Path) -> None:
         pipeline, deps = _pipeline(tmp_path, None)
