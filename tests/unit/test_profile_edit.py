@@ -413,3 +413,33 @@ class TestReadOnlyFlag:
             set_value(path, "SCA_GEMINI_WORKER", "true")
         with pytest.raises(KeyRejected):
             get_value(path, "SCA_OTHER_FLAG")
+
+
+class TestNestedSecretsStayHidden:
+    @pytest.fixture
+    def nested(self, profile_dir: Path) -> Path:
+        data = _data(profile_dir)
+        options = data["primary_engine"]["options"]
+        options["box"] = [{"token": "fake-hidden", "label": "shown"}]
+        options["deep"] = {"items": [[{"password": "fake-hidden"}]]}
+        _file(profile_dir).write_text(json.dumps(data), encoding="utf-8")
+        return profile_dir
+
+    @pytest.mark.parametrize("key", ["primary_engine.options.box", "primary_engine.options.deep"])
+    def test_keyed_get_refuses_nested_secrets(self, nested: Path, key: str) -> None:
+        code, out = _run(nested, "get", key)
+        assert code == 2
+        assert "fake-hidden" not in out
+
+    def test_summary_drops_secret_keys_inside_lists(self, nested: Path) -> None:
+        text = json.dumps(summary(_file(nested)))
+        assert "fake-hidden" not in text
+        assert "shown" in text
+
+    def test_summary_output_is_redacted(self, profile_dir: Path) -> None:
+        data = _data(profile_dir)
+        data["primary_engine"]["options"]["note"] = "xoxb-" + "0" * 24
+        _file(profile_dir).write_text(json.dumps(data), encoding="utf-8")
+        code, out = _run(profile_dir, "get")
+        assert code == 0
+        assert "0" * 24 not in out

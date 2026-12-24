@@ -263,6 +263,14 @@ def restore(path: Path, name: str, *, now: datetime | None = None) -> EditResult
     return EditResult(name, _MISSING, _MISSING, backup, True)
 
 
+def _without_denied_keys(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _without_denied_keys(v) for k, v in value.items() if not _denied_segment(str(k))}
+    if isinstance(value, list):
+        return [_without_denied_keys(item) for item in value]
+    return value
+
+
 def _visible_options(options: Any, prefix: str) -> dict[str, Any]:
     shown: dict[str, Any] = {}
     if not isinstance(options, Mapping):
@@ -274,7 +282,7 @@ def _visible_options(options: Any, prefix: str) -> dict[str, Any]:
         if isinstance(value, Mapping):
             shown.update(_visible_options(value, key))
         else:
-            shown[key] = value
+            shown[key] = _without_denied_keys(value)
     return shown
 
 

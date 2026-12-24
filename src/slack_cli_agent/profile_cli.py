@@ -27,6 +27,7 @@ from .config.profile_edit import (
 from .config.settings_view import read_setting, readable_name
 from .core.errors import ConfigError
 from .core.owner_turn import owner_turn_refusal
+from .core.secrets import redact
 from .core.timezones import KST
 from .reliability.bootrecord import read_boot_record
 
@@ -118,7 +119,7 @@ class ProfileCommand(CliCommand):
     def _run(self, args: argparse.Namespace, path: Path, stdout: TextIO) -> int:
         if args.action == "get":
             if args.key is None:
-                print(json.dumps(summary(path), ensure_ascii=False, indent=2), file=stdout)
+                print(redact(json.dumps(summary(path), ensure_ascii=False, indent=2)), file=stdout)
             elif name := readable_name(args.key):
                 print("\n".join(_setting_report(path, name)), file=stdout)
             else:
