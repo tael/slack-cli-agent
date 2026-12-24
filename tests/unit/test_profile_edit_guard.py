@@ -69,7 +69,10 @@ def test_other_commands_pass(command: str) -> None:
     "slack-cli-agent profile get --profile shinji",
     "slack-cli-agent profile get --profile shinji --profile-dir /tmp/p",
     "slack-cli-agent profile get --profile shinji $KEY",
-    "slack-cli-agent profile get --profile shinji primary_engine.model && slack-cli-agent profile set --profile shinji a b",
+    (
+        "slack-cli-agent profile get --profile shinji primary_engine.model"
+        " && slack-cli-agent profile set --profile shinji a b"
+    ),
 ])
 def test_keyless_or_unsafe_get_stays_denied(command: str) -> None:
     result = _decide(command, _OTHER)
