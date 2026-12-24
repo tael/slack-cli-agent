@@ -24,6 +24,7 @@
 - 코드 테스트: `TESTING.md` 기준으로 unit/integration 을 돌린다. 버그 수정은 Red→Green 으로 한다
 - 직접 시뮬레이터 테스트: 실제 턴·시나리오를 재현하고 결과와 소요 시간을 기록한다. 슬랙 없이 운영과 같은 경로를 타는 `uv run --no-sync slack-cli-agent sim --profile <이름> "<요청>"` 을 쓴다
 - PR 본문에 `Closes #<이슈번호>` 와 2단 검증 결과를 적는다
+- PR 본문에 `담당:` 줄을 한 번 적는다. 신지가 올리면 `담당: shinji`, Claude Code 세션이 올리면 `담당: claude-code:<세션 ID 앞 8자>`(`${CLAUDE_CODE_SESSION_ID:0:8}`)로 적는다. 정체 알림은 여기 적힌 쪽에만 간다. 다른 쪽이 PR 을 이어받으면 이 줄을 고친다
 - 증빙 없는 PR 은 머지하지 않는다
 
 ## 4. 머지와 운영 동기화 확인
