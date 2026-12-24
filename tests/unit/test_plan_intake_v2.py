@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from planner_reply import plan_env, settle
+from planner_reply import settle
 from test_pipeline import build_pipeline, make_ctx, ok_response
 from test_plan_intake import BRANCH_PLAN, INTAKE, SHORT_PLAN
 
@@ -238,14 +238,6 @@ class TestPipelineV2:
         pipeline._plan_result = lambda engine, session, workdir=None: plan
         pipeline._plan_gate_responses = 3
         return pipeline, deps
-
-    def test_environment_loads_only_when_schema_is_2(self, tmp_path: Path) -> None:
-        for schema, expected in [(2, "2"), (1, None)]:
-            pipeline, _ = self._pipeline(tmp_path, None, schema)
-            assert plan_env(pipeline).get(ps.INTAKE_SCHEMA_ENV) == expected
-        pipeline, _ = self._pipeline(tmp_path, None, 2)
-        pipeline._plan_intake = False
-        assert ps.INTAKE_SCHEMA_ENV not in plan_env(pipeline)
 
     def test_audit_key_remains_in_v2_too(self, tmp_path: Path) -> None:
         inputs = [*V2["inputs"], {"name": "수신자", "value": "", "kind": "ask", "reason": "x"}]

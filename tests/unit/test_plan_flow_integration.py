@@ -57,14 +57,6 @@ def _child_env(request: EngineRequest) -> dict[str, Any]:
     return policy.build({"PATH": "/usr/bin", **request.engine_env})
 
 
-def test_owner_turn_receives_agents_and_plan_gate_together(tmp_path: Path) -> None:
-    owner, _ = _requests(tmp_path)
-    assert "Agent" in owner.tools.names
-    cmd = _engine().build_command(owner)
-    assert "--agents" in cmd
-    assert _child_env(owner).get(PLAN_GATE_ENV) == "3"
-
-
 def test_base_tools_turn_receives_neither(tmp_path: Path) -> None:
     _, base = _requests(tmp_path)
     assert "Agent" not in base.tools.names

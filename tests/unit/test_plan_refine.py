@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from planner_reply import pending, plan_env, settle
+from planner_reply import pending, settle
 from test_pipeline import build_pipeline
 from test_plan_intake import BASE_SHA, BRANCH_PLAN, INTAKE, _sha
 
@@ -127,30 +127,6 @@ class TestPipelineAndWiring:
         for key, value in attrs.items():
             setattr(pipeline, key, value)
         return pipeline
-
-    def test_when_off_the_environment_is_the_same_as_now(self, tmp_path: Path) -> None:
-        pipeline = self._pipeline(tmp_path)
-        assert plan_env(pipeline, tools=self.TOOLS) == {"PLAN_GATE": "3"}
-
-    def test_the_combined_mode_is_carried_in_the_environment(self, tmp_path: Path) -> None:
-        pipeline = self._pipeline(tmp_path, _plan_refine="combined")
-        assert plan_env(pipeline, tools=self.TOOLS)[ps.REFINE_ENV] == "combined"
-
-    @pytest.mark.parametrize("mode", ["separate", "bogus"])
-    def test_any_other_mode_is_not_loaded(self, tmp_path: Path, mode: str) -> None:
-        pipeline = self._pipeline(tmp_path, _plan_refine=mode)
-        assert ps.REFINE_ENV not in plan_env(pipeline, tools=self.TOOLS)
-
-    def test_origin_list_is_loaded_only_when_input_check_is_on(self, tmp_path: Path) -> None:
-        on = plan_env(self._pipeline(tmp_path, _plan_intake=True), tools=self.TOOLS)
-        assert json.loads(on[ps.SOURCES_ENV]) == ["Read", "mcp__slack__search"]
-        off = plan_env(self._pipeline(tmp_path), tools=self.TOOLS)
-        assert ps.SOURCES_ENV not in off
-
-    def test_does_not_load_the_source_list_if_there_are_no_tool_names(self, tmp_path: Path) -> None:
-        pipeline = self._pipeline(tmp_path, _plan_intake=True)
-        env = plan_env(pipeline, tools=ToolSelection.unrestricted())
-        assert ps.SOURCES_ENV not in env
 
     def test_config_default_is_turned_off(self) -> None:
         assert RuntimeSettings().plan_refine == ""

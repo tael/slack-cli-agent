@@ -154,7 +154,6 @@ class CompositionContext:
     delegation: bool = False
     #: Subagent names the profile registers; FlowSection drops delegation lines naming others, () keeps all.
     workers: tuple[str, ...] = ()
-    plan_agent: bool = False
     continuation: bool = False
     #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
     main_ack: bool = False

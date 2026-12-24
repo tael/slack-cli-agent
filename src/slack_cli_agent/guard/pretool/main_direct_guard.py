@@ -1,10 +1,10 @@
 """PreToolUse guard: on a delegating turn the main calls only workers.
 
 When the engine set AGENT_DELEGATION, every tool call the main makes other
-than Agent or Task is denied, whatever PLAN_GATE says, except a Read of an
+than Agent or Task is denied, except a Read of an
 image attached to the current request and, on a single-loop turn
 (guard/main_direct), the lookups a worker could make. A worker's own calls
-(hook input carries agent_id) and the nested planner and verifier sessions
+(hook input carries agent_id) and the nested verifier session
 are skipped. The main cannot simply be given ``--tools Agent``: Claude Code
 then refuses to start workers with zero tools.
 
@@ -23,16 +23,18 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, lite, lite_change, main_direct
+    from slack_cli_agent.guard import hookkit, main_direct
+    from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.posttool import parallel_nudge
-    from slack_cli_agent.guard.pretool import agent_cap, lite_counter
+    from slack_cli_agent.guard.pretool import agent_cap
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite, lite_change, main_direct
+    from slack_cli_agent.guard import hookkit, main_direct
+    from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.posttool import parallel_nudge
-    from slack_cli_agent.guard.pretool import agent_cap, lite_counter
+    from slack_cli_agent.guard.pretool import agent_cap
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "main_direct_guard"
@@ -85,7 +87,7 @@ _WRITE_WORDS = frozenset({
     "publish", "put", "react", "remove", "reply", "run", "send", "set", "submit", "type", "update", "upload", "write",
 })
 _NAME_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
-#: Command lines that change something outside, on top of the lists parallel_nudge and lite_counter hold.
+#: Command lines that change something outside, on top of the lists parallel_nudge and command_writes hold.
 _COMMAND_WRITES = re.compile(
     r"\bgh\s+(?:\S+\s+)?(?:create|edit|close|reopen|merge|comment|delete|review|ready|run|rerun|cancel|set|upload|sync"
     r"|enable|disable|transfer|lock|unlock|pin|unpin|develop|fork|rename|archive)\b"
@@ -140,38 +142,11 @@ def _workers(raw: str) -> str:
     return ", ".join(names) or "handoff"
 
 
-def _lite_read(call: hookkit.Call) -> bool:
-    """A read call of an unpromoted lite turn, within the lite tool limit.
-
-    lite_counter runs first and has counted this call, so the call over the
-    limit already finds the plan promoted and takes the normal path.
-    """
-    if lite_counter.lite_plan(call) is None:
-        return False
-    if call.tool_name == "Bash":
-        read = lite_counter.bash_read_only(str(call.tool_input.get("command") or ""))
-    else:
-        read = call.tool_name in lite_counter.READ_TOOLS
-    change = lite_counter.change_target(call) is not None
-    return read and lite.read_count(lite_counter.turn_id(call))["tool"] <= lite.tool_limit(change)
-
-
-def _change_call(call: hookkit.Call) -> bool:
-    """On a single-change turn: Read or Edit of the target itself, or the one loader-parse Bash line."""
-    target = lite_counter.change_target(call)
-    if target is None or lite.read_count(lite_counter.turn_id(call))["tool"] > lite_change.CHANGE_TOOL_LIMIT:
-        return False
-    if call.tool_name == "Bash":
-        command = str(call.tool_input.get("command") or "")
-        return lite_change.is_verify_command(command, target) and not lite_counter.bash_writes(command)
-    return lite_change.touches_target(call.tool_name, call.tool_input, target, lite_counter.cwd_of(call))
-
-
 def is_lookup(name: str, tool_input: Mapping[str, Any]) -> bool:
     if name == "Bash":
         command = str(tool_input.get("command") or "")
         return (
-            parallel_nudge.is_read(name, dict(tool_input)) and not lite_counter.bash_writes(command)
+            parallel_nudge.is_read(name, dict(tool_input)) and not bash_writes(command)
             and not _COMMAND_WRITES.search(command)
         )
     if name.startswith("mcp__"):
@@ -193,7 +168,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
         return None
-    if _attached_image_read(call) or _lite_read(call) or _change_call(call):
+    if _attached_image_read(call):
         return None
     single_loop = main_direct.enabled(env)
     capped = agent_cap.reached(call)
@@ -207,11 +182,6 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     workers = _workers(str(env.get(AGENT_DELEGATION_ENV, "")))
     reason = (DIRECT_REASON if single_loop else REASON).format(workers=workers)
-    target = lite_counter.change_target(call)
-    if target is not None:
-        reason += lite_change.DIRECT_REASON_TAIL.format(
-            path=lite_change.resolve(target.path), command=lite_change.verify_command(target),
-        )
     reason += _image_brief(call, workers)
     return hookkit.GuardResult(deny=reason, rule_id="main_direct", match=call.tool_name)
 

@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_engine_agents import OWNER_TOOLS
-from test_pipeline import build_pipeline, ok_response
 from test_plan_agent import PLAN
 from test_plan_prestart_hooks import (
     PLANNER_INPUT,
@@ -246,16 +244,6 @@ class TestDefaultStillWaits:
 
     def test_the_setting_defaults_to_wait(self) -> None:
         assert RuntimeSettings().plan_prestart_wait is True
-
-    @pytest.mark.parametrize(("wait", "sent"), [(True, None), (False, "1")])
-    def test_only_turning_it_off_reaches_the_turn_env(
-        self, tmp_path: Path, wait: bool, sent: str | None,
-    ) -> None:
-        pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-        pipeline._plan_gate_responses = 3
-        pipeline._can_delegate = lambda tools: True
-        pipeline._plan_prestart_wait = wait
-        assert pipeline._plan_gate_env("owner", None, OWNER_TOOLS).get(pa.NOWAIT_ENV) == sent
 
     def test_the_env_name_passes_the_engine_allow_list(self) -> None:
         assert pa.NOWAIT_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS

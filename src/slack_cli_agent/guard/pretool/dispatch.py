@@ -32,9 +32,7 @@ _PRETOOL = "slack_cli_agent.guard.pretool."
 #: in-memory checks come first; main_direct_guard, turn_budget and
 #: restart_guard deny before any guard touches the disk.
 ORDER: tuple[tuple[str, str, bool], ...] = (
-    # Counts and promotes a lite turn; never denies, and must run before main_direct_guard reads the plan.
-    ("lite_counter", _PRETOOL + "lite_counter", False),
-    # Next, so a main call gets one reason whichever guard would also deny it.
+    # First, so a main call gets one reason whichever guard would also deny it.
     ("main_direct_guard", _PRETOOL + "main_direct_guard", False),
     # Not Bash only: it also holds an Agent call back when the turn is nearly out of time.
     ("turn_budget", _PRETOOL + "turn_budget", False),
@@ -60,8 +58,6 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("serial_read_guard", _PRETOOL + "serial_read_guard", False),
     # Before the plan guards, so a vault call without a save request gets this reason first.
     ("vault_write_guard", _PRETOOL + "vault_write_guard", False),
-    # Before plan_agent_gate: a worker call on a single-change turn is turned back once.
-    ("plan_scope_guard", _PRETOOL + "plan_scope_guard", False),
     ("plan_agent_gate", _PRETOOL + "plan_agent_gate", False),
     ("plan_gate", _PRETOOL + "plan_gate", False),
     ("delegation_guard", _PRETOOL + "delegation_guard", False),

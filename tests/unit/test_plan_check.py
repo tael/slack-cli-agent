@@ -8,8 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from planner_reply import plan_env
-from test_pipeline import build_pipeline, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
@@ -271,11 +269,3 @@ class TestWiring:
     def test_engine_environment_allowlist(self):
         allowed = ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
         assert fr.PLAN_CHECK_ENV in allowed and fr.PLAN_CHECK_MAX_BLOCKS_ENV in allowed
-
-    def test_environment_loads_only_when_with_intake(self, tmp_path):
-        for intake, check, expected in [(True, True, "1"), (False, True, None), (True, False, None)]:
-            pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-            pipeline._plan_gate_responses = 3
-            pipeline._plan_intake = intake
-            pipeline._plan_intake_check = check
-            assert plan_env(pipeline).get(fr.PLAN_CHECK_ENV) == expected

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ..guard import main_direct, plan_agent
+from ..guard import main_direct
 from ..guard.plan_start import BRANCH_RULE, SHORT_RULE
 from .sections import CompositionContext, PromptSection, flow_applies
 
@@ -42,10 +42,6 @@ FLOW_MAIN_DIRECT_LINES = (
     "- 작업자 고르기\n"
 )
 _WORKER_LINE = re.compile(r'^\s+- .*subagent_type="\w+"')
-
-#: Slot in flow_note.md for PLANNER_FIRST_LINE; a state-dir copy without it gets the line appended.
-PLANNER_SLOT = "PLANNER_FIRST"
-PLANNER_FIRST_LINE = plan_agent.PLANNER_FIRST_LINE
 
 #: Type lines of the flow note (package or state-dir copy) rewritten from the
 #: planner's own definitions, so a copy cannot keep an older meaning of short.
@@ -86,12 +82,8 @@ def single_loop_lines(delegation_note: str) -> str:
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
-    The note tells the model to follow the plan the planner subagent makes
-    (guard/plan_agent) and plan_gate injects, and hands
-    every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
-    delegation lines (flow_delegation_note.md) only on a turn whose tool list
-    has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
-    the same flow_applies.
+    The delegation lines (flow_delegation_note.md) are given only on a turn whose
+    tool list has Agent or Task (ctx.delegation).
     `enabled` comes from the profile setting `plan_flow`, `main_direct` from `main_direct_reads`.
     """
 
@@ -117,13 +109,6 @@ class FlowSection(PromptSection):
             lines = single_loop_lines(lines)
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
-        slot = f"<<{PLANNER_SLOT}>>\n"
-        if not ctx.plan_agent:
-            note = note.replace(slot, "")
-        elif slot in note:
-            note = note.replace(slot, PLANNER_FIRST_LINE)
-        else:
-            note = note.rstrip("\n") + "\n" + PLANNER_FIRST_LINE
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 
@@ -147,7 +132,7 @@ class MainAckSection(PromptSection):
 #: What a resumed auto-resume turn is told: no new plan, no repeated delegation.
 CONTINUATION_NOTE = (
     "\n\n이번 턴은 직전 턴이 남긴 일을 이어받는 자동 이어받기 턴이다.\n"
-    "- 계획을 새로 세우지 않는다. planner 를 부르지 않는다\n"
+    "- 계획을 새로 세우지 않는다.\n"
     "- 직전 턴에서 이미 끝난 조회·위임 결과는 이 대화 위에 있다. "
     "같은 작업자나 같은 조회를 다시 시작하지 않고 그 결과를 그대로 쓴다\n"
     "- 남은 일은 직전 답이 미룬 항목과 아직 끝나지 않은 갈래다. 하나도 빠뜨리지 않고 그것만 한다\n"

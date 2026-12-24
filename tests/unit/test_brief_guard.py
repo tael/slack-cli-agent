@@ -83,14 +83,6 @@ def test_planner_worker_and_non_agent_calls_are_not_judged(tmp_path: Path) -> No
     assert turn.check("probe", NO_TARGET, tool_name="Read") is None
 
 
-def test_reason_lists_plan_sources(tmp_path: Path) -> None:
-    turn = _Turn(tmp_path)
-    plan = {"status": "ok", "finished_at": 1e12, "branches": [{"source": "channels.json"}, {"source": "channel.py"}]}
-    Path(str(turn.path) + ".plan.json").write_text(json.dumps(plan), encoding="utf-8")
-    result = turn.check("analyst", NO_TARGET)
-    assert result is not None and result.deny and "계획의 원천: channels.json / channel.py" in result.deny
-
-
 def test_replayed_probe_prompt_of_session_b6663223_is_denied_for_the_stop_condition(tmp_path: Path) -> None:
     # It named files, but only a time limit bounded it.
     assert brief_guard.has_target(PROBE_1219)

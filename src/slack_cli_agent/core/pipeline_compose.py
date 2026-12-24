@@ -49,4 +49,4 @@ def continued(composition: CompositionContext, ctx: RequestContext, resumed: boo
     """An auto-resume turn on its own session is told to go on, not to plan again."""
     if not (resumed and is_continuation(ctx)):
         return composition
-    return replace(composition, continuation=True, plan_agent=False)
+    return replace(composition, continuation=True)

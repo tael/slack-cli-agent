@@ -18,12 +18,11 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.markers import strip_control_tags, strip_plan_blocks
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.guard_hooks import guard_hook_settings
-from slack_cli_agent.engine.tool_selection import ToolSelection
-from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps
+from slack_cli_agent.guard.plan_agent import PLANNER_FIRST_LINE
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
-from slack_cli_agent.prompt.flow_sections import PLANNER_FIRST_LINE, PLANNER_SLOT, FlowSection
+from slack_cli_agent.prompt.flow_sections import FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (
     FLOW_TIERS,
@@ -70,33 +69,6 @@ class TestFlowSection:
         assert settings.plan_flow is True
         assert settings.plan_gate_responses == 3
         assert RuntimeSettings().override({"plan_flow": False}).plan_flow is False
-
-    def test_planner_first_line_only_on_a_planner_turn(self) -> None:
-        library = PromptLibrary(Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts")
-        off = FlowSection().render(_ctx(delegation=True, library=library))
-        on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
-        assert PLANNER_FIRST_LINE not in off and f"<<{PLANNER_SLOT}>>" not in off
-        assert on.count(PLANNER_FIRST_LINE) == 1
-        assert on.replace(PLANNER_FIRST_LINE, "") == off
-
-    def test_planner_first_line_is_appended_to_a_note_without_the_slot(self, tmp_path: Path) -> None:
-        source = Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts"
-        for item in source.iterdir():
-            if item.is_file():
-                (tmp_path / item.name).write_text(item.read_text(encoding="utf-8"), encoding="utf-8")
-        note = tmp_path / "flow_note.md"
-        note.write_text(
-            note.read_text(encoding="utf-8").replace(f"<<{PLANNER_SLOT}>>\n", ""), encoding="utf-8",
-        )
-        library = PromptLibrary(tmp_path)
-        off = FlowSection().render(_ctx(delegation=True, library=library))
-        on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
-        assert PLANNER_FIRST_LINE not in off
-        assert on.count(PLANNER_FIRST_LINE) == 1
-
-    def test_planner_first_line_has_one_source_and_lets_short_requests_skip(self) -> None:
-        assert PLANNER_FIRST_LINE is pa.PLANNER_FIRST_LINE
-        assert "short" in PLANNER_FIRST_LINE and 'subagent_type="planner"' in PLANNER_FIRST_LINE
 
     def test_contains_five_steps_plan_form_and_delegation(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
@@ -395,49 +367,6 @@ class TestPlanBlockStrip:
         assert dropped == ["[계획]", "[[ASK]]"]
 
 
-
-
-class TestPipelinePlanGateEnv:
-    _TOOLS = ToolSelection.allow(["Agent", "Read"])
-
-    def _pipeline(self, tmp_path: Path, responses: int, delegates: bool = True) -> Any:
-        from test_pipeline import build_pipeline, ok_response
-
-        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-        pipeline._plan_gate_responses = responses
-        pipeline._can_delegate = lambda _tools: delegates
-        return pipeline, deps
-
-    def test_carries_only_in_the_tier_where_the_flow_applies(self, tmp_path: Path) -> None:
-        from slack_cli_agent.config.channel import ChannelConfig
-
-        pipeline, _ = self._pipeline(tmp_path, 3)
-        env = pipeline._plan_gate_env
-        work = ChannelConfig("C1")
-        assert env("owner", work, self._TOOLS)["PLAN_GATE"] == "3"
-        assert env("operator", None, self._TOOLS)["PLAN_GATE"] == "3"
-        assert env("read", work, self._TOOLS) == {}
-        assert env("bot", work, self._TOOLS) == {}
-        assert env("owner", ChannelConfig("C1", chat="active"), self._TOOLS) == {}
-        assert env("owner", ChannelConfig("C1", mode="chat"), self._TOOLS) == {}
-
-    def test_0_means_not_loaded(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, 0)
-        assert pipeline._plan_gate_env("owner", None, self._TOOLS) == {}
-
-    def test_a_turn_that_cannot_delegate_runs_without_a_plan(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, 3, delegates=False)
-        assert pipeline._plan_gate_env("owner", None, self._TOOLS) == {}
-        assert pipeline._plan_gate_env("owner", None) == {}
-
-    @pytest.mark.parametrize(("user", "expected"), [("UOWNER", True), ("U2", False)])
-    def test_reflected_in_request_engine_environment(self, tmp_path: Path, user: str, expected: bool) -> None:
-        from test_pipeline import make_ctx
-
-        pipeline, deps = self._pipeline(tmp_path, 3)
-        pipeline.handle(make_ctx(channel="C1", user=user))
-        call = deps["runner"].calls[0]
-        assert ("PLAN_GATE" in call.engine_env) is expected
 
 
 class TestDoneWhen:

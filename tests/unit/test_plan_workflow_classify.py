@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from planner_reply import plan_env, settle
+from planner_reply import settle
 from test_application import FakeSlackClient, write_profile
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
@@ -324,23 +324,6 @@ class TestAuditFields:
 
 
 class TestPipelineEnv:
-    def test_carries_them_in_the_environment_as_json_when_there_are_candidates(self, tmp_path: Path) -> None:
-        pipeline, _, _ = _pipeline(tmp_path, None)
-        pipeline._plan_gate_responses = 3
-        env = plan_env(pipeline)
-        assert json.loads(env[ps.WORKFLOWS_ENV]) == CANDIDATES
-        assert env["PLAN_GATE"] == "3"
-
-    def test_does_not_load_on_turn_with_plan_flow_off(self, tmp_path: Path) -> None:
-        pipeline, _, _ = _pipeline(tmp_path, None)
-        pipeline._plan_gate_responses = 0
-        assert plan_env(pipeline) == {}
-
-    def test_carries_only_plan_gate_when_there_are_no_candidates(self, tmp_path: Path) -> None:
-        pipeline, _, _ = _pipeline(tmp_path, None, candidates={})
-        pipeline._plan_gate_responses = 3
-        assert ps.WORKFLOWS_ENV not in plan_env(pipeline) and plan_env(pipeline)["PLAN_GATE"] == "3"
-
     def test_is_in_engine_environment_allowlist(self) -> None:
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 

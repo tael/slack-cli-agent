@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from planner_reply import plan_env, settle
+from planner_reply import settle
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -61,39 +61,6 @@ class TestNoExternalSystemNames:
 
     def test_source_list_section_prohibits_names_outside_list_in_ack(self) -> None:
         assert "목록에 없는 시스템 이름은 ack 에도 적지 않는다" in ps.sources_section(["Read"])
-
-
-class TestPlanSourcesEnv:
-    def _pipeline(self, tmp_path: Path, skills_dir: Path | None) -> Any:
-        from slack_cli_agent.engine.tool_selection import ToolSelection
-
-        pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-        pipeline._plan_intake = True
-        pipeline._plan_gate_responses = 3
-        pipeline._plan_skills_dir = skills_dir
-        return pipeline, ToolSelection.allow(["Agent", "Read", "vault"])
-
-    def test_skill_name_is_loaded_after_tool_name_without_duplicates(self, tmp_path: Path) -> None:
-        for name in ("vault", "browser"):
-            (tmp_path / "skills" / name).mkdir(parents=True)
-            (tmp_path / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
-        pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
-        env = plan_env(pipeline, tools=tools)
-        assert json.loads(env[ps.SOURCES_ENV]) == ["Agent", "Read", "vault", "browser"]
-
-    def test_skill_names_reach_the_hooks_without_steps(self, tmp_path: Path) -> None:
-        from slack_cli_agent.guard.pretool import plan_gate
-
-        (tmp_path / "skills" / "google-calendar").mkdir(parents=True)
-        (tmp_path / "skills" / "google-calendar" / "SKILL.md").write_text("---\nname: google-calendar\n---\n")
-        pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
-        env = plan_env(pipeline, tools=tools)
-        assert plan_gate.skill_names(env) == {"google-calendar"}
-
-    def test_only_tool_names_are_loaded_when_skill_directory_missing(self, tmp_path: Path) -> None:
-        pipeline, tools = self._pipeline(tmp_path, None)
-        env = plan_env(pipeline, tools=tools)
-        assert json.loads(env[ps.SOURCES_ENV]) == ["Agent", "Read", "vault"]
 
 
 class TestSwitchOffIsUnchanged:
@@ -181,18 +148,6 @@ class TestPipeline:
         pipeline._plan_workflows = dict(workflows or {})
         pipeline._plan_result = lambda engine, session, workdir=None: plan
         return pipeline, deps
-
-    def test_loads_1_into_the_environment(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, None)
-        pipeline._plan_gate_responses = 3
-        env = plan_env(pipeline)
-        assert (env["PLAN_GATE"], env[ps.INTAKE_ENV]) == ("3", "1")
-
-    def test_when_off_it_is_not_loaded_into_the_environment(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, None, intake=False)
-        pipeline._plan_gate_responses = 3
-        env = plan_env(pipeline)
-        assert env["PLAN_GATE"] == "3" and ps.INTAKE_ENV not in env
 
     def test_remains_in_the_row_even_without_a_workflow_candidate(self, tmp_path: Path) -> None:
         pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE})

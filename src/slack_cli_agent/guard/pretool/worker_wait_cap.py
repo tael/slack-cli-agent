@@ -26,11 +26,11 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit
-    from slack_cli_agent.guard.pretool import lite_counter
+    from slack_cli_agent.guard.command_writes import is_write_call
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
-    from slack_cli_agent.guard.pretool import lite_counter
+    from slack_cli_agent.guard.command_writes import is_write_call
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "worker_wait_cap"
@@ -98,7 +98,7 @@ def started_and_wrote(path: Path) -> tuple[float | None, bool]:
         if started is None:
             started = _stamp(record)
         wrote = wrote or any(
-            lite_counter.is_write_call(str(use.get("name") or ""), use.get("input") or {})
+            is_write_call(str(use.get("name") or ""), use.get("input") or {})
             for use in _tool_uses(record)
         )
     return started, wrote
@@ -111,7 +111,7 @@ def cut(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> int | Non
         return None
     if str(data.get("agent_type") or "") not in READ_ONLY_TYPES:
         return None
-    if lite_counter.is_write_call(call.tool_name, call.tool_input):
+    if is_write_call(call.tool_name, call.tool_input):
         return None
     path = worker_transcript(data)
     if path is None:

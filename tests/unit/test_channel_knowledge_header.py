@@ -158,7 +158,6 @@ def _variants() -> dict[str, dict[str, Any]]:
         "unaddressed": {"unaddressed": True},
         "reach": {"turn_reads_only": True, "turn_acting_tools": ("Bash",)},
         "no_delegation": {"delegation": False},
-        "plan_agent": {"plan_agent": True},
         "advisor": {"advisor_enabled": True},
         "rich": {"is_rich": True},
         "main_ack": {"main_ack": True},

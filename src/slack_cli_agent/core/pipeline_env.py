@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -10,7 +9,6 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..auth.policy import EFFORT_LEVELS
 from ..config.channel import (
     ChannelConfig,
     advisor_enabled,
@@ -25,24 +23,10 @@ from ..guard import main_direct
 from ..guard import pending_ledger as _ledger
 from ..guard.delegation import AGENT_DELEGATION_ENV
 from ..guard.finish_env_diff import VERIFY_ONE_BLOCK_TIERS
-from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
-from ..guard.lite import LITE_OPEN_ENV
-from ..guard.lite_change import OWNER_TIERS
+from ..guard.finish_review import VERIFY_MAX_BLOCKS_ENV
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
-from ..guard.plan_agent import EFFORT_ENV as PLAN_EFFORT_ENV
-from ..guard.plan_agent import NOWAIT_ENV as PLAN_NOWAIT_ENV
-from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
-from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
-from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
-from ..guard.plan_start import REFINE_MODES as PLAN_REFINE_MODES
-from ..guard.plan_start import SOURCES_ENV as PLAN_SOURCES_ENV
-from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
-from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
-from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
 from ..guard.pretool.main_direct_guard import ATTACHED_IMAGES_ENV, attached_images_value
-from ..guard.pretool.plan_gate import INTAKE_INJECT_ENV, PLAN_GATE_ENV
-from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
 from ..guard.short_call import SHORT_CALL_ENV
 from ..guard.short_call import kind as short_kind
 from ..guard.steering import ELIGIBLE_TIERS as STEERING_TIERS
@@ -75,14 +59,6 @@ _PEOPLE_MEMO_SEC = 10.0
 
 _People = tuple[tuple[str, str], ...]
 _PeopleKey = tuple[str, str, str]
-
-
-def _plan_effort_env(effort: str) -> dict[str, str]:
-    return {PLAN_EFFORT_ENV: effort} if effort in EFFORT_LEVELS else {}
-
-
-def _plan_nowait_env(wait: bool) -> dict[str, str]:
-    return {} if wait else {PLAN_NOWAIT_ENV: "1"}
 
 
 def _gemini_shadow_env(text: str) -> dict[str, str]:
@@ -236,96 +212,34 @@ class EngineEnvMixin:
         return {STEERING_INBOX_ENV: str(inbox_file(self._steering_dir, fence.job_id))}
 
     def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
-        """PLAN_GATE is positive and FlowSection applies (same flow_applies)."""
+        """The flow is on for the profile and FlowSection applies (same flow_applies)."""
         chat = config is not None and (config.chat == "active" or config.mode == "chat")
         return self._plan_gate_responses > 0 and flow_applies(tier, chat=chat)
 
-    def _planner_bypassed(self, tier: str, delegation: bool) -> bool:
-        """A single-loop turn without plan steps runs no planner: one rule for the env and the prompt."""
-        return not self._plan_steps and main_direct.applies(self._main_direct_reads, tier, delegation)
-
-    def _planner_named(self, tier: str, config: ChannelConfig | None) -> bool:
-        """The prompt of a delegating turn tells the main to call the planner first."""
-        return self._plan_flow_on(tier, config) and not self._planner_bypassed(tier, True)
-
-    def _plan_gate_applies(
-        self, tier: str, config: ChannelConfig | None, tools: ToolSelection | None,
-        routed: tuple[RequestContext, bool] | None,
-    ) -> bool:
-        """A continuation that resumes its session goes on under the earlier plan: no gate, no planner call.
-
-        A new session holds none of that work, so it plans as any turn does. A step ledger keeps the
-        flow on: its approval gate follows the turn that wrote it.
-        """
-        if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
-            return False
-        return self._plan_steps or routed is None or not (routed[1] and is_continuation(routed[0]))
-
-    def _plan_gate_env(
+    def _flow_env(
         self,
         tier: str,
         config: ChannelConfig | None,
         tools: ToolSelection | None = None,
         routed: tuple[RequestContext, bool] | None = None,
     ) -> dict[str, str]:
-        """PLAN_GATE and the planner's parameters; {} (no plan) on a turn that cannot delegate.
+        """What the hooks read on a delegating turn of the plan flow: whether it is a short call.
 
-        `routed` is the request and whether its session resumes; with it, a workflow the profile
-        activated adds the env of its existing path (routing/route_activation)."""
-        if not self._plan_gate_applies(tier, config, tools, routed):
+        `routed` is the request and whether its session resumes. A continuation that resumes
+        its session is never a short call.
+        """
+        if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
             return {}
-        if self._planner_bypassed(tier, True):
-            # Everything else here is read by the planner or against its plan file.
-            return self._short_call_env(routed)
-        env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
-        env.update(self._short_call_env(routed))
-        env.update(_plan_effort_env(self._plan_effort))
-        env.update(_plan_nowait_env(self._plan_prestart_wait))
-        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
-        # Installed skills are sources too; without them the planner names systems it cannot reach.
-        sources = self._plan_sources(tools, skills)
-        if self._plan_workflows:
-            env[PLAN_WORKFLOWS_ENV] = json.dumps(self._plan_workflows, ensure_ascii=False)
-        if self._plan_intake:
-            env[PLAN_INTAKE_ENV] = "1"
-            if self._plan_intake_schema == 2:
-                env[PLAN_INTAKE_SCHEMA_ENV] = "2"
-            if self._plan_intake_inject:
-                env[INTAKE_INJECT_ENV] = "1"
-            if self._plan_intake_check:
-                env[PLAN_CHECK_ENV] = "1"
-            if self._plan_output_check in PLAN_OUTPUT_MODES:
-                env[PLAN_OUTPUT_CHECK_ENV] = self._plan_output_check
-        if self._lite_open:
-            env[LITE_OPEN_ENV] = "1"
-        if tier in OWNER_TIERS:
-            env.update(self._lite_env)
-        if routed is not None and self._route_activation.workflows:
-            ctx, resumed = routed
-            env.update(self._route_activation.env(
-                self._route_shadow_fields(ctx, resumed), ctx.text, owner=tier in OWNER_TIERS,
-            ))
-        if self._plan_refine in PLAN_REFINE_MODES:
-            env[PLAN_REFINE_ENV] = self._plan_refine
-        env.update(self._plan_steps_env(skills))
-        if sources and (self._plan_intake or self._plan_steps):
-            env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
-        if skills:
-            env[PLAN_SKILL_NAMES_ENV] = json.dumps([s["name"] for s in skills], ensure_ascii=False)
-        return env
-
-    def _plan_steps_env(self, skills: list[dict[str, str]]) -> dict[str, str]:
-        if not self._plan_steps:
+        if routed is not None and routed[1] and is_continuation(routed[0]):
             return {}
-        listed = [{"name": s["name"], "description": s["description"]} for s in skills]
-        return {PLAN_STEPS_ENV: "1", PLAN_SKILLS_ENV: json.dumps(listed, ensure_ascii=False)}
+        return self._short_call_env(routed)
 
     def _short_call_env(self, routed: tuple[RequestContext, bool] | None) -> dict[str, str]:
         kind = self._short_call_kind(routed[0]) if routed is not None else ""
         return {SHORT_CALL_ENV: kind} if kind else {}
 
     def _short_call_kind(self, ctx: RequestContext) -> str:
-        """"" keeps the planner, as does a message that may answer the bot's pending question or carries files."""
+        """"" is an ordinary request, as is a message that may answer the bot's pending question or carries files."""
         kind = "" if ctx.files else short_kind(ctx.text, self._call_names)
         if not kind or self._awaiting is None:
             return kind
@@ -341,12 +255,10 @@ class EngineEnvMixin:
         return self._plan_sources(tools, skills)
 
     def _delegation_env(self, tools: ToolSelection, tier: str = "") -> dict[str, str]:
-        """AGENT_DELEGATION for the guard hooks and the planner, set when
-        _can_delegate, and MAIN_DIRECT_ENV on a single-loop turn. Independent of PLAN_GATE."""
+        """AGENT_DELEGATION for the guard hooks, set when _can_delegate, and
+        MAIN_DIRECT_ENV on a single-loop turn."""
         if not self._can_delegate(tools):
             return {}
-        # The names let the planner offer only workers this profile registers
-        # (plan_start.registered_workers).
         agents = self._workers()
         env = {AGENT_DELEGATION_ENV: ",".join(agents) or "1"}
         if main_direct.applies(self._main_direct_reads, tier, True):
