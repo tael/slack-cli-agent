@@ -220,9 +220,8 @@ class ReviewWiring:
                 is_rich=channel_is_rich(config),
                 chat_level=config.chat if config else "normal",
                 authority_granted=app.access_policy.is_full_authority(reviewer),
-                # Same rule as an owner turn on the normal path (pipeline.py
-                # _compose_system_prompt), so a review sees the domain facts
-                # the reviewed conversation saw.
+                # Same rule as an owner turn on the normal path (TurnComposition),
+                # so a review sees the domain facts the reviewed conversation saw.
                 include_domain=domain_applies(
                     config.workdir if config else None, Path.home()
                 ),

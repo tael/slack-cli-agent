@@ -96,5 +96,5 @@ SYSTEM_PROMPT_RESET_NOTE = (
 
 def with_request_header(header: str, prompt: str) -> str:
     """The user prompt with this request's values in front, or as is when
-    there are none (RequestPipeline._compose_system_prompt)."""
+    there are none (compose_turn_prompt)."""
     return f"{header}\n\n{prompt}" if header else prompt
