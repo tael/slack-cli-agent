@@ -12,7 +12,7 @@ def test_drafts_round_trip_and_lookup(tmp_path):
     assert finish_hook._read_state(path) == {}
 
     answer = "원천은 DATAMART.ORDERS 이고\n건수는 12건임"
-    state = finish_hook._next_state({}, RewriteBudget(), BLOCK, answer, frozenset())
+    state = finish_hook._next_state({}, RewriteBudget(), BLOCK, answer)
     finish_hook._write_state(path, state)
 
     drafts = finish_hook._strings(finish_hook._read_state(path)["drafts"])
@@ -75,12 +75,12 @@ def test_state_counts_each_blocking_rule_and_keeps_its_repeat_filters():
     gave_up = StopDecision(action="block", findings=(Finding("gave_up", "x", "g"),))
     verify = StopDecision(action="block", findings=(Finding("verify", "근거 없는 문장 (이유)", "g"),))
 
-    first = finish_hook._next_state({}, RewriteBudget(), gave_up, "첫 초안", frozenset({"기준 A"}))
+    first = finish_hook._next_state({}, RewriteBudget(), gave_up, "첫 초안")
     second = finish_hook._next_state(
-        first, finish_hook._budget_from(first, {}), verify, "둘째 초안", frozenset({"기준 B"}),
+        first, finish_hook._budget_from(first, {}), verify, "둘째 초안",
     )
 
-    assert first["spent"] == 1 and first["by_rule"] == {"gave_up": 1} and first["plan_keys"] == []
+    assert first["spent"] == 1 and first["by_rule"] == {"gave_up": 1}
     assert second["spent"] == 2 and second["by_rule"] == {"gave_up": 1, "verify": 1}
     assert second["flagged"] == ["근거 없는 문장"] and len(second["drafts"]) == 2
 

@@ -71,11 +71,6 @@ class Call:
             self._records = read_records(str(path))
         return self._records
 
-    def forget_records(self) -> None:
-        """Called by a guard about to wait, so no later guard judges on a read
-        taken before the wait."""
-        self._records = None
-
 
 Check = Callable[[Call], "GuardResult | None"]
 
@@ -179,7 +174,7 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
     """Run ``guards`` in order and return the PreToolUse reply, or None.
 
     The first deny wins and later guards do not run. Context injected by an
-    earlier guard rides on that deny: a guard such as plan_gate injects once
+    earlier guard rides on that deny: a guard may inject once
     per request, so dropping it would lose it for the whole request. A
     rewrite's input and its context are dropped on a deny. A guard that
     raises is logged and skipped, so its error never blocks the tool.

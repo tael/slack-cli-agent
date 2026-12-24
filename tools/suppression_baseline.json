@@ -128,7 +128,7 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/guard/finish_review.py::noqa:BLE001": {
-    "total": 3,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/guard/hookkit.py::noqa:BLE001": {
@@ -139,19 +139,7 @@
     "total": 6,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/guard/plan_prestart.py::noqa:BLE001": {
-    "total": 2,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/guard/posttool/parallel_nudge.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/guard/posttool/plan_agent_result.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/guard/pretool/plan_gate.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },
@@ -656,18 +644,6 @@
     "unreasoned": 4
   },
   "tests/unit/test_pipeline_tool_post_skip.py::type-ignore:attr-defined": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_check.py::type-ignore:attr-defined": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_flow.py::type-ignore:arg-type": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_plan_output_check.py::type-ignore:attr-defined": {
     "total": 1,
     "unreasoned": 1
   },

@@ -4,11 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.config.planner_workers import MEANS_RULE
-from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.prompt.library import PACKAGE_DEFAULTS_DIR, PromptLibrary
 from slack_cli_agent.prompt.owner_rules import COMPLETION_GOAL_RULE, INTERNAL_SPEC_RULE
 from slack_cli_agent.prompt.sections import OWNER_SELF_RESOLVE, CompositionContext, GoalSection, OwnerNoteSection
@@ -72,19 +68,3 @@ def test_closing_question_rule_excepts_completion_goal_reports() -> None:
     assert "완료형 목표" in text
     assert "머지 순서를 묻는 질문으로 끝내지 않는다" in text
     assert "완료형 목표" not in _asset("slack_format_plain")
-
-
-@pytest.mark.parametrize("delegation", [False, True])
-def test_planner_asks_a_verification_means_per_branch_and_condition(delegation: bool) -> None:
-    text = ps.planner_prompt(delegation)
-    assert MEANS_RULE in text
-    assert "returns 에 그 결과를 확인한 수단" in text
-    assert "done_when 조건마다 확인 수단" in text
-
-
-def test_planner_means_rule_leaves_short_and_lite_unchanged() -> None:
-    assert "branch, explore 이면" in MEANS_RULE
-    assert "lite, short 는 붙이지 않는다" in MEANS_RULE
-    text = ps.planner_prompt(False)
-    assert "short 이면 빈 배열이다" in text
-    assert "branches 는 0-1개다" in text

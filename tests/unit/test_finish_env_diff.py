@@ -42,9 +42,6 @@ class TestEnvDifferences:
 
     def test_rule_cap_direction(self) -> None:
         assert _diffs({"SCA_FINISH_VERIFY_MAX_BLOCKS": "3"}) == {"cap:verify": ("none", "3", True)}
-        assert _diffs({"SCA_PLAN_CHECK_MAX_BLOCKS": "0"}) == {
-            "cap:plan_check": ("1", "0", True), "cap:plan_output": ("1", "0", True),
-        }
 
     def test_the_verify_cap_the_bot_sets_on_owner_turns_is_a_default(self) -> None:
         assert env_differences({"SCA_FINISH_VERIFY_MAX_BLOCKS": "1", "TURN_TIER": "owner"}) == []
@@ -52,9 +49,8 @@ class TestEnvDifferences:
             "cap:verify": ("1", "0", True),
         }
 
-    def test_verify_off_and_output_check(self) -> None:
+    def test_verify_off(self) -> None:
         assert _diffs({"SCA_FINISH_VERIFY": "off"}) == {"verify": ("on", "off", True)}
-        assert _diffs({"SCA_PLAN_OUTPUT_CHECK": "block"}) == {"output_check": ("off", "block", False)}
 
     def test_loosened_keeps_only_the_loosening_ones(self) -> None:
         env = {"SCA_FINISH_VERIFY": "0", "SCA_FINISH_REWRITE_BUDGET": "9"}

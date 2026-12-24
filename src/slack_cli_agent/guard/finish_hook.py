@@ -3,8 +3,8 @@ Claude Code's Stop event.
 
 This is the wiring finish_review.py's module docstring asks for: read
 the hook JSON from stdin, build a `Turn` from the transcript, load (and
-persist) the turn's rewrite budget, run `review()` and the plan judges,
-`settle()` their findings, and print the result.
+persist) the turn's rewrite budget, run `review()`, `settle()` its findings,
+and print the result.
 
 Per-turn rewrite budget: one state file per turn holds every block the turn
 took (finish_review.RewriteBudget) plus the sentences and drafts the repeat
@@ -46,35 +46,24 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_prestart
-from slack_cli_agent.guard.delegation import AGENT_TOOLS, delegation_from_env
+from slack_cli_agent.core.markers import missing_recipient_prompt
+from slack_cli_agent.guard import asked_check, hookkit, pending_ledger
+from slack_cli_agent.guard.delegation import delegation_from_env
 from slack_cli_agent.guard.figurative import Precompute
-from slack_cli_agent.guard.finish_checks import gave_up, handed_off, plan_retried
+from slack_cli_agent.guard.finish_checks import gave_up, handed_off
 from slack_cli_agent.guard.finish_env_diff import loosened
 from slack_cli_agent.guard.finish_evidence import turn_evidence
 from slack_cli_agent.guard.finish_modes import resolve_rule_modes, rule_observed
 from slack_cli_agent.guard.finish_review import (
-    FORM_BLOCK_FORMS,
     RULE_SPECS,
     Finding,
     ModelClaimVerifier,
-    OutputCheckJudge,
-    PlanCheckJudge,
-    PlanCheckOutcome,
     RewriteBudget,
     StopDecision,
     Turn,
     _turn_evidence,
     draft_key,
-    form_violation,
     needs_verification,
-    plan_check_enabled,
-    plan_check_outcome,
-    plan_checks,
-    plan_output_mode,
-    plan_output_outcome,
-    plan_output_spec,
     read_knowledge_file,
     resolve_advisor_channel,
     resolve_advisor_model_hint,
@@ -90,8 +79,6 @@ from slack_cli_agent.guard.finish_review import (
     verify_claim_keys,
 )
 from slack_cli_agent.guard.pretool import agent_cap
-from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
-from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 from slack_cli_agent.guard.review_rules import MODE_LOG
 from slack_cli_agent.guard.short_call import feedback_turn, short_call
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
@@ -180,19 +167,15 @@ def _budget_from(state: Mapping[str, Any], env: Mapping[str, str]) -> RewriteBud
 
 
 def _next_state(
-    state: Mapping[str, Any], budget: RewriteBudget, decision: StopDecision, answer: str, plan_keys: frozenset[str],
+    state: Mapping[str, Any], budget: RewriteBudget, decision: StopDecision, answer: str,
 ) -> dict[str, Any]:
-    """The state after a block: the budget spent, and the verify sentences,
-    draft and plan-check criteria the next round must not re-block on."""
+    """The state after a block: the budget spent, and the verify sentences
+    and draft the next round must not re-block on."""
     after = budget.after(decision)
-    names = {f.name for f in decision.findings}
     flagged = set(_strings(state.get("flagged"))) | verify_claim_keys(decision)
-    saved_plan_keys = set(_strings(state.get("plan_keys")))
-    if "plan_check" in names:
-        saved_plan_keys |= plan_keys
     return {
         "spent": after.spent, "by_rule": dict(after.by_rule), "flagged": sorted(flagged),
-        "drafts": [*_strings(state.get("drafts")), draft_key(answer)], "plan_keys": sorted(saved_plan_keys),
+        "drafts": [*_strings(state.get("drafts")), draft_key(answer)],
     }
 
 
@@ -220,82 +203,6 @@ def _log_verify(state_dir: Path | None, record: dict[str, Any],
         pass
 
 
-def _make_plan_check_judge(model: str) -> PlanCheckJudge:
-    return PlanCheckJudge(model=model)
-
-
-def _read_plan(transcript_path: str) -> object:
-    try:
-        return json.loads(Path(transcript_path + ".plan.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
-def _record_lite_shadow(transcript_path: str, turn: Turn) -> None:
-    """Append the turn's row when the plan was judged lite: run as branch (shadow) or still lite (opened)."""
-    plan = _read_plan(transcript_path) if transcript_path else None
-    if not isinstance(plan, dict):
-        return
-    opened = lite.path_open(plan) and plan.get("type") == "lite"
-    if not (plan.get("lite_shadow") or opened):
-        return
-    with contextlib.suppress(Exception):
-        started = plan.get("started_at")
-        elapsed = max(time.time() - float(started), 0.0) if isinstance(started, (int, float)) else 0.0
-        tools = sum(1 for call in turn.tool_calls if call.name not in AGENT_TOOLS)
-        key = os.environ.get("TURN_ID") or transcript_path
-        if opened:
-            lite.opened_record(key, tools, elapsed)
-        else:
-            lite.shadow_record(key, True, tools, elapsed)
-
-
-def _plan_or_none(transcript_path: str) -> dict[str, Any] | None:
-    plan = _read_plan(transcript_path) if transcript_path else None
-    return plan if isinstance(plan, dict) else None
-
-
-def _run_plan_check(
-    *, turn: Turn, transcript_path: str, state_dir: Path | None, budget: RewriteBudget, prior_keys: frozenset[str],
-    model: str, session_id: object,
-) -> tuple[Finding | None, frozenset[str]]:
-    """The answer against the plan's checks: a finding and the criteria it
-    names, or (None, empty). A rule that only records is judged after the
-    decision instead (`_observed_job`). Never raises into the stop."""
-    if rule_observed("plan_check", resolve_rule_modes(os.environ)):
-        return None, frozenset()
-    if not plan_check_enabled(os.environ) or not transcript_path or not turn.has_transcript:
-        return None, frozenset()
-    checks = plan_checks(_read_plan(transcript_path))
-    if not checks:
-        return None, frozenset()
-    record: dict[str, Any] = {
-        "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""), "model": model,
-        "checks": len(checks), "round": budget.by_rule.get("plan_check", 0) + 1,
-    }
-    if not budget.judge_fits():
-        _log_verify(state_dir, {**record, "status": "skip_budget"}, name="finish-hook-plan-check.jsonl")
-        return None, frozenset()
-    judge = _make_plan_check_judge(model)
-    results = judge(checks, turn.answer, _turn_evidence(turn))
-    cap = 1 if budget.rule_open("plan_check") else 0
-    outcome = (
-        plan_check_outcome(results, prior_keys=prior_keys, block_count=0, cap=cap)
-        if results is not None else PlanCheckOutcome(None)
-    )
-    blocked = outcome.reason is not None
-    record.update(status=judge.status, blocked=blocked, results=results or [], elapsed_sec=judge.elapsed)
-    with contextlib.suppress(OSError):
-        Path(transcript_path + ".plan.checks.json").write_text(
-            json.dumps({k: record[k] for k in ("results", "blocked", "round", "status")}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-    _log_verify(state_dir, record, name="finish-hook-plan-check.jsonl")
-    if outcome.reason is None:
-        return None, frozenset()
-    return Finding(name="plan_check", detail=outcome.reason, guidance=outcome.reason), outcome.keys
-
-
 def _make_asked_judge() -> asked_check.AskedJudge:
     return asked_check.AskedJudge()
 
@@ -318,172 +225,6 @@ def _run_asked_check(
         "elapsed_sec": judge.elapsed,
     }, name="finish-hook-asked.jsonl")
     return asked
-
-
-def _make_output_check_judge(model: str) -> OutputCheckJudge:
-    return OutputCheckJudge(model=model) if model else OutputCheckJudge()
-
-
-def _spawn_output_judge(job: Path) -> None:
-    subprocess.Popen(
-        [sys.executable, str(HOOK_SCRIPT), "--judge-output", str(job)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-
-
-def _judge_and_record(
-    *, spec: dict[str, Any], answer: str, transcript_path: str, state_dir: Path | None, model: str,
-    session_id: object, mode: str, injected: bool, block_count: int, judge: Any, cap: int = 1,
-) -> PlanCheckOutcome:
-    """Judges the answer against `spec`, writes `<transcript>.plan.output.json`
-    and one finish-hook-plan-output.jsonl line, returns the block outcome.
-    `block_count` is the output check's earlier blocks this turn, `cap` 0 once
-    it may not block again."""
-    form = spec["form"]
-    answer, _ = strip_control_tags(answer or "")
-    # A guidance document sets the answer form, so the plan's form limit does not apply.
-    form_issue = None if spec.get("guidance") else form_violation(form, answer)
-    verdict = judge(spec, answer)
-    outcome = plan_output_outcome(verdict, form_issue, form, block_count=0, cap=cap)
-    would_block = (
-        outcome.reason is not None if mode == "block"
-        else plan_output_outcome(verdict, form_issue, form, block_count=0, cap=max(cap, 1)).reason is not None
-    )
-    record: dict[str, Any] = {
-        "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-        "model": getattr(judge, "model", model), "mode": mode, "injected": injected, "round": block_count + 1, "form":
-        form, "form_issue": form_issue,
-        "status": judge.status, "verdict": verdict, "would_block": would_block,
-        "blocked": mode == "block" and outcome.reason is not None, "elapsed_sec": judge.elapsed,
-    }
-    with contextlib.suppress(OSError):
-        Path(transcript_path + ".plan.output.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-    _log_verify(state_dir, record, name="finish-hook-plan-output.jsonl")
-    return outcome
-
-
-def _output_spec(transcript_path: str, turn: Turn) -> dict[str, Any] | None:
-    if not plan_output_mode(os.environ) or not transcript_path or not turn.has_transcript:
-        return None
-    return _with_guidance(plan_output_spec(_read_plan(transcript_path)))
-
-
-def _with_guidance(spec: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The spec with this turn's `when:` guidance, which outranks the plan's expected output."""
-    entries = turn_guidance(os.environ)
-    if spec is None or not entries:
-        return spec
-    return {**spec, "guidance": [e["name"] for e in entries], "guidance_detail": entries}
-
-
-def _planned_output_reminder(transcript_path: str) -> str:
-    if not transcript_path or not plan_gate_injected_path(transcript_path).exists():
-        return ""
-    spec = _with_guidance(plan_output_spec(_read_plan(transcript_path)))
-    return output_reminder(spec) if spec else ""
-
-
-def _output_mode() -> str:
-    """The output check's mode; an inline mode falls back to "record" while its rule only records."""
-    mode = plan_output_mode(os.environ)
-    return "record" if mode and rule_observed("plan_output", resolve_rule_modes(os.environ)) else mode
-
-
-def _run_plan_output_check(
-    *, turn: Turn, transcript_path: str, state_dir: Path | None, budget: RewriteBudget, model: str, session_id: object,
-) -> Finding | None:
-    """The answer against the plan's output, inline: "block" judges with the
-    model, "block_form" checks the form in code only. "record" judges after
-    the decision in a detached process (`_spawn_output_record`). Never raises
-    into the stop."""
-    mode = _output_mode()
-    spec = _output_spec(transcript_path, turn)
-    if spec is None or mode == "record":
-        return None
-    base: dict[str, Any] = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""), "mode": mode}
-    log = "finish-hook-plan-output.jsonl"
-    round_no = budget.by_rule.get("plan_output", 0)
-    cap = 1 if budget.rule_open("plan_output") and not budget.exhausted else 0
-    if mode == "block_form":
-        return _form_block(spec, turn.answer, state_dir, base, log, round_no=round_no, cap=cap)
-    if not budget.judge_fits():
-        _log_verify(state_dir, {**base, "status": "skip_budget"}, name=log)
-        return None
-    outcome = _judge_and_record(
-        spec=spec, answer=turn.answer, transcript_path=transcript_path, state_dir=state_dir, model=model,
-        session_id=session_id, mode=mode, injected=plan_gate_injected_path(transcript_path).exists(),
-        block_count=round_no, cap=cap, judge=_make_output_check_judge(""),
-    )
-    if outcome.reason is None:
-        return None
-    return Finding(name="plan_output", detail=outcome.reason, guidance=outcome.reason)
-
-
-def _spawn_output_record(
-    *, turn: Turn, transcript_path: str, state_dir: Path | None, model: str, session_id: object,
-    decision: StopDecision,
-) -> None:
-    """record and block_form: the model judge runs detached on a draft no other
-    check blocked, so it adds no Stop latency and records only shipped drafts."""
-    if _output_mode() not in ("record", "block_form"):
-        return
-    if any(f.name != "plan_output" for f in decision.findings) and decision.action == "block":
-        _log_verify(state_dir, {
-            "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-            "mode": _output_mode(), "status": "skip_other_block",
-        }, name="finish-hook-plan-output.jsonl")
-        return
-    spec = _output_spec(transcript_path, turn)
-    if spec is None:
-        return
-    job = Path(transcript_path + ".plan.output.job.json")
-    try:
-        job.write_text(json.dumps({
-            "spec": spec, "answer": turn.answer, "transcript": transcript_path, "model": model,
-            "state_dir": str(state_dir) if state_dir is not None else "", "session": str(session_id or ""),
-            "injected": plan_gate_injected_path(transcript_path).exists(),
-        }, ensure_ascii=False), encoding="utf-8")
-        _spawn_output_judge(job)
-    except OSError:
-        _log_verify(state_dir, {
-            "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""), "status": "error:spawn",
-        }, name="finish-hook-plan-output.jsonl")
-
-
-def _form_block(
-    spec: Mapping[str, Any], answer: str, state_dir: Path | None, base: dict[str, Any], log: str, *,
-    round_no: int, cap: int,
-) -> Finding | None:
-    """block_form: the code-only form check, within the cap. No judge on the Stop path."""
-    form = spec["form"]
-    if form not in FORM_BLOCK_FORMS or spec.get("guidance"):
-        return None
-    body, _ = strip_control_tags(answer or "")
-    outcome = plan_output_outcome(None, form_violation(form, body), form, block_count=0, cap=cap)
-    if outcome.reason is None:
-        return None
-    _log_verify(state_dir, {**base, "status": "form_block", "form": form, "round": round_no + 1}, name=log)
-    return Finding(name="plan_output", detail=outcome.reason, guidance=outcome.reason)
-
-
-def _judge_output_job(job: Path) -> int:
-    """Entry of the detached record-mode process."""
-    try:
-        data = json.loads(job.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    finally:
-        job.unlink(missing_ok=True)
-    with contextlib.suppress(Exception):
-        state = str(data.get("state_dir") or "")
-        _judge_and_record(
-            spec=data["spec"], answer=str(data.get("answer") or ""), transcript_path=data["transcript"],
-            state_dir=Path(state) if state else None, model=str(data.get("model") or ""),
-            session_id=data.get("session"), mode="record", injected=bool(data.get("injected")), block_count=0,
-            judge=_make_output_check_judge(""),
-        )
-    return 0
 
 
 def _settled(job: Future[Any], fallback: Any) -> Any:
@@ -523,14 +264,6 @@ def _log_decision(
             **base, "decision": decision.action,
             "logged": [{"name": f.name, "detail": f.detail[:300]} for f in decision.logged],
         })
-
-
-def _log_fixed_block(state_dir: Path | None, session_id: object, rule: str) -> None:
-    """The record of a block raised outside the rule table."""
-    _log_verify(state_dir, {
-        "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-        "decision": "block", "blocked_rules": [rule],
-    })
 
 
 def _log_loosened_env(state_dir: Path | None, session_id: object) -> None:
@@ -607,27 +340,18 @@ def _judge_left_job(job: Path, *, verifier: Any = None) -> int:
     return 0
 
 
-def _observed_checks(transcript_path: str) -> list[dict[str, str]]:
-    """The plan's checks while the plan check only records, for the detached judge."""
-    if not (transcript_path and plan_check_enabled(os.environ)
-            and rule_observed("plan_check", resolve_rule_modes(os.environ))):
-        return []
-    return plan_checks(_read_plan(transcript_path))
-
-
 def _observed_job(
-    turn: Turn, checks: list[dict[str, str]], *, model: str, session_id: object, verify: bool,
+    turn: Turn, *, model: str, session_id: object, verify: bool,
 ) -> dict[str, Any] | None:
     """What the detached judge needs for the rules that only record, or None when none applies."""
     if not turn.has_transcript:
         return None
-    verify = verify and needs_verification(turn.answer)
-    if not (verify or checks):
+    if not (verify and needs_verification(turn.answer)):
         return None
-    ask_left = verify and turn.is_owner_turn and not turn.feedback
+    ask_left = turn.is_owner_turn and not turn.feedback
     return {
         "session": str(session_id or ""), "model": model, "answer": turn.answer, "evidence": _turn_evidence(turn),
-        "verify": verify, "ask_left": ask_left, "checks": checks,
+        "ask_left": ask_left,
         "ledger": ask_left and pending_ledger.enabled() and not pending_ledger.has_ask(turn.answer),
     }
 
@@ -648,7 +372,7 @@ def _spawn_observed_judge(state_dir: Path | None, job: Mapping[str, Any]) -> Non
         )
 
 
-def _judge_observed_job(job: Path, *, verifier: Any = None, plan_judge: Any = None) -> int:
+def _judge_observed_job(job: Path, *, verifier: Any = None) -> int:
     """Entry of the detached judge for rules that only record: logs its findings, blocks nothing."""
     try:
         data = json.loads(job.read_text(encoding="utf-8"))
@@ -661,30 +385,19 @@ def _judge_observed_job(job: Path, *, verifier: Any = None, plan_judge: Any = No
         answer, evidence = data["answer"], data["evidence"]
         base = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": session}
         found: list[tuple[str, str]] = []
-        if data["verify"]:
-            judge = verifier or ModelClaimVerifier(model=model, ask_left=data["ask_left"])
-            claims = judge(answer, evidence)
-            _log_verify(state_dir, {
-                **base, "verify": judge.status, "model": model, "decision": "allow", "observed": True,
-                "verify_sec": judge.elapsed, "findings": claims,
-            })
-            if claims:
-                found.append(("verify", " | ".join(claims)))
-            if judge.left and not handed_off(answer):
-                found.append(("left_model", " | ".join(judge.left)))
-            if judge.left and data["ledger"]:
-                merged = tuple(dict.fromkeys((*pending_ledger.read(state_dir, session), *judge.left)))
-                pending_ledger.write(state_dir, session, merged[: pending_ledger.MAX_ITEMS])
-        if data["checks"]:
-            checker = plan_judge or _make_plan_check_judge(model)
-            results = checker(data["checks"], answer, evidence)
-            reason = plan_check_outcome(results or [], prior_keys=frozenset(), block_count=0, cap=1).reason
-            _log_verify(state_dir, {
-                **base, "model": model, "checks": len(data["checks"]), "status": checker.status, "blocked": False,
-                "would_block": reason is not None, "results": results or [], "elapsed_sec": checker.elapsed,
-            }, name="finish-hook-plan-check.jsonl")
-            if reason:
-                found.append(("plan_check", reason))
+        judge = verifier or ModelClaimVerifier(model=model, ask_left=data["ask_left"])
+        claims = judge(answer, evidence)
+        _log_verify(state_dir, {
+            **base, "verify": judge.status, "model": model, "decision": "allow", "observed": True,
+            "verify_sec": judge.elapsed, "findings": claims,
+        })
+        if claims:
+            found.append(("verify", " | ".join(claims)))
+        if judge.left and not handed_off(answer):
+            found.append(("left_model", " | ".join(judge.left)))
+        if judge.left and data["ledger"]:
+            merged = tuple(dict.fromkeys((*pending_ledger.read(state_dir, session), *judge.left)))
+            pending_ledger.write(state_dir, session, merged[: pending_ledger.MAX_ITEMS])
         if found:
             _log_verify(state_dir, {
                 **base, "decision": "allow", "logged": [{"name": n, "detail": d[:300]} for n, d in found],
@@ -732,30 +445,7 @@ def _record_shipped_ledger(
         _spawn_left_judge(state_dir, session_id, shipped, verify_model)
 
 
-def _lite_skips_review(transcript_path: str, turn: Turn) -> bool:
-    """Record the lite row; true when an unpromoted lite turn skips the finish review."""
-    _record_lite_shadow(transcript_path, turn)
-    plan = _plan_or_none(transcript_path)
-    return lite.path_open(plan) and lite.is_lite(plan)
-
-
-def _change_block(transcript_path: str, turn: Turn, cwd: str) -> dict[str, str]:
-    """The one fixed block of a single-change turn that edited its target without re-reading and parsing it."""
-    plan = _plan_or_none(transcript_path)
-    target = lite_change.change_target(plan)
-    if target is None or not lite_change.unverified(turn.tool_calls, target, cwd):
-        return {}
-    try:
-        flag = os.open(transcript_path + ".lite-change.blocked", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except OSError:
-        return {}
-    os.close(flag)
-    return {"decision": "block", "reason": lite_change.BLOCK_REASON}
-
-
 def main(argv: list[str]) -> int:
-    if len(argv) >= 3 and argv[1] == "--judge-output":
-        return _judge_output_job(Path(argv[2]))
     if len(argv) >= 3 and argv[1] == "--judge-left":
         return _judge_left_job(Path(argv[2]))
     if len(argv) >= 3 and argv[1] == "--judge-observed":
@@ -810,21 +500,11 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         short_call=short_call(os.environ),
         feedback=feedback_turn(os.environ),
         is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
-        plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
-        and plan_retried(_read_plan(transcript_path), turn.tool_calls),
         pending_ledger=(
             pending_ledger.read(state_dir, session_id)
             if turn.is_owner_turn and pending_ledger.enabled() else ()
         ),
     )
-    if _lite_skips_review(transcript_path, turn):
-        block = _change_block(transcript_path, turn, str(payload.get("cwd") or ""))
-        if block:
-            _log_fixed_block(state_dir, session_id, "lite_change")
-        return block, OUTCOME_BLOCK if block else OUTCOME_ALLOW
-    if reason := plan_prestart.late_change_block(transcript_path):
-        _log_fixed_block(state_dir, session_id, "late_change")
-        return {"decision": "block", "reason": reason}, OUTCOME_BLOCK
     budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
     state = _read_state(budget_path)
     budget = _budget_from(state, os.environ)
@@ -842,16 +522,8 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         figurative = Precompute.start(
             payload.get("last_assistant_message") or turn.answer or "", os.environ,
         )
-    judge_args: dict[str, Any] = {
-        "turn": turn, "transcript_path": transcript_path, "state_dir": state_dir, "budget": budget,
-        "model": verify_model, "session_id": session_id,
-    }
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        plan_job = pool.submit(
-            _run_plan_check, **judge_args, prior_keys=frozenset(_strings(state.get("plan_keys"))),
-        )
-        output_job = pool.submit(_run_plan_output_check, **judge_args)
+    with ThreadPoolExecutor(max_workers=1) as pool:
         asked_job = pool.submit(
             _run_asked_check, turn=turn, state_dir=state_dir, budget=budget, session_id=session_id,
         )
@@ -859,18 +531,11 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
             turn, budget=budget, claim_verifier=verifier, prior_flagged=prior_flagged, prior_drafts=prior_drafts,
         ) if turn.has_transcript else []
         elapsed = round(time.monotonic() - started, 1)
-        plan_finding, plan_keys = _settled(plan_job, (None, frozenset()))
-        output_finding = _settled(output_job, None)
         findings = asked_check.narrow(findings, _settled(asked_job, None))
     if verify_later:
         # Without a verifier the table falls back to its number heuristic; the detached judge replaces it.
         findings = [f for f in findings if f.name != "verify"]
-    extra = [f for f in (plan_finding, output_finding) if f is not None]
-    final = settle([*findings, *extra], budget=budget, modes=modes)
-    _spawn_output_record(
-        turn=turn, transcript_path=transcript_path, state_dir=state_dir, model=verify_model,
-        session_id=session_id, decision=final,
-    )
+    final = settle(findings, budget=budget, modes=modes)
     figurative_log: dict[str, Any] = {}
     if figurative is not None:
         # A blocked draft's check keeps running detached: the rewrite
@@ -891,15 +556,13 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
             "decision": final.action, "decide_sec": elapsed, **figurative_log,
         }, name="finish-hook-figurative.jsonl")
     if final.action == "block" and budget_path is not None:
-        _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
+        _write_state(budget_path, _next_state(state, budget, final, turn.answer))
     _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
     answered = {**payload, "last_assistant_message": turn.answer}
     _log_evidence(state_dir, answered, final.logged, rows, _turn_key(session_id, this_turn_rows))
 
     if final.action != "block":
-        job = _observed_job(
-            turn, _observed_checks(transcript_path), model=verify_model, session_id=session_id, verify=verify_later,
-        )
+        job = _observed_job(turn, model=verify_model, session_id=session_id, verify=verify_later)
         verified = verifier is not None and verifier.status == "ok"
         _record_shipped_ledger(
             payload, turn, state_dir, verify_model, left_settled=verified or bool(job and job["ask_left"]),
@@ -908,8 +571,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
             _spawn_observed_judge(state_dir, job)
     result = final.to_hook_json()
     if result:
-        notes = (_planned_output_reminder(transcript_path), _capped_note(transcript_path))
-        result["reason"] = " ".join(filter(None, (result["reason"], *notes)))
+        result["reason"] = " ".join(filter(None, (result["reason"], _capped_note(transcript_path))))
     return result, OUTCOME_BLOCK if final.action == "block" else OUTCOME_ALLOW
 
 

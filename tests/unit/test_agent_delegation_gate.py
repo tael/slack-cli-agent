@@ -12,10 +12,8 @@ from slack_cli_agent.auth.principal import Principal, TrustLevel, TurnTier
 from slack_cli_agent.auth.tools import ToolPolicy
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.tool_selection import ToolSelection
-from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, delegation_from_env
 from slack_cli_agent.guard.posttool import parallel_nudge as pn
-from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
 from slack_cli_agent.prompt.flow_sections import FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
@@ -23,15 +21,6 @@ from slack_cli_agent.prompt.sections import CompositionContext
 
 DELEGATION_ENV = "AGENT_DELEGATION"
 _PRINCIPAL = Principal(user_id="U1", channel="C1", trust=TrustLevel.GENERAL, is_direct_message=False)
-_PLAN = {
-    "type": "branch",
-    "branches": [
-        {"goal": "상점 목록", "source": "stores.csv", "depends_on": [], "delegate": "lookup",
-         "returns": "목록"},
-        {"goal": "주문 수", "source": "ORDERS", "depends_on": [], "delegate": "none",
-         "returns": "수치"},
-    ],
-}
 
 
 def _ctx(**overrides: object) -> CompositionContext:
@@ -93,68 +82,6 @@ class TestFlowSectionDelegation:
 
 
 
-def _write_plan(transcript: str, **fields: Any) -> None:
-    import time
-    ps.plan_path(transcript).write_text(
-        json.dumps({"finished_at": time.time(), "status": "ok", **fields}), encoding="utf-8")
-
-
-class TestPlanGateHook:
-    @pytest.fixture(autouse=True)
-    def _on(self, monkeypatch: Any) -> None:
-        monkeypatch.setenv("PLAN_GATE", "3")
-
-    def _call(self, tmp_path: Path) -> dict[str, Any]:
-        call = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_use_id": "t1", "tool_name": "Read"}
-        _write_plan(call["transcript_path"], **_PLAN)
-        return call
-
-    def test_no_delegation_phrase_when_there_is_no_environment_variable(self, tmp_path: Path) -> None:
-        verdict, context = pg.decide(self._call(tmp_path))
-        assert verdict == "inject"
-        assert "Agent" not in context and "위임" not in context and "subagent_type" not in context
-        assert "1. 목표 : 상점 목록" in context and "훅을 언급하지 않는다" in context
-
-    def test_delegation_phrase_exists_when_environment_variable_set(self, tmp_path: Path, monkeypatch: Any) -> None:
-        monkeypatch.setenv(DELEGATION_ENV, "1")
-        _, context = pg.decide(self._call(tmp_path))
-        assert "위임 : lookup" in context and 'Agent(subagent_type="<위임>")' in context
-
-    @pytest.mark.parametrize("value", ["", "0", " 0 "])
-    def test_0_or_blank_value_means_absent(self, tmp_path: Path, monkeypatch: Any, value: str) -> None:
-        monkeypatch.setenv(DELEGATION_ENV, value)
-        _, context = pg.decide(self._call(tmp_path))
-        assert "Agent" not in context
-
-
-class TestPlanStartPlanner:
-    def test_default_value_cannot_choose_worker(self) -> None:
-        enum = ps.schema(False)["properties"]["branches"]["items"]["properties"]["delegate"]["enum"]
-        assert enum == ["none"]
-        prompt = ps.planner_prompt(False)
-        assert "lookup" not in prompt and "analyst" not in prompt
-        assert "5why" in prompt and "항상 explore" in prompt
-
-    def test_worker_in_enum_and_instruction_when_delegation_possible(self) -> None:
-        enum = ps.schema(True)["properties"]["branches"]["items"]["properties"]["delegate"]["enum"]
-        assert enum == ["none", *ps.WORKERS]
-        assert "lookup" in ps.planner_prompt(True)
-
-    def test_chosen_by_an_environment_variable(self) -> None:
-        assert delegation_from_env({DELEGATION_ENV: "1"}) is True
-        assert delegation_from_env({}) is False
-
-    def test_the_module_constant_is_no_delegation(self) -> None:
-        assert ps.schema(False) == ps.SCHEMA and ps.planner_prompt(False) == ps.PLANNER_PROMPT
-
-    def test_planner_prompt_names_workers_only_with_delegation(self) -> None:
-        from slack_cli_agent.guard import plan_agent as pa
-
-        off = pa.agent_prompt(False)
-        on = pa.agent_prompt(True)
-        assert "lookup" not in off and "lookup" in on
-
-
 class TestSerialReadGuardReason:
     def test_default_value_has_no_agent_guidance(self) -> None:
         reason = srg.build_reason(6, delegation=False)
@@ -178,6 +105,11 @@ class TestSerialReadGuardReason:
         assert srg.main([]) == 0
         out = json.loads(capsys.readouterr().out)
         assert ("Agent(" in out["hookSpecificOutput"]["permissionDecisionReason"]) is expected
+
+
+def test_delegation_is_read_from_the_environment() -> None:
+    assert delegation_from_env({DELEGATION_ENV: "1"}) is True
+    assert delegation_from_env({}) is False
 
 
 class TestParallelNudgeMessage:
@@ -223,7 +155,6 @@ class TestPipelineDelegation:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITHOUT_AGENT)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
-        assert "PLAN_GATE" not in request.engine_env
 
     def test_not_loaded_when_agent_present_but_profile_worker_missing(self, tmp_path: Path) -> None:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT, subagents=False)

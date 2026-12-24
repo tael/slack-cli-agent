@@ -1,11 +1,10 @@
-"""Step ledger: a plan's small ordered steps, their state, and the approval gate.
+"""Step ledger: small ordered steps, their state, and the approval gate.
 
-guard/plan_start asks the planner for ``steps`` when the pipeline set
-SCA_PLAN_STEPS and writes them here as ``<transcript>.plan.steps.json``.
-guard/pretool/plan_gate injects the steps with the commands below, and the
-main session (or the executor subagent it hands the steps to) marks each
-step as it goes:
+``hold`` writes a one-step ledger for a payment, order or delivery as
+``<transcript>.plan.steps.json``. The main session (or the executor subagent
+it hands the steps to) marks each step as it goes:
 
+    <python> plan_steps.py --ledger <path> hold [--order JSON] what
     <python> plan_steps.py --ledger <path> show
     <python> plan_steps.py --ledger <path> start N
     <python> plan_steps.py --ledger <path> done N [note]
@@ -13,7 +12,7 @@ step as it goes:
     <python> plan_steps.py --ledger <path> approve
     <python> plan_steps.py --ledger <path> cancel
 
-``fail`` replans the remaining steps with one tool-less planner call, up to
+``fail`` replans the remaining steps with one tool-less model call, up to
 MAX_REPLANS times; past that the ledger halts and the step must be reported.
 
 Approval is enforced in code, not asked of the model:
@@ -37,6 +36,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -45,12 +45,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
-    from slack_cli_agent.guard.claude_call import result_event
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event, run_claude
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard import hookkit, plan_agent
-    from slack_cli_agent.guard.claude_call import result_event
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event, run_claude
 
 from slack_cli_agent.guard import order_match, payment_config
 from slack_cli_agent.storage.atomic_file import write_text_atomic
@@ -58,10 +58,10 @@ from slack_cli_agent.storage.atomic_file import write_text_atomic
 HOOK_SCRIPT = Path(__file__).resolve()
 #: The approval gate's name in guard replies and the guard log.
 NAME = "plan_steps"
-PLAN_START_SCRIPT = HOOK_SCRIPT.parent / "plan_start.py"
 
-STEPS_ENV = "SCA_PLAN_STEPS"
-SKILLS_ENV = "SCA_PLAN_SKILLS"
+#: Model override of the replan call.
+REPLAN_MODEL_ENV = "SCA_PLAN_MODEL"
+DEFAULT_REPLAN_MODEL = "haiku"
 STEPS_MAX = 12
 MAX_REPLANS = 2
 #: A ledger waiting for approval may wait for hours; past a day it is dropped.
@@ -96,22 +96,6 @@ PENDING, RUNNING, DONE, FAILED, SKIPPED = "pending", "running", "done", "failed"
 FINISHED = frozenset({DONE, SKIPPED})
 
 
-def steps_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    raw = (env if env is not None else os.environ).get(STEPS_ENV, "")
-    return str(raw).strip() not in ("", "0")
-
-
-def waiting_section(waiting: str) -> str:
-    """The step waiting for approval, told to the planner so an approval reply
-    does not plan new steps over it. "" when nothing waits."""
-    if not waiting:
-        return ""
-    return (
-        f"[승인 대기 중인 단계] {waiting}\n"
-        "- 이번 요청이 이 단계의 승인·진행·취소에 대한 답이면 steps 는 빈 배열이다\n"
-    )
-
-
 def ledger_path(transcript_path: str) -> Path:
     return Path(transcript_path + ".plan.steps.json")
 
@@ -135,7 +119,7 @@ def read(path: Path, now: float | None = None) -> dict[str, Any] | None:
 
 
 def clean_steps(raw: Any) -> list[dict[str, Any]]:
-    """Planner steps as ledger steps; malformed entries are dropped."""
+    """Raw step entries as ledger steps; malformed entries are dropped."""
     steps = []
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict) or not isinstance(item.get("do"), str) or not item["do"].strip():
@@ -325,15 +309,16 @@ STEP_SCHEMA = {
 
 
 def _call_replanner(prompt: str) -> list[dict[str, Any]]:
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("_plan_start_replan", PLAN_START_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    model = os.environ.get(module.PLAN_MODEL_ENV) or module.DEFAULT_MODEL
     schema = {"type": "object", "properties": {"steps": STEP_SCHEMA}, "required": ["steps"]}
-    proc = module._call_claude(prompt, model, REPLAN_TIMEOUT_SEC, schema)
+    cmd = [
+        shutil.which("claude") or os.path.expanduser("~/.local/bin/claude"),
+        "-p", "--model", os.environ.get(REPLAN_MODEL_ENV) or DEFAULT_REPLAN_MODEL, "--tools", "",
+        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+        "--output-format", "json", "--json-schema", json.dumps(schema),
+    ]
+    proc = run_claude(
+        cmd, input_text=prompt, timeout=REPLAN_TIMEOUT_SEC, env={**os.environ, **ONE_SHOT_JUDGE_ENV},
+    )
     result = result_event(proc.stdout or "")
     if not isinstance(result, dict) or result.get("is_error"):
         raise StepError("재계획 호출이 실패했다")
@@ -772,7 +757,7 @@ def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str, env: Mapp
     if tool == "Bash":
         return _step_bash_ok(command, env)
     if tool == "Agent":
-        return plan_agent.is_planner_call(tool, tool_input) or tool_input.get("subagent_type") in STEP_AGENTS
+        return tool_input.get("subagent_type") in STEP_AGENTS
     return False
 
 

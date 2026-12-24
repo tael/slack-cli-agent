@@ -585,8 +585,6 @@ RULES: tuple[RuleSpec, ...] = (
     # The model's "work left open" verdict on an owner turn. It flags owner
     # answers often, so one block only; the pending ledger carries the rest.
     RuleSpec("left_model", None, LEFT_PENDING_GUIDANCE, max_blocks=1),
-    RuleSpec("plan_check", None, "{hit}", max_blocks=1),
-    RuleSpec("plan_output", None, "{hit}", max_blocks=1),
 )
 
 #: Rules that block whatever the quality mode: a claim that work is fixed or

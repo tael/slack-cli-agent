@@ -39,12 +39,10 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
 
-from slack_cli_agent.core.markers import strip_control_tags
 from slack_cli_agent.guard import finish_checks, vocab
 from slack_cli_agent.guard import review_rules as rules
-from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event, run_claude
+from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, run_claude
 from slack_cli_agent.guard.finish_checks import (
     _CURRENT_SLACK_LINE_RE,
     _DOC_PATH_RE,
@@ -106,7 +104,6 @@ from slack_cli_agent.guard.finish_checks import (
     turn_from_transcript_rows,
     unable_unlooked,
 )
-from slack_cli_agent.guard.pretool.plan_gate import GUIDE_RULE, OUTPUT_DROP, OUTPUT_KEEP, guide_section, intake_view
 
 __all__ = [
     "CODE_MARKERS_FILE",
@@ -180,7 +177,7 @@ VERIFY_MAX_BLOCKS = 1
 #: to the turn's rewrite budget alone.
 VERIFY_MAX_BLOCKS_ENV = "SCA_FINISH_VERIFY_MAX_BLOCKS"
 #: How many times one turn may be sent back for a rewrite, whichever check
-#: blocks: the rule table, model verify, plan check and output check share it.
+#: blocks: the rule table and model verify share it.
 REWRITE_BUDGET = 2
 REWRITE_BUDGET_ENV = "SCA_FINISH_REWRITE_BUDGET"
 #: Comma-separated "rule=mode" pairs that override the table's mode.
@@ -512,14 +509,11 @@ def resolve_rewrite_budget(env: Mapping[str, str]) -> int:
 
 def resolve_rule_caps(env: Mapping[str, str]) -> dict[str, int]:
     """Per-rule block caps the env overrides: SCA_FINISH_VERIFY_MAX_BLOCKS
-    for verify, SCA_PLAN_CHECK_MAX_BLOCKS for the plan and output checks."""
+    for verify."""
     caps: dict[str, int] = {}
     verify = _non_negative_int(env.get(VERIFY_MAX_BLOCKS_ENV))
     if verify is not None:
         caps["verify"] = verify
-    plan = _non_negative_int(env.get(PLAN_CHECK_MAX_BLOCKS_ENV))
-    if plan is not None:
-        caps["plan_check"] = caps["plan_output"] = plan
     return caps
 
 
@@ -973,7 +967,6 @@ def decide(
     claim_verifier: ClaimVerifier | None = None,
     prior_flagged: frozenset[str] = frozenset(),
     prior_drafts: Sequence[str] = (),
-    extra: Sequence[Finding] = (),
     modes: Mapping[str, str] | None = None,
 ) -> StopDecision:
     """The Stop-hook decision for one turn: `review` then `settle`.
@@ -982,8 +975,7 @@ def decide(
     as plain values rather than this function reading a counter file or
     `os.environ`, so it stays a pure function a test can call directly.
     Persisting it across hook invocations (each Stop event is a fresh
-    process) is guard/finish_hook.py's job. `extra` are findings the hook's
-    own judges made (plan and output checks); they join the same block.
+    process) is guard/finish_hook.py's job.
 
     A transcript-less turn (`has_transcript=False`) always allows: there's
     no evidence to judge, and judging anyway would block every such turn,
@@ -995,7 +987,7 @@ def decide(
         turn, registry=registry, budget=budget, claim_verifier=claim_verifier,
         prior_flagged=prior_flagged, prior_drafts=prior_drafts,
     )
-    return settle([*findings, *extra], budget=budget, modes=modes)
+    return settle(findings, budget=budget, modes=modes)
 
 
 def claim_key(finding_text: str) -> str:
@@ -1037,329 +1029,3 @@ def verify_claim_keys(decision: StopDecision) -> set[str]:
         if f.name == "verify":
             keys |= {claim_key(part) for part in f.detail.split(" | ") if part.strip()}
     return keys
-
-
-#: Switch set by the pipeline only with plan_intake on (core/pipeline._plan_gate_env).
-PLAN_CHECK_ENV = "SCA_PLAN_INTAKE_CHECK"
-#: Caps the plan and output checks' own blocks (resolve_rule_caps). The rule
-#: table's cap applies when unset.
-PLAN_CHECK_MAX_BLOCKS_ENV = "SCA_PLAN_CHECK_MAX_BLOCKS"
-VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN = "충족", "미충족", "확인불가"
-
-_PLAN_CHECK_PROMPT = (
-    "아래 [확인 기준] 은 이 요청을 시작할 때 세운 계획이 답하기 전에 만족해야 한다고 적은 조건이다. "
-    "[근거] 는 봇이 이번 턴에 실행한 조회 결과와 사용자 입력, [답] 은 게시하려는 답이다.\n"
-    "기준마다 판정한다. 일반적인 답변 품질은 보지 않고 그 기준만 본다.\n"
-    "- 충족: [근거] 나 [답] 으로 기준이 이루어졌음이 확인된다.\n"
-    "- 미충족: 해야 할 일을 하지 않았거나 [근거] 가 기준과 어긋난다.\n"
-    "- 확인불가: [근거] 만으로는 이루어졌는지 알 수 없다.\n"
-    "기준이 요청에서 대상·값이 특정되었는지를 묻는데 요청에 그것이 없고, [답] 이 그 항목을 사용자에게 되묻는 답이면 "
-    "그 기준은 충족이다(되묻는 것이 이 턴의 올바른 처리다). 되묻지 않고 추정으로 진행한 답은 이 예외가 아니다.\n"
-    "basis 는 판정 근거 한 문장이다. marked_unconfirmed 는 [답] 이 그 기준을 미확인이라고 이미 밝혔을 때만 true 다.\n"
-    "what 은 기준 문구를 그대로 쓴다.\n\n"
-)
-_PLAN_CHECK_SCHEMA = {
-    "type": "object",
-    "properties": {"results": {"type": "array", "items": {
-        "type": "object",
-        "properties": {
-            "what": {"type": "string"},
-            "verdict": {"type": "string", "enum": [VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN]},
-            "basis": {"type": "string"},
-            "marked_unconfirmed": {"type": "boolean"},
-        },
-        "required": ["what", "verdict", "basis", "marked_unconfirmed"],
-    }}},
-    "required": ["results"],
-}
-
-
-def plan_check_enabled(env: Mapping[str, str]) -> bool:
-    return (env.get(PLAN_CHECK_ENV) or "").strip() not in ("", "0")
-
-
-def plan_checks(plan: object) -> list[dict[str, str]]:
-    """The non-empty `checks` of an ok plan record, as {what, how}."""
-    if not isinstance(plan, Mapping) or plan.get("status") != "ok":
-        return []
-    found = []
-    for item in intake_view(dict(plan)).checks or []:
-        if isinstance(item, Mapping) and str(item.get("what") or "").strip():
-            found.append({"what": str(item["what"]).strip(), "how": str(item.get("how") or "").strip()})
-    return found
-
-
-class PlanCheckJudge:
-    """Judges each plan check against this turn's evidence with a separate
-    nested tool-less claude call. Returns the per-check results, or None on
-    any failure (reason in `status`); a failed judge never blocks."""
-
-    def __init__(
-        self,
-        *,
-        model: str = VERIFY_DEFAULT_MODEL,
-        timeout: float = JUDGE_TIMEOUT,
-        runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
-        executable: str | None = None,
-        env: Mapping[str, str] | None = None,
-    ) -> None:
-        self.model = model
-        self.timeout = timeout
-        self._runner = runner or _run_killable
-        self._executable = executable
-        self._env = dict(os.environ if env is None else env)
-        self.status = "not_run"
-        self.elapsed: float | None = None
-
-    def __call__(self, checks: Sequence[Mapping[str, str]], answer: str, evidence: str) -> list[dict[str, Any]] | None:
-        if self._env.get(VERIFY_NESTED_ENV):
-            self.status = "skip_nested"
-            return None
-        exe = self._executable or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
-        listed = "\n".join(f"- {c['what']} (확인 방법: {c.get('how') or '없음'})" for c in checks)
-        prompt = f"{_PLAN_CHECK_PROMPT}[확인 기준]\n{listed}\n\n[근거]\n{evidence}\n\n[답]\n{answer or ''}"
-        started = time.monotonic()
-        try:
-            proc = self._runner(
-                [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
-                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
-                 "--output-format", "json", "--json-schema", json.dumps(_PLAN_CHECK_SCHEMA)],
-                input=prompt, capture_output=True, text=True, timeout=self.timeout,
-                env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
-            )
-        except Exception as exc:  # noqa: BLE001 - a failed judge never blocks
-            self.status = "error:" + type(exc).__name__
-            self.elapsed = round(time.monotonic() - started, 1)
-            return None
-        self.elapsed = round(time.monotonic() - started, 1)
-        out = proc.stdout or ""
-        outer = result_event(out)
-        if outer is None:
-            self.status = "error:no_json" if "{" not in out else "error:bad_json"
-            return None
-        try:
-            payload: Any = outer.get("structured_output") if "structured_output" in outer else outer
-            items = payload["results"]
-            if not isinstance(items, list):
-                raise TypeError("results")
-        except (ValueError, AttributeError, KeyError, TypeError):
-            self.status = "error:bad_json"
-            return None
-        results = [
-            {
-                "what": str(x.get("what") or "").strip(),
-                "verdict": x["verdict"],
-                "basis": str(x.get("basis") or "")[:200],
-                "marked_unconfirmed": bool(x.get("marked_unconfirmed")),
-            }
-            for x in items
-            if isinstance(x, Mapping) and x.get("verdict") in (VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN)
-            and str(x.get("what") or "").strip()
-        ]
-        self.status = "ok"
-        return results
-
-
-@dataclass(frozen=True)
-class PlanCheckOutcome:
-    reason: str | None
-    keys: frozenset[str] = frozenset()
-
-
-def plan_check_outcome(
-    results: Sequence[Mapping[str, Any]], *, prior_keys: frozenset[str], block_count: int, cap: int,
-) -> PlanCheckOutcome:
-    """Block reason for unmet checks and for unknown ones the answer has not
-    marked as unconfirmed. Past the cap, or for a check text already blocked on, no
-    block (repeat suppression is keyed by the check text)."""
-    if block_count >= cap:
-        return PlanCheckOutcome(None)
-    unmet = [r["what"] for r in results if r["verdict"] == VERDICT_UNMET and r["what"] not in prior_keys]
-    unknown = [
-        r["what"] for r in results
-        if r["verdict"] == VERDICT_UNKNOWN and not r.get("marked_unconfirmed") and r["what"] not in prior_keys
-    ]
-    if not (unmet or unknown):
-        return PlanCheckOutcome(None)
-    parts = []
-    if unmet:
-        parts.append("계획에서 정한 확인 기준을 아직 채우지 못했다: " + " / ".join(unmet) + ". 빠진 작업을 하고 답한다")
-    if unknown:
-        parts.append("이번 턴 결과로 확인되지 않은 기준은 답에 \"미확인\" 이라고 밝힌다: " + " / ".join(unknown))
-    return PlanCheckOutcome("; ".join(parts), frozenset(unmet + unknown))
-
-
-#: "" off, "record" judge in a detached process and only record, "block" judge
-#: inline and block once. Set by the pipeline only with plan_intake on.
-PLAN_OUTPUT_CHECK_ENV = "SCA_PLAN_OUTPUT_CHECK"
-PLAN_OUTPUT_MODES = ("record", "block", "block_form")
-#: Forms whose violation block_form blocks. A paragraph-form answer in the owner's bullet
-#: style is not a fault, so it is left out.
-FORM_BLOCK_FORMS = ("한두줄",)
-OUTPUT_CHECK_DEFAULT_MODEL = "haiku"
-OUTPUT_FORMS = ("한두줄", "문단", "목록", "표", "긴글")
-OUTPUT_TAIL_NOTE = (
-    "도구 결과가 기대 결과와 맞지 않으면 요청을 따른다. "
-    "답 형태를 이 기준과 달리 쓴 사유는 답 본문에 적지 않는다"
-)
-_OUTPUT_LIST_LINE_RE = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])[ \t]+\S")
-#: A numbered choice the user picks from. Two or more of them make the answer a
-#: multiple-choice question, which must stay on separate lines.
-_OUTPUT_CHOICE_LINE_RE = re.compile(r"^[ \t]*\d+[.)][ \t]+\S")
-_OUTPUT_CHOICE_MIN = 2
-_OUTPUT_FORM_MAX_LINES = {"한두줄": 2, "문단": 6}
-
-_OUTPUT_CHECK_PROMPT = (
-    "아래 [기대 결과] 는 이 요청을 시작할 때 세운 답의 형태와 담을 항목이고, [추정한 값] 은 사용자가 말하지 않아 "
-    "계획이 가정한 값이다. [답] 은 게시하려는 답이다. 도구 결과는 보지 않고 [답] 만으로 판정한다.\n"
-    "- missing_items: [기대 결과] 항목 중 [답] 에 없는 것(뜻이 같으면 있는 것이다)\n"
-    "- unconfirmed_items: [답] 이 \"확인 못 함\"·\"미확인\"·\"모름\" 으로 남긴 값 중 조회하지 않았다고 적은 것"
-    "(조회 안 함·열지 않음·이번 턴에 확인 안 함). [기대 결과] 항목이 아니어도 넣는다. 검색했지만 안 나왔다거나 "
-    "외부 심사·가입·다음 턴 결과처럼 닿을 수 없는 이유를 적은 것은 넣지 않는다\n"
-    "- extra: [기대 결과] 에 없는데 [답] 에 덧붙은 내용 한 줄 요약(최대 3개). 항목을 밝히는 데 쓴 근거 표시, "
-    f"추정값 공개 문장, {OUTPUT_KEEP}는 덧붙임이 아니다. {OUTPUT_DROP}은 덧붙임이다\n"
-    "- undisclosed: [추정한 값] 중 [답] 이 추정이라고 밝히지 않은 것의 이름. 값이 답에 기준·범위로 적혀 있으면 "
-    "밝힌 것이다\n"
-    f"{GUIDE_RULE}해당이 없으면 빈 배열이다.\n\n"
-)
-_OUTPUT_CHECK_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "missing_items": {"type": "array", "items": {"type": "string"}},
-        "unconfirmed_items": {"type": "array", "items": {"type": "string"}},
-        "extra": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
-        "undisclosed": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["missing_items", "unconfirmed_items", "extra", "undisclosed"],
-}
-_OUTPUT_VERDICT_KEYS = ("missing_items", "unconfirmed_items", "extra", "undisclosed")
-
-
-def plan_output_mode(env: Mapping[str, str]) -> str:
-    value = (env.get(PLAN_OUTPUT_CHECK_ENV) or "").strip()
-    return value if value in PLAN_OUTPUT_MODES else ""
-
-
-def plan_output_spec(plan: object) -> dict[str, Any] | None:
-    """{form, items, guesses} of an ok v2 plan, or None when this plan is not
-    checked: v1 (no `output`), status not ok, or any input of kind ask."""
-    if not isinstance(plan, Mapping) or plan.get("status") != "ok":
-        return None
-    output = plan.get("output")
-    if not isinstance(output, Mapping) or output.get("form") not in OUTPUT_FORMS:
-        return None
-    inputs = [x for x in plan.get("inputs") or [] if isinstance(x, Mapping)]
-    if any(x.get("kind") == "ask" for x in inputs):
-        return None
-    items = [str(x).strip() for x in output.get("items") or [] if str(x).strip()]
-    guesses = [
-        {"name": str(x.get("name") or "").strip(), "value": str(x.get("value") or "").strip()}
-        for x in inputs if x.get("kind") == "guess" and str(x.get("name") or "").strip()
-    ]
-    return {"form": output["form"], "items": items, "guesses": guesses}
-
-
-def form_violation(form: str, answer: str) -> str | None:
-    """`form` when the answer breaks it, for the one-or-two-line and paragraph forms only: a bullet or
-    numbered line, or too many non-blank lines. Marker and WATCH lines are
-    not content. An answer offering two or more numbered choices is exempt:
-    choices the user picks from are read line by line, so the form must not
-    push them back into one line."""
-    limit = _OUTPUT_FORM_MAX_LINES.get(form)
-    if limit is None:
-        return None
-    body, _ = strip_control_tags(answer or "")
-    lines = [line for line in body.split("\n") if line.strip()]
-    choices = sum(1 for line in lines if _OUTPUT_CHOICE_LINE_RE.match(line))
-    if choices >= _OUTPUT_CHOICE_MIN:
-        return None
-    if any(_OUTPUT_LIST_LINE_RE.match(line) for line in lines):
-        return form
-    return form if len(lines) > limit else None
-
-
-class OutputCheckJudge:
-    """Judges the answer against the plan's output with a separate nested
-    tool-less claude call. Returns the verdict dict, or None on any failure
-    (reason in `status`); a failed judge never blocks."""
-
-    def __init__(
-        self,
-        *,
-        model: str = OUTPUT_CHECK_DEFAULT_MODEL,
-        timeout: float = JUDGE_TIMEOUT,
-        runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
-        executable: str | None = None,
-        env: Mapping[str, str] | None = None,
-    ) -> None:
-        self.model = model
-        self.timeout = timeout
-        self._runner = runner or _run_killable
-        self._executable = executable
-        self._env = dict(os.environ if env is None else env)
-        self.status = "not_run"
-        self.elapsed: float | None = None
-
-    def __call__(self, spec: Mapping[str, Any], answer: str) -> dict[str, list[str]] | None:
-        if self._env.get(VERIFY_NESTED_ENV):
-            self.status = "skip_nested"
-            return None
-        exe = self._executable or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
-        items = "\n".join(f"- {item}" for item in spec.get("items") or []) or "- (없음)"
-        guesses = "\n".join(f"- {g['name']}: {g['value']}" for g in spec.get("guesses") or []) or "- (없음)"
-        prompt = (
-            f"{_OUTPUT_CHECK_PROMPT}[기대 결과]\n형태: {spec.get('form')}\n항목:\n{items}\n\n"
-            f"[추정한 값]\n{guesses}\n\n{guide_section(spec)}[답]\n{answer or ''}"
-        )
-        started = time.monotonic()
-        try:
-            proc = self._runner(
-                [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
-                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
-                 "--output-format", "json", "--json-schema", json.dumps(_OUTPUT_CHECK_SCHEMA)],
-                input=prompt, capture_output=True, text=True, timeout=self.timeout,
-                env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
-            )
-        except Exception as exc:  # noqa: BLE001 - a failed judge never blocks
-            self.status = "error:" + type(exc).__name__
-            self.elapsed = round(time.monotonic() - started, 1)
-            return None
-        self.elapsed = round(time.monotonic() - started, 1)
-        out = proc.stdout or ""
-        outer = result_event(out)
-        if outer is None:
-            self.status = "error:no_json" if "{" not in out else "error:bad_json"
-            return None
-        try:
-            payload: Any = outer.get("structured_output") if "structured_output" in outer else outer
-            if any(not isinstance(payload[key], list) for key in _OUTPUT_VERDICT_KEYS):
-                raise TypeError("not a list")
-            verdict = {key: [str(x).strip() for x in payload[key] if str(x).strip()] for key in _OUTPUT_VERDICT_KEYS}
-        except (ValueError, AttributeError, KeyError, TypeError):
-            self.status = "error:bad_json"
-            return None
-        verdict["extra"] = verdict["extra"][:3]
-        if not spec.get("guesses"):
-            verdict["undisclosed"] = []
-        self.status = "ok"
-        return verdict
-
-
-def plan_output_outcome(
-    verdict: Mapping[str, Sequence[str]] | None, form_issue: str | None, form: str, *, block_count: int, cap: int,
-) -> PlanCheckOutcome:
-    """Block reason lines for an output mismatch. `verdict` None
-    (judge failed) still blocks on a form issue alone. Past the cap, no block."""
-    if block_count >= cap:
-        return PlanCheckOutcome(None)
-    verdict = verdict or {}
-    # missing_items, extra and undisclosed stay in the record only: on real turns
-    # they are mostly false positives.
-    parts = []
-    if verdict.get("unconfirmed_items"):
-        parts.append("미확인으로 남긴 항목은 도구로 찾아 채운다: " + ", ".join(verdict["unconfirmed_items"]))
-    if form_issue:
-        parts.append(f"형태는 {form} 이다")
-    if not parts:
-        return PlanCheckOutcome(None)
-    return PlanCheckOutcome("; ".join(parts) + ". " + OUTPUT_TAIL_NOTE)

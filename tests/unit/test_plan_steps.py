@@ -1,4 +1,4 @@
-"""guard/plan_steps: step ledger, approval gate, replan cap, step injection."""
+"""guard/plan_steps: step ledger, approval gate, replan cap."""
 
 from __future__ import annotations
 
@@ -6,11 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from planner_reply import settle
 
-from slack_cli_agent.guard import payment_config, plan_start, plan_steps
-from slack_cli_agent.guard.plan_agent import PLANNER_NAME
-from slack_cli_agent.guard.pretool import plan_gate
+from slack_cli_agent.guard import payment_config, plan_steps
 from slack_cli_agent.observability import progress_hook
 from slack_cli_agent.observability.progress import ProgressLogReader
 
@@ -93,23 +90,6 @@ def test_failure_replans_and_stops_at_upper_bound(tmp_path: Path) -> None:
     assert "상한" in out and ledger["status"] == "halted"
 
 
-def test_steps_in_plan_file_become_ledger_and_are_injected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    transcript = str(tmp_path / "s.jsonl")
-    monkeypatch.setenv("SCA_PLAN_STEPS", "1")
-    monkeypatch.setenv("PLAN_GATE", "3")
-    monkeypatch.setenv("TURN_ID", "C1:1.0")
-    monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
-    monkeypatch.setenv("AGENT_DELEGATION", "1")
-    reply = {"type": "short", "branches": [], "steps": RAW}
-    record = settle(monkeypatch, transcript, reply, "상품권 2장 구매")
-    assert record["status"] == "ok" and record["steps_ledger"] == "created:3"
-    plan_start.injected_path(transcript).unlink()  # the result hook already injected once
-    verdict, context = plan_gate.decide({"transcript_path": transcript})
-    assert verdict == "inject"
-    assert plan_gate.STEPS_HEAD in context and "[승인 필요]" in context
-    assert "start N" in context and "--ledger" in context
-
-
 def test_the_progress_display_shows_the_step_being_executed(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     plan_steps.run_command(path, ["start", "1"])
@@ -117,38 +97,6 @@ def test_the_progress_display_shows_the_step_being_executed(tmp_path: Path) -> N
     transcript = str(path).removesuffix(".plan.steps.json")
     progress_hook.record(log, json.dumps({"tool_name": "Bash", "transcript_path": transcript}))
     assert ProgressLogReader().read_new_labels(log) == ["1/3 상품 페이지 열기"]
-
-
-def test_plan_without_skill_step_creates_no_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    transcript = str(tmp_path / "s.jsonl")
-    monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
-    monkeypatch.setenv("TURN_ID", "C1:1.0")
-    raw = [
-        {"do": "pytest 실행", "tool": "Bash", "approval": False},
-        {"do": "결과 보고", "tool": "확인 필요", "approval": False},
-    ]
-    assert plan_start._write_ledger(transcript, raw, "시험 돌려 줘") == "none:no_skill"
-    assert not plan_steps.ledger_path(transcript).exists()
-    assert plan_start._write_ledger(transcript, RAW, "상품권 2장 구매") == "created:3"
-
-
-def test_approval_standby_ledger_remains_for_new_plan_without_skill(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = _ledger(tmp_path)
-    for n in ("1", "2"):
-        plan_steps.run_command(path, ["start", n])
-        plan_steps.run_command(path, ["done", n])
-    transcript = str(path).removesuffix(".plan.steps.json")
-    monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
-    raw = [{"do": "승인 기록", "tool": "Bash", "approval": False}]
-    assert plan_start._write_ledger(transcript, raw, "승인") == "kept_waiting"
-    assert path.exists()
-
-
-def test_executor_passes_up_to_before_approval_step_at_once() -> None:
-    assert "한 번에 모두 넘긴다" in plan_gate.STEPS_EXECUTOR
-    assert "executor\") 하나에" in plan_gate.STEPS_EXECUTOR_APPROVE
 
 
 def test_executor_is_called_before_approve_to_record_it(tmp_path: Path) -> None:
@@ -165,28 +113,6 @@ def test_executor_is_called_before_approve_to_record_it(tmp_path: Path) -> None:
     assert plan_steps.gate(approve, later) == ""
     lookup = {**call, "tool_input": {"subagent_type": "lookup"}}
     assert plan_steps.gate(lookup, later) == ""
-
-
-def test_waiting_step_text_has_executor_record_the_approval() -> None:
-    assert "executor" in plan_gate.STEPS_EXECUTOR_APPROVE and "approve" in plan_gate.STEPS_EXECUTOR_APPROVE
-
-
-def test_approval_standby_step_announced_before_first_response(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = _ledger(tmp_path, turn="C1:1.0")
-    for n in ("1", "2"):
-        plan_steps.run_command(path, ["start", n])
-        plan_steps.run_command(path, ["done", n])
-    transcript = str(path).removesuffix(".plan.steps.json")
-    monkeypatch.setenv("SCA_PLAN_STEPS", "1")
-    monkeypatch.setenv("TURN_TIER", "owner")
-    monkeypatch.setenv("TURN_ID", "C1:2.0")
-    text = plan_start._waiting_context({"transcript_path": transcript})
-    assert "3. 결제하기 클릭" in text and "approve" in text
-    monkeypatch.setenv("TURN_ID", "C1:1.0")
-    assert plan_start._waiting_context({"transcript_path": transcript}) == ""
-    monkeypatch.setenv("TURN_ID", "C1:2.0")
-    monkeypatch.setenv("TURN_TIER", "member")
-    assert plan_start._waiting_context({"transcript_path": transcript}) == ""
 
 
 def test_done_without_start_is_rejected(tmp_path: Path) -> None:
@@ -231,13 +157,6 @@ def test_approved_blocked_and_approval_via_hold_even_without_ledger(tmp_path: Pa
     assert plan_steps.run_command(path, ["approve"], {"TURN_ID": "C1:1.0", "TURN_TIER": "owner"})[0] == 3
     assert plan_steps.run_command(path, ["approve"], {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"})[0] == 0
     assert plan_steps.gate(click, {"TURN_ID": "C1:2.0"}) == ""
-
-
-def test_builds_ledger_if_skills_are_mixed_into_tool_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    transcript = str(tmp_path / "s.jsonl")
-    monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
-    raw = [{"do": "로그인", "tool": "vault, browser", "approval": False}]
-    assert plan_start._write_ledger(transcript, raw, "로그인") == "created:1"
 
 
 def test_direct_manipulation_and_approved_blocked_even_if_ledger_stops(tmp_path: Path) -> None:
@@ -434,10 +353,6 @@ def test_lookup_worker_agent_allowed_while_ledger_runs(tmp_path: Path) -> None:
     for kind in ("advisor", "lookup", "probe", "verifier", "executor"):
         assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=kind) == "", kind
     assert _gate_bash(tmp_path, "", tool="Agent", subagent_type="coder")
-
-
-def test_planner_agent_allowed_while_ledger_runs(tmp_path: Path) -> None:
-    assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=PLANNER_NAME) == ""
 
 
 _direct_manipulation_table = (

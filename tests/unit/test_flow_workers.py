@@ -1,11 +1,4 @@
-"""Integration cross-check of the plan flow.
-
-A real pipeline EngineRequest goes to a ClaudeEngine with an agents profile.
-- owner turn: --agents is passed, PLAN_GATE reaches the engine process env,
-  and Agent stays in the audit row's tools_builtin
-- base_tools turn: neither --agents nor PLAN_GATE
-- workers named by FLOW_NOTE exist in the sample profile
-"""
+"""The workers the delegation note names are the ones a profile defines and a turn can call."""
 
 from __future__ import annotations
 
@@ -19,8 +12,6 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
-from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
-from slack_cli_agent.guard.pretool.plan_gate import PLAN_GATE_ENV
 from slack_cli_agent.prompt.library import PromptLibrary
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,7 +27,6 @@ def _requests(tmp_path: Path) -> tuple[EngineRequest, EngineRequest]:
     pipeline, deps = build_pipeline(
         responses=[ok_response(), ok_response()], tmp_path=tmp_path, tool_policy=policy,
     )
-    pipeline._plan_gate_responses = RuntimeSettings().plan_gate_responses
     pipeline._engine.subagents = True
     pipeline.handle(make_ctx(channel="C1", user="UOWNER", ts="1700000001.000100",
                              thread_ts="1700000001.000100"))
@@ -55,15 +45,6 @@ def _engine() -> ClaudeEngine:
 def _child_env(request: EngineRequest) -> dict[str, Any]:
     policy = ClaudeEnvironmentPolicy(profile_name="example", home_dir=None)
     return policy.build({"PATH": "/usr/bin", **request.engine_env})
-
-
-def test_base_tools_turn_receives_neither(tmp_path: Path) -> None:
-    _, base = _requests(tmp_path)
-    assert "Agent" not in base.tools.names
-    cmd = _engine().build_command(base)
-    assert "--agents" not in cmd
-    assert PLAN_GATE_ENV not in base.engine_env
-    assert PLAN_GATE_ENV not in _child_env(base)
 
 
 def test_audit_row_leaves_agent_only_for_a_turn_where_agent_is_opened(tmp_path: Path) -> None:
@@ -113,18 +94,10 @@ def _effective_workers(path: Path) -> set[str]:
     return set(profile.agents_for(profile.primary_engine, engine_takes_subagents=True)) - {ADVISOR_NAME}
 
 
-def test_planner_workers_equals_profile_workers_and_flow_note() -> None:
-    from slack_cli_agent.guard import plan_start
-
+def test_profile_workers_equal_the_flow_note_workers() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
-    assert set(plan_start.WORKERS) == named
-    shinji = REPO / "profiles" / "shinji.json"
-    if shinji.exists():
-        assert set(plan_start.WORKERS) <= _effective_workers(shinji)
-    assert set(plan_start.WORKERS) == set(Profile._read(EXAMPLE).agents)
-    for name in plan_start.WORKERS:
-        assert name in plan_start._DELEGATE_WITH_WORKERS
+    assert set(Profile._read(EXAMPLE).agents) == named
 
 
 def test_verifier_model_is_at_least_the_main_model() -> None:
@@ -140,23 +113,7 @@ def test_the_guidance_does_not_mention_a_worker_missing_from_the_profile() -> No
     kept = registered_lines(note, ("lookup", "analyst"))
     assert set(re.findall(r'subagent_type="(\w+)"', kept)) == {"lookup", "analyst"}
     assert "위임 지시문은" in kept and "종료 기한" in kept
-    assert registered_lines(note, tuple(plan_start_workers())) == note
-
-
-def plan_start_workers() -> tuple[str, ...]:
-    from slack_cli_agent.guard import plan_start
-    return plan_start.WORKERS
-
-
-def test_planner_only_lets_registered_workers_be_chosen() -> None:
-    from slack_cli_agent.guard import plan_start
-
-    env = {AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
-    assert plan_start.registered_workers(env) == ("lookup", "analyst")
-    assert plan_start.registered_workers({AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
-    line = plan_start.delegate_line(("lookup", "analyst"))
-    assert "lookup" in line and "coder" not in line
-    assert plan_start.delegate_line(plan_start.WORKERS) == plan_start._DELEGATE_WITH_WORKERS
+    assert registered_lines(note, tuple(re.findall(r'subagent_type="(\w+)"', note))) == note
 
 
 def test_delegation_guideline_separates_diagnosis_from_fix_and_sets_end_deadline() -> None:

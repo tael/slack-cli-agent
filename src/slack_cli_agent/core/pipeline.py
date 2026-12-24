@@ -623,7 +623,7 @@ class RequestPipeline(
             turn.request, session_id=turn.decision.session_id, resume=False, timeout_sec=timeout_sec,
             prompt=with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
-            review_knowledge=knowledge, engine_env=self._engine_env_with_guidance(turn),
+            review_knowledge=knowledge, engine_env=self._turn_engine_env(turn),
         )
 
     def _finish_failed(self, turn: _Turn) -> HandleOutcome:

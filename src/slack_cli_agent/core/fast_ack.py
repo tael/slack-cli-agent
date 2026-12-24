@@ -1,6 +1,6 @@
 """First reply of a request, written by a fresh haiku call the ingress process starts after enqueue.
 
-The worker's own ack (planner, main model) waits for processing to start. This one does not:
+The worker's own ack (main model) waits for processing to start. This one does not:
 the ingress process launches `claude -p --model haiku` as soon as the request is stored. A
 per-request claim file (ack_claims) keeps the two from both posting. Every failure here is
 swallowed into an audit row, so the request itself is never affected.

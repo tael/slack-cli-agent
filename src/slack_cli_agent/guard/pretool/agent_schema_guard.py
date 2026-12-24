@@ -5,7 +5,7 @@ line in the prompt (the Agent tool may not pass extra keys through). A read
 command also names the target, and a sentence asking for a stated shape back
 also gives the output format. A call
 missing any field is denied on the first attempt with a structured JSON error
-that lists the missing fields. The planner, other workers and subagent calls
+that lists the missing fields. Other workers and subagent calls
 are never touched.
 
 Runs inside guard/pretool/dispatch; ``<python> <this file>`` runs it alone.
@@ -20,10 +20,10 @@ import sys
 from pathlib import Path
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "agent_schema_guard"
@@ -141,8 +141,6 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name not in AGENT_TOOLS or call.data.get("agent_id"):
         return None
     tool_input = call.tool_input
-    if plan_agent.is_planner_call(call.tool_name, tool_input):
-        return None
     if str(tool_input.get("subagent_type") or "") not in INVESTIGATORS:
         return None
     missing = missing_fields(tool_input)

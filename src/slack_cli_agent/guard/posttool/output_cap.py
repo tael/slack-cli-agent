@@ -11,7 +11,7 @@ Replacement
 - Any other shape cannot be swapped safely, so only an ``additionalContext``
   note with the saved path is sent.
 - Read is exempt (it has its own offset/limit, and a capped re-read would loop);
-  Agent/Task results belong to plan_agent_result.
+  Agent/Task results are a worker's report and stay whole.
 
 Never fails the tool call -- every path ends in exit 0.
 """

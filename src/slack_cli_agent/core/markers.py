@@ -406,7 +406,7 @@ def search_tail_tag(
     return None
 
 
-# The default flow's plan block (prompt FLOW_NOTE, guard/pretool/plan_gate):
+# The default flow's plan block (prompt FLOW_NOTE):
 # # a plan head line and the list lines under it. It belongs in
 # the text of a tool-calling response, which never reaches Slack (claude's
 # result and codex's last agent_message carry only the final message), but a

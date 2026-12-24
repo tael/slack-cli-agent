@@ -9,7 +9,7 @@ Behaviour
 - After every tool call, read the tail of the transcript and group this
   request's assistant responses (one message id = one response).
 - When NUDGE_EVERY responses in a row each made a single read-only call or a
-  single subagent branch (not the planning step), add
+  single subagent branch, add
   an ``additionalContext`` reminder. It repeats every NUDGE_EVERY more.
 - After a subagent result the reminder says to answer once the report covers
   what was asked, instead of asking for more lookups.
@@ -201,17 +201,10 @@ def is_bundled(name: str, tool_input: dict[str, Any]) -> bool:
     return name == "Bash" and bash_lookups(str(tool_input.get("command", ""))) >= 2
 
 
-#: Tool names that start a subagent, and the one subagent whose call is the
-#: planning step the pipeline requires first rather than a branch of the work.
+#: Tool names that start a subagent. One of these alone in a response is a
+#: branch sent without its independent siblings, the same pattern as a lone
+#: lookup, so it counts toward the run.
 AGENT_TOOLS = frozenset({"Agent", "Task"})
-PLANNER_TYPE = "planner"
-
-
-def is_lone_branch(name: str, tool_input: dict[str, Any]) -> bool:
-    """A subagent call that is not the planning step. One of these alone in a
-    response is a branch sent without its independent siblings, the same
-    pattern as a lone lookup, so it counts toward the run."""
-    return name in AGENT_TOOLS and tool_input.get("subagent_type") != PLANNER_TYPE
 
 
 def is_single_read(response: hookkit.Response) -> bool:
@@ -220,7 +213,7 @@ def is_single_read(response: hookkit.Response) -> bool:
     if len(response.uses) != 1:
         return False
     use = response.uses[0]
-    if is_lone_branch(use.name, use.tool_input):
+    if use.name in AGENT_TOOLS:
         return True
     return is_read(use.name, use.tool_input) and not is_bundled(use.name, use.tool_input)
 

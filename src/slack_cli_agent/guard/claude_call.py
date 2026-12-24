@@ -1,9 +1,9 @@
 """How a helper `claude` call is started: an SDK session where the profile's `sdk` option is on, else `claude -p`.
 
-The helpers (fast ack, planner, judges, corrector, patch notes) run in several
+The helpers (fast ack, replanner, judges, corrector, patch notes) run in several
 processes, hooks included, so the option reaches them as an environment name.
 
-Stdlib only: guard/plan_start runs as a bare hook script. The SDK side is
+Stdlib only: guard/plan_steps runs as a bare script. The SDK side is
 loaded by name, and only when a call uses it.
 """
 

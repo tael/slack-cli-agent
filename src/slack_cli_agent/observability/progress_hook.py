@@ -6,8 +6,7 @@ so the two sides share nothing but the path and the one-line format:
 
     {"tool": "Read"}
 
-Standalone and import-free beyond the standard library (and the stdlib-only
-guard/plan_agent, loaded lazily) on purpose — it is
+Standalone and import-free beyond the standard library on purpose — it is
 invoked as ``<python> <this file> <log path>``, so anything it imported
 from the package would have to be importable from the engine's own
 environment, which is a deliberately minimal allowlist (engine/environment.py).
@@ -69,18 +68,6 @@ def step_label(transcript_path: str) -> str:
     return ""
 
 
-def _is_planner(tool_name: str, tool_input: object) -> bool:
-    try:
-        from slack_cli_agent.guard.plan_agent import is_planner_call
-    except ImportError:
-        sys.path.insert(0, str(HOOK_SCRIPT.parents[2]))
-        try:
-            from slack_cli_agent.guard.plan_agent import is_planner_call
-        except ImportError:
-            return False
-    return is_planner_call(tool_name, tool_input if isinstance(tool_input, dict) else {})
-
-
 def worker_fields(data: dict[str, Any]) -> dict[str, str]:
     """agent_id, agent_type and description of the subagent that made the call.
 
@@ -117,8 +104,6 @@ def record(log_path: Path, payload: str) -> None:
     try:
         data = json.loads(payload or "{}")
         tool_name = data.get("tool_name") or ""
-        if _is_planner(tool_name, data.get("tool_input")):
-            return
         step = step_label(str(data.get("transcript_path") or ""))
         worker = worker_fields(data)
     except (json.JSONDecodeError, AttributeError, TypeError):

@@ -73,7 +73,7 @@ def test_retry_on_a_new_session_gets_the_flow_env_back(resume: bool) -> None:
         request=SimpleNamespace(engine_env={}), decision=SimpleNamespace(resume=resume),
         ctx=_ctx({AUTO_RESUME_KEY: STEP}), tier="owner", config=None, tools=SimpleNamespace(names=()),
     )
-    assert WarmStageMixin._engine_env_with_guidance(pipeline, turn) == ({} if resume else SHORT)
+    assert WarmStageMixin._turn_engine_env(pipeline, turn) == ({} if resume else SHORT)
 
 
 @pytest.mark.parametrize("needle", ["계획을 새로 세우지", "다시 시작하지 않고", "하나도 빠뜨리지", "되풀이하지 않는다"])

@@ -37,7 +37,6 @@ PRETOOL = "pretool_log"
 AUDIT = "audit"
 STOP = "stop_log"
 NUDGE = "nudge_log"
-LITE = "lite_log"
 SLOW = "slow_subagent_log"
 NONE = "none"
 
@@ -46,7 +45,6 @@ SOURCE_FILES = {
     AUDIT: "audit.jsonl",
     STOP: "finish-hook-verify.jsonl",
     NUDGE: "parallel-nudge.jsonl",
-    LITE: "lite-shadow.jsonl",
     SLOW: "slow-subagent.jsonl",
 }
 TIME_FIELDS = ("at", "time", "t")
@@ -92,15 +90,13 @@ SUPPORT: tuple[str, ...] = (
     "payment_config.py",
     "order_match.py",
     "pending_ledger.py",
-    "plan_agent.py",
-    "plan_prestart.py",
     "plan_start.py",
-    "plan_short.py",
+    "prompt_start.py",
+    "request_text.py",
     "short_call.py",
     "skill_scan.py",
     "finish_checks.py",
     "review_rules.py",
-    "lite_change.py",
     "main_direct.py",
     "steering.py",
     "query_route.py",
@@ -129,10 +125,8 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "asked_check.py": (),
     "finish_review.py": (),
     "codex_finish_review.py": (_blind("codex_finish_review", "the rework is audited as a generic review row"),),
-    "lite.py": (Entry("lite_shadow", LITE, note="one row per judged turn; a shadow log, not a decision"),),
     "posttool/parallel_nudge.py": (Entry("parallel_nudge", NUDGE),),
     "posttool/output_cap.py": (_blind("output_cap", "PostToolUse hook with no log"),),
-    "posttool/plan_agent_result.py": (_blind("plan_agent_result", "PostToolUse hook with no log"),),
     "posttool/slow_subagent.py": (Entry("slow_subagent", SLOW, note="one row per subagent call over the limit"),),
     "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
 }
@@ -224,8 +218,6 @@ def attributions(source: str, row: Mapping[str, Any], by_key: Mapping[str, str])
         return [("parallel_nudge", "fire")]
     if source == SLOW:
         return [("slow_subagent", "fire")]
-    if source == LITE:
-        return [("lite_shadow", "fire")]
     pairs: list[tuple[str, str]] = []
     if row.get("decision") == "block" and row.get("finding"):
         pairs += [("finish_hook", "deny"), (f"finish_hook/{row['finding']}", "deny")]

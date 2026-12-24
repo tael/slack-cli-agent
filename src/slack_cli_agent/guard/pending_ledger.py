@@ -3,12 +3,12 @@ it on the next turn.
 
 Rules in the persona did not keep an answer from leaving work open, so the
 leftover is carried in state instead: the Stop hook writes what the allowed
-answer left open, the UserPromptSubmit hook (plan_start) puts it in front of
+answer left open, the UserPromptSubmit hook (prompt_start) puts it in front of
 the next turn, and finish_review.ledger_unworked blocks a next turn that ends
 without touching it.
 
 Keyed by the engine session id, which a resumed thread keeps. Standard
-library only: plan_start imports this on every prompt.
+library only: prompt_start imports this on every prompt.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-#: "0" turns the whole ledger chain off for the turn: plan_start stops injecting
+#: "0" turns the whole ledger chain off for the turn: prompt_start stops injecting
 #: the previous answer's open items, finish_hook stops recording them and stops
 #: spawning the separate left-items judgment, and finish_review.ledger_unworked
 #: has nothing to block on. Unset or anything else keeps it on, so a bot whose

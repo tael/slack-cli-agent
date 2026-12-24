@@ -46,7 +46,7 @@ GOLDEN_SETTINGS = {
             "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py", "timeout": 600,
         }]}],
         "UserPromptSubmit": [{"hooks": [{
-            "type": "command", "command": "<PY> <PKG>/guard/plan_start.py", "timeout": 45,
+            "type": "command", "command": "<PY> <PKG>/guard/prompt_start.py", "timeout": 45,
         }]}],
     },
     "attribution": {"commit": "", "pr": ""},

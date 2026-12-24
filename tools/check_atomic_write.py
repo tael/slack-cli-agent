@@ -21,7 +21,6 @@ ALLOWED = frozenset(
     {
         "src/slack_cli_agent/storage/atomic_file.py",
         # A hook run by the bare interpreter: it may import nothing outside the stdlib.
-        "src/slack_cli_agent/guard/plan_start.py",
         "tools/check_atomic_write.py",
     }
 )

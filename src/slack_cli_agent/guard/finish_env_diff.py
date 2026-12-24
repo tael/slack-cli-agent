@@ -66,9 +66,6 @@ def env_differences(env: Mapping[str, str]) -> list[EnvDifference]:
     found += _cap_differences(env)
     if not finish_review.resolve_verify_settings(env)[0]:
         found.append(EnvDifference("verify", "on", "off", True))
-    output_mode = finish_review.plan_output_mode(env)
-    if output_mode:
-        found.append(EnvDifference("output_check", "off", output_mode, False))
     return found
 
 

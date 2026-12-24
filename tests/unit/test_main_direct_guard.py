@@ -44,16 +44,6 @@ class TestMainCallsOnlyAgents:
     def test_off_in_the_verifier_session(self) -> None:
         assert _verdict("Bash", env={**DELEGATING, "SCA_VERIFY_NESTED": "1"}) is None
 
-    def test_does_not_depend_on_plan_gate(self) -> None:
-        assert _verdict("Bash", env={**DELEGATING, "PLAN_GATE": "0"}) is not None
-
-
-def test_plan_gate_handoff_name_matches_the_default_worker() -> None:
-    from slack_cli_agent.config.agent_definition import HANDOFF_NAME
-    from slack_cli_agent.guard.pretool import plan_gate
-
-    assert plan_gate.HANDOFF_NAME == HANDOFF_NAME
-
 
 class TestAgentCapReached:
     def _capped(self, tmp_path: Path, tokens: int, tool: str = "Grep") -> hookkit.GuardResult | None:

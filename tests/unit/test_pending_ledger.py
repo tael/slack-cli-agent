@@ -171,34 +171,32 @@ class TestHandoffFullAuthority:
         assert finish_review.handoff(turn) is not None
 
 
-class TestPlanStartInjection:
+class TestPromptStartInjection:
     def test_prints_ledger_on_owner_turn(self, tmp_path, monkeypatch, capsys):
-        from slack_cli_agent.guard import plan_start
+        from slack_cli_agent.guard import prompt_start
 
         transcript = tmp_path / "t.jsonl"
         transcript.write_text("", encoding="utf-8")
         pending_ledger.write(tmp_path, "s-9", ("남은 일 1건", "링크 정리"))
         monkeypatch.setenv("TURN_TIER", "owner_trusted")
         monkeypatch.delenv("FINISH_HOOK_STATE_DIR", raising=False)
-        monkeypatch.setattr(plan_start, "start", lambda data: "skip")
         monkeypatch.setattr(
             "sys.stdin", io.StringIO(json.dumps({"session_id": "s-9", "transcript_path": str(transcript)}))
         )
-        plan_start.main(["plan_start"])
+        prompt_start.main(["prompt_start"])
         out = json.loads(capsys.readouterr().out)
         assert "링크 정리" in out["hookSpecificOutput"]["additionalContext"]
 
     def test_silent_without_ledger(self, tmp_path, monkeypatch, capsys):
-        from slack_cli_agent.guard import plan_start
+        from slack_cli_agent.guard import prompt_start
 
         transcript = tmp_path / "t.jsonl"
         transcript.write_text("", encoding="utf-8")
         monkeypatch.setenv("TURN_TIER", "owner_trusted")
-        monkeypatch.setattr(plan_start, "start", lambda data: "skip")
         monkeypatch.setattr(
             "sys.stdin", io.StringIO(json.dumps({"session_id": "s-0", "transcript_path": str(transcript)}))
         )
-        plan_start.main(["plan_start"])
+        prompt_start.main(["prompt_start"])
         assert capsys.readouterr().out == ""
 
 
@@ -285,20 +283,18 @@ class TestLedgerSwitch:
         assert finish_review.ledger_unworked(turn) is None
         assert pending_ledger.left_hit(SHINJI_LEFT_LIST) is not None
 
-    def test_plan_start_injection_honors_switch(self, tmp_path, monkeypatch) -> None:
+    def test_prompt_injection_honors_switch(self, tmp_path, monkeypatch) -> None:
         """The injection point really reads the switch. If this passes while the chain
         still runs, the gate is somewhere else.
         """
-        from slack_cli_agent.guard import plan_start
-
         pending_ledger.write(tmp_path, "s1", ("푸터가 붙는지 눈으로 확인",))
         data = {"session_id": "s1", "cwd": str(tmp_path)}
         monkeypatch.setenv("TURN_TIER", "owner")
         monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path))
 
         monkeypatch.setenv(pending_ledger.OFF_ENV, "1")
-        assert "푸터가 붙는지" in plan_start._ledger_context(data)
+        assert "푸터가 붙는지" in pending_ledger.prompt_context(data)
 
         monkeypatch.setenv(pending_ledger.OFF_ENV, "0")
-        assert plan_start._ledger_context(data) == ""
+        assert pending_ledger.prompt_context(data) == ""
 

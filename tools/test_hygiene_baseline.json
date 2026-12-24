@@ -131,18 +131,6 @@
   "tests/unit/test_pipeline_session_serial.py": {
     "sleep": 1
   },
-  "tests/unit/test_plan_check.py": {
-    "subprocess": 3
-  },
-  "tests/unit/test_plan_flow.py": {
-    "subprocess": 5
-  },
-  "tests/unit/test_plan_guidance_precedence.py": {
-    "subprocess": 2
-  },
-  "tests/unit/test_plan_output_check.py": {
-    "subprocess": 3
-  },
   "tests/unit/test_plugin_hooks.py": {
     "sleep": 2
   },

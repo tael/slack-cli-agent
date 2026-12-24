@@ -450,66 +450,19 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PENDING_LEDGER",
         # guard/payment_config: JSON of settings.payment_guard, the names the payment guards protect.
         "SCA_PAYMENT_GUARD",
-        # guard/pretool/plan_gate: the response number from which a call needs
-        # a plan block first. Set per turn by the pipeline.
-        "PLAN_GATE",
-        # The turn's tool list has Agent or Task, so guard hooks and the
-        # planner may name the profile's subagents.
+        # The turn's tool list has Agent or Task, so guard hooks may name the
+        # profile's subagents.
         "AGENT_DELEGATION",
         # guard/main_direct: tools the turn's workers hold, whose lookups the main may run itself.
         "SCA_MAIN_DIRECT",
         # guard/pretool/main_direct_guard: paths of this request's attached images.
         "SCA_ATTACHED_IMAGES",
-        # guard/pretool/plan_gate: the bot's skill names, so skill branches go to a worker that runs them.
-        "SCA_PLAN_SKILL_NAMES",
-        # guard/pretool/delegation_guard: "0" turns the delegation guard off
-        # for this bot only.
-        "SCA_DELEGATION_GUARD",
-        # guard/plan_start: planner model override (default haiku).
+        # guard/plan_steps: replan model override (default haiku).
         "SCA_PLAN_MODEL",
-        # guard/plan_agent: --effort of the planner call.
-        "SCA_PLAN_EFFORT",
-        # guard/plan_start: JSON {workflow id: description} the planner
-        # classifies the request into.
-        "SCA_PLAN_WORKFLOWS",
-        # guard/plan_start: "1" asks the planner for intent, assumptions, ack
-        # and checks too.
-        "SCA_PLAN_INTAKE",
-        # guard/plan_start: "combined" has the planner refine the request before
-        # planning; SCA_PLAN_SOURCES is the JSON list of tool names this turn has.
-        "SCA_PLAN_REFINE",
-        "SCA_PLAN_SOURCES",
-        # guard/plan_start and guard/plan_steps: "1" asks for ordered steps; the
-        # JSON list of skill names and descriptions the steps may name.
-        "SCA_PLAN_STEPS",
-        "SCA_PLAN_SKILLS",
-        # guard/lite: "1" opens the lite plan type to the real path.
-        "SCA_LITE_OPEN",
-        # guard/lite_change: "1" opens the single-change path; JSON allowlist of its target files.
-        "SCA_LITE_CHANGE_OPEN",
-        "SCA_LITE_CHANGE_TARGETS",
-        # guard/lite: directory of the shadow log and the lite counters.
-        "SCA_LITE_STATE_DIR",
         # guard/pretool/scan_guard: os.pathsep-separated paths macOS does not gate (settings.tcc_exempt_paths).
         "SCA_TCC_EXEMPT_PATHS",
         # guard/short_call: set on a turn that only calls, greets or reacts.
         "SCA_PLAN_SHORT_CALL",
-        # guard/plan_prestart: path of the bot-written planner result for this turn.
-        "SCA_PLAN_PRESTART",
-        # guard/plan_prestart: "1" lets worker calls run while that result is still running.
-        "SCA_PLAN_NOWAIT",
-        # guard/pretool/plan_gate: "1" adds expected output, assumptions and
-        # checks to the one-time plan injection.
-        "SCA_PLAN_INTAKE_INJECT",
-        # guard/plan_start: "2" asks for inputs/output instead of the v1 intake fields.
-        "SCA_PLAN_INTAKE_SCHEMA",
-        # Stop hook plan-check switch and its own block cap (finish_review).
-        "SCA_PLAN_INTAKE_CHECK",
-        # Stop hook v2 output check: "record" or "block" (finish_review).
-        "SCA_PLAN_OUTPUT_CHECK",
-        # Conditional guidance documents the turn's request picked (guard/plan_start, plan_gate, finish_review).
-        "SCA_TURN_GUIDANCE",
-        "SCA_PLAN_CHECK_MAX_BLOCKS",
         # Stop hook model verify toggle and model (finish_review.
         # resolve_verify_settings). On by default; these only override.
         "SCA_FINISH_VERIFY",

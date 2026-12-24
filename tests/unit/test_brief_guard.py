@@ -76,9 +76,8 @@ def test_other_workers_are_not_judged(tmp_path: Path, worker: str) -> None:
     assert _Turn(tmp_path).check(worker, NO_TARGET) is None
 
 
-def test_planner_worker_and_non_agent_calls_are_not_judged(tmp_path: Path) -> None:
+def test_a_worker_itself_and_non_agent_calls_are_not_judged(tmp_path: Path) -> None:
     turn = _Turn(tmp_path)
-    assert turn.check("planner", "plan") is None
     assert turn.check("probe", NO_TARGET, agent_id="a1") is None
     assert turn.check("probe", NO_TARGET, tool_name="Read") is None
 
@@ -101,47 +100,6 @@ def test_a_url_is_a_target(url: str) -> None:
 
 def test_version_numbers_are_not_file_targets() -> None:
     assert not brief_guard.has_target("버전 3.11 과 1.2 를 본다")
-
-
-def test_rendered_brief_for_an_investigating_worker_passes_the_stop_check() -> None:
-    from slack_cli_agent.guard.pretool import plan_gate
-
-    branch = {"source": "channels.json", "goal": "키 값 확인", "returns": "값"}
-    assert brief_guard.has_stop(plan_gate.delegation_brief(branch, frozenset(), "probe"))
-    assert not brief_guard.has_stop(plan_gate.delegation_brief(branch, frozenset(), "handoff"))
-
-
-def _branch(source: str) -> dict[str, str]:
-    return {"source": source, "goal": "멘션 경로 확인", "returns": "사례 목록"}
-
-
-@pytest.mark.parametrize("worker", ["probe", "analyst", "lookup"])
-def test_planner_template_source_examples_pass_brief_guard_on_the_first_try(tmp_path: Path, worker: str) -> None:
-    from slack_cli_agent.config import planner_workers
-    from slack_cli_agent.guard.pretool import plan_gate
-
-    for example in planner_workers.INVESTIGATOR_SOURCE_EXAMPLES:
-        brief = plan_gate.delegation_brief(_branch(example), frozenset(), worker)
-        assert brief_guard.missing_parts(brief) == []
-        assert _Turn(tmp_path).check(worker, brief) is None
-
-
-def test_planner_prompt_carries_the_source_rule_only_with_workers() -> None:
-    from slack_cli_agent.config.planner_workers import SOURCE_RULE
-    from slack_cli_agent.guard import plan_start
-
-    assert SOURCE_RULE in plan_start.planner_prompt(True)
-    assert SOURCE_RULE not in plan_start.planner_prompt(False)
-
-
-@pytest.mark.parametrize("worker", ["probe", "analyst", "lookup"])
-def test_prose_only_source_brief_is_left_as_is_and_denied(tmp_path: Path, worker: str) -> None:
-    from slack_cli_agent.guard.pretool import plan_gate
-
-    brief = plan_gate.delegation_brief(_branch("봇 운영 로그"), frozenset(), worker)
-    assert "범위: 봇 운영 로그 /" in brief
-    result = _Turn(tmp_path).check(worker, brief)
-    assert result is not None and result.deny and result.match == "조회 대상"
 
 
 def test_delegation_note_teaches_the_target_and_stop_condition_brief_guard_checks() -> None:

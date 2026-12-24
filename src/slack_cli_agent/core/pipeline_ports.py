@@ -122,13 +122,6 @@ class KnowledgePathComposer(Protocol):
 
 
 @runtime_checkable
-class GuidanceComposer(Protocol):
-    """Names the conditional guidance documents a request's words picked."""
-
-    def turn_guidance(self, ctx: CompositionContext) -> str: ...
-
-
-@runtime_checkable
 class FingerprintComposer(Protocol):
     def instruction_fingerprint(self, ctx: CompositionContext) -> str: ...
 

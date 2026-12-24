@@ -19,7 +19,7 @@ def test_golden_hash_tests_pass_under_a_foreign_agent_list() -> None:
     env = {**os.environ, "AGENT_DELEGATION": "lookup,analyst"}
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-n0", "-p", "no:cacheprovider",
-         "tests/unit/test_plan_intake.py", "-k", "TestSwitchOffIsUnchanged"],
+         "tests/unit/test_instruction_bytes.py"],
         cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stdout[-800:]

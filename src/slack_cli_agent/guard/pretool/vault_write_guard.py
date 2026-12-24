@@ -22,12 +22,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 try:
-    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard import hookkit, request_text
     from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.hookkit import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard import hookkit, request_text
     from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.hookkit import request_records
 
@@ -97,7 +97,7 @@ def current_request(call: hookkit.Call) -> str | None:
     content = hookkit.message_content(rows[0])
     if isinstance(content, list):
         content = next((b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
-    return lite.current_request(content) if isinstance(content, str) and content else None
+    return request_text.current_request(content) if isinstance(content, str) and content else None
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:

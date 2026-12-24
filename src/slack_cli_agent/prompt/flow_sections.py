@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from ..guard import main_direct
-from ..guard.plan_start import BRANCH_RULE, SHORT_RULE
 from .sections import CompositionContext, PromptSection, flow_applies
 
 #: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
@@ -43,8 +42,17 @@ FLOW_MAIN_DIRECT_LINES = (
 )
 _WORKER_LINE = re.compile(r'^\s+- .*subagent_type="\w+"')
 
-#: Type lines of the flow note (package or state-dir copy) rewritten from the
-#: planner's own definitions, so a copy cannot keep an older meaning of short.
+#: The one definition of the request types.
+BRANCH_RULE = "답에 필요한 조회나 작업 단위가 하나 이상이다"
+SHORT_RULE = (
+    "도구 없이 답할 수 있는 요청이다. "
+    "답의 재료가 요청 문장, 지금 보이는 대화, 시스템 프롬프트의 고정 지식에 모두 있어야 한다. "
+    "그 밖의 사실이 필요하거나, 값이 시간에 따라 바뀌거나(현재 상태·일정·날씨), 바꾸거나 보내거나 실행해야 하거나, "
+    "봇 자신의 내부 용어·설정·파일을 묻는데 그 정의가 컨텍스트에 없으면 short 가 아니다. "
+    "지시어(그게, 그거, 번호)는 직전 봇 메시지에서 대상을 먼저 찾는다. 확신이 없으면 short 가 아니다"
+)
+#: Type lines of the flow note (package or state-dir copy) rewritten from
+#: these definitions, so a copy cannot keep an older meaning of short.
 TYPE_LINES = {
     "branch": f"{BRANCH_RULE}. 서로 독립이면 병렬로 실행하고 순서 의존이면 depends_on 으로 잇는다",
     "short": f"{SHORT_RULE}. 바로 답한다",

@@ -21,7 +21,6 @@ ALLOWED = frozenset(
     {
         "src/slack_cli_agent/core/timezones.py",
         # A hook run by the bare interpreter: it may import nothing outside the stdlib.
-        "src/slack_cli_agent/guard/plan_start.py",
         # Run without the package installed.
         "tools/backfill_thread_ledger.py",
         "tools/orchestration_replay.py",

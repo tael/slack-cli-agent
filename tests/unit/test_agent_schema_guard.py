@@ -46,7 +46,7 @@ def test_labelled_prompt_lines_satisfy_the_fields() -> None:
     assert _check("probe", {"prompt": prompt}) is None
 
 
-@pytest.mark.parametrize("worker", ["handoff", "coder", "planner"])
+@pytest.mark.parametrize("worker", ["handoff", "coder"])
 def test_other_workers_are_not_judged(worker: str) -> None:
     assert _check(worker, {}) is None
 

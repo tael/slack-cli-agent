@@ -23,7 +23,6 @@ from typing import Any
 
 from ..core.audit_execution_path import SESSION_GATE_KEY, TAIL_ITEMS
 from ..engine.transcript import SessionTranscriptReader, TimingEvent
-from ..guard.plan_agent import PLANNER_NAME
 
 log = logging.getLogger(__name__)
 
@@ -55,8 +54,6 @@ PART_KEYS = (
 
 
 def tool_category(name: str) -> str:
-    if name == PLANNER_NAME:
-        return "plan_sec"
     if name in SUBAGENT_TOOLS:
         return "subagent_sec"
     if name.startswith(MCP_TOOL_PREFIX):

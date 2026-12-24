@@ -56,13 +56,9 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     # Not Bash only: the apply-request marker can be written with Write too.
     ("commit_bypass_guard", _PRETOOL + "commit_bypass_guard", False),
     ("serial_read_guard", _PRETOOL + "serial_read_guard", False),
-    # Before the plan guards, so a vault call without a save request gets this reason first.
+    # Before the brief guards, so a vault call without a save request gets this reason first.
     ("vault_write_guard", _PRETOOL + "vault_write_guard", False),
-    ("plan_agent_gate", _PRETOOL + "plan_agent_gate", False),
-    ("plan_gate", _PRETOOL + "plan_gate", False),
-    ("delegation_guard", _PRETOOL + "delegation_guard", False),
     ("agent_schema_guard", _PRETOOL + "agent_schema_guard", False),
-    # After plan delivery, so the plan reaches the main before a thin brief is turned back.
     ("brief_guard", _PRETOOL + "brief_guard", False),
     ("plan_steps", "slack_cli_agent.guard.plan_steps", False),
     ("repeat_guard", _PRETOOL + "repeat_guard", False),

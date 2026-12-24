@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import json
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,7 +15,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import hookkit, main_direct
-from slack_cli_agent.guard.pretool import delegation_guard, dispatch, main_direct_guard, plan_gate
+from slack_cli_agent.guard.pretool import dispatch, main_direct_guard
 from slack_cli_agent.prompt.flow_sections import FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import CompositionContext, TurnTierSection
@@ -122,25 +120,6 @@ class TestPrompt:
 
     def test_a_read_only_turn_keeps_writes_outside_permission(self) -> None:
         assert "외부 쓰기는 이 턴 권한 밖이다" in TurnTierSection(True).render(_ctx("owner", turn_reads_only=True))
-
-
-def test_the_plan_names_no_worker_and_the_delegation_guard_is_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    transcript = str(tmp_path / "s.jsonl")
-    Path(transcript).write_text("", encoding="utf-8")
-    branch = {"goal": "g", "source": "gh", "returns": "r", "delegate": "analyst", "depends_on": []}
-    plan = {"status": "ok", "type": "branch", "branches": [branch, branch], "finished_at": time.time()}
-    path = plan_gate.plan_path(transcript)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(plan), encoding="utf-8")
-    monkeypatch.setenv("PLAN_GATE", "3")
-    for name, value in _env("owner").items():
-        monkeypatch.setenv(name, value)
-    verdict, text = plan_gate.decide({"transcript_path": transcript, "tool_name": "Read"})
-    assert verdict == "inject" and "Agent(" not in text and "위임" not in text
-    data = {"tool_name": "Read", "tool_input": {"file_path": "/a"}, "transcript_path": transcript}
-    assert delegation_guard.decide(data)[0] == "single_loop"
 
 
 def test_on_by_default() -> None:

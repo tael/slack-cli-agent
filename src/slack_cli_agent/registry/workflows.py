@@ -134,16 +134,6 @@ def load_workflows(workflows_root: Path, sources_root: Path) -> WorkflowRegistry
     return WorkflowRegistry(True, "", {w.id: w for w in items}, tuple(rejected), known - live)
 
 
-def classification_candidates(registry: WorkflowRegistry) -> dict[str, str]:
-    """Candidates for the planning call (guard/plan_start) to classify: `{id: description}`.
-
-    A disabled registry gives an empty dict, and an empty dict means no classification.
-    """
-    if not registry.enabled:
-        return {}
-    return {w.id: " ".join(w.description.split()) for w in registry.workflows.values()}
-
-
 def render_workflow_block(workflow: Workflow) -> str:
     """Block attached whole to the request header (prompt/request_header.render_request_header).
 

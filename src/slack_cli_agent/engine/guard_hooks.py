@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 import shlex
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..guard import finish_hook, plan_agent, plan_start
-from ..guard.posttool import output_cap, parallel_nudge, plan_agent_result, slow_subagent, steering
+from ..guard import finish_hook, prompt_start
+from ..guard.posttool import output_cap, parallel_nudge, slow_subagent, steering
 from ..guard.pretool import dispatch, engine_hook
 
 
@@ -75,10 +74,10 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                 }],
             },
         ],
-        # Writes the pending plan record the planner subagent settles
-        # (guard/plan_start); plan_gate in the dispatcher injects the plan.
+        # Puts the previous answer's open items and the short-turn note beside the
+        # request (guard/prompt_start).
         "UserPromptSubmit": [
-            {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
+            {"hooks": [{"type": "command", "command": _hook_command(prompt_start.HOOK_SCRIPT), "timeout": 45}]},
         ],
     }
 }
@@ -86,8 +85,8 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
 
 def guard_hook_settings() -> dict[str, Any]:
     """The settings fragment registering the engine built-in hooks: the
-    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the planner start
-    hook (guard/plan_start.py, UserPromptSubmit), the parallel-nudge
+    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the prompt start
+    hook (guard/prompt_start.py, UserPromptSubmit), the parallel-nudge
     PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
     Stop hook (guard/finish_hook.py).
 
@@ -100,17 +99,6 @@ def guard_hook_settings() -> dict[str, Any]:
     """
     fragment: dict[str, Any] = json.loads(json.dumps(_GUARD_HOOK_SETTINGS))
     return fragment
-
-
-def plan_agent_hook_settings(env: Mapping[str, str]) -> dict[str, Any]:
-    """The planner subagent's result hooks, only on a turn where agent mode applies."""
-    if not plan_agent.agent_mode(env):
-        return {}
-    entry = [{
-        "matcher": "Agent|Task",
-        "hooks": [{"type": "command", "command": _hook_command(plan_agent_result.HOOK_SCRIPT)}],
-    }]
-    return {"hooks": {"PostToolUse": entry, "PostToolUseFailure": entry}}
 
 
 #: Name of the hook group this engine layer owns in agy's hooks.json. Only this

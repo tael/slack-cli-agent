@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from slack_cli_agent.guard import finish_review as fr
-from slack_cli_agent.guard import plan_start
+from slack_cli_agent.guard import plan_steps
 
 WANTED = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
@@ -35,19 +35,7 @@ def test_answer_verify_call() -> None:
     _assert_env(capture.env)
 
 
-def test_plan_check_call() -> None:
-    capture = _Capture()
-    fr.PlanCheckJudge(runner=capture, executable="claude", env={})([{"what": "x"}], "답", "근거")
-    _assert_env(capture.env)
-
-
-def test_output_check_call() -> None:
-    capture = _Capture()
-    fr.OutputCheckJudge(runner=capture, executable="claude", env={})({"form": "표", "items": ["a"]}, "답")
-    _assert_env(capture.env)
-
-
-def test_plan_start_call(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_replan_call(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
     class _Popen:
@@ -60,5 +48,5 @@ def test_plan_start_call(monkeypatch: pytest.MonkeyPatch) -> None:
             return "{}", ""
 
     monkeypatch.setattr(subprocess, "Popen", _Popen)
-    plan_start._call_claude("p", "haiku", 5, {})
+    plan_steps._call_replanner("p")
     _assert_env(seen.get("env"))

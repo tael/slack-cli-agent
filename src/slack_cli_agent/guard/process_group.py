@@ -3,7 +3,7 @@
 subprocess.run kills only the direct child. A grandchild it left running keeps
 the pipes open and the caller waiting past the timeout.
 
-Stdlib only: guard/plan_start runs as a bare hook script.
+Stdlib only: guard/plan_steps runs as a bare script.
 """
 
 from __future__ import annotations

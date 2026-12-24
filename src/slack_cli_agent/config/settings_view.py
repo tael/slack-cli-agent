@@ -14,8 +14,6 @@ from typing import Any
 
 from ..auth.policy import EFFORT_LEVELS
 from ..core.errors import ConfigError
-from ..guard.finish_review import PLAN_OUTPUT_MODES
-from ..guard.plan_start import REFINE_MODES as PLAN_REFINE_MODES
 from .profile_edit import load_data
 from .settings import RuntimeSettings
 
@@ -41,8 +39,8 @@ READABLE_SETTINGS: Mapping[str, Callable[[Any], bool]] = {
     "plan_intake_inject": _flag,
     "plan_intake_check": _flag,
     "plan_intake_schema": _number,
-    "plan_output_check": _one_of(*PLAN_OUTPUT_MODES),
-    "plan_refine": _one_of(*PLAN_REFINE_MODES),
+    "plan_output_check": _one_of("record", "block", "block_form"),
+    "plan_refine": _one_of("combined"),
     "plan_steps": _flag,
     "plan_prestart": _flag,
     "plan_prestart_wait": _flag,

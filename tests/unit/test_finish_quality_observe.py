@@ -16,9 +16,7 @@ from slack_cli_agent.guard import (
     codex_finish_review,
     finish_hook,
     finish_modes,
-    lite_change,
     pending_ledger,
-    plan_prestart,
 )
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard.finish_checks import ToolCall, Turn
@@ -42,18 +40,11 @@ class _Judge:
         return self.claims
 
 
-class _PlanJudge:
-    status, elapsed = "ok", 0.1
-
-    def __call__(self, checks: Any, answer: str, evidence: str) -> list[dict[str, Any]]:
-        return [{"what": c["what"], "verdict": "미충족", "basis": "", "marked_unconfirmed": False} for c in checks]
-
-
 @pytest.fixture
 def hook(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """Runs one Stop in process with inline model judges forbidden; `jobs` holds the detached ones."""
     jobs: list[dict[str, Any]] = []
-    for name in ("SCA_FINISH_QUALITY_MODE", "SCA_FINISH_RULE_MODES", "SCA_FINISH_VERIFY", "SCA_PLAN_OUTPUT_CHECK"):
+    for name in ("SCA_FINISH_QUALITY_MODE", "SCA_FINISH_RULE_MODES", "SCA_FINISH_VERIFY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("TURN_DEADLINE_MONO", str(time.monotonic() + 10_000))
@@ -63,7 +54,6 @@ def hook(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
         raise AssertionError("a model judge ran on the Stop path")
 
     monkeypatch.setattr(finish_hook, "ModelClaimVerifier", forbidden)
-    monkeypatch.setattr(finish_hook, "_make_plan_check_judge", forbidden)
     monkeypatch.setattr(finish_hook, "_spawn_left_judge", lambda *_a: None)
     monkeypatch.setattr(finish_hook, "_spawn_observed_judge", lambda _state, job: jobs.append(dict(job)))
 
@@ -102,7 +92,7 @@ def test_quality_finding_passes_and_is_recorded(hook: Any, tmp_path: Path) -> No
 
 def test_model_verify_leaves_the_stop_path(hook: Any) -> None:
     assert hook.run(LONG) == ({}, OUTCOME_ALLOW)
-    assert [(j["verify"], j["ask_left"]) for j in hook.jobs] == [(True, True)]
+    assert [j["ask_left"] for j in hook.jobs] == [True]
 
 
 @pytest.mark.parametrize(("answer", "rows", "rule"), [
@@ -113,15 +103,6 @@ def test_enforced_rules_still_block(hook: Any, tmp_path: Path, answer: str, rows
     assert (result["decision"], outcome) == ("block", OUTCOME_BLOCK)
     assert any(rule in row.get("findings", []) for row in _rows(tmp_path / "state"))
     assert "원하시면" not in result["reason"] and hook.jobs == []
-
-
-def test_change_blocks_do_not_read_the_quality_mode(hook: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(plan_prestart, "late_change_block", lambda _path: "늦은 변경 계획")
-    assert hook.run("확인함.")[0] == {"decision": "block", "reason": "늦은 변경 계획"}
-    monkeypatch.setattr(finish_hook, "_lite_skips_review", lambda *_a: True)
-    monkeypatch.setattr(lite_change, "change_target", lambda _plan: "/work/app.py")
-    monkeypatch.setattr(lite_change, "unverified", lambda *_a: True)
-    assert hook.run("고침.")[0] == {"decision": "block", "reason": lite_change.BLOCK_REASON}
 
 
 def test_one_setting_restores_blocking(hook: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,28 +118,17 @@ def test_a_per_rule_mode_wins_over_the_quality_mode(hook: Any, monkeypatch: pyte
     assert hook.run(OFFER)[1] == OUTCOME_BLOCK
 
 
-@pytest.mark.parametrize("mode", ["block", "block_form"])
-def test_inline_output_check_becomes_a_record(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    monkeypatch.delenv(finish_modes.QUALITY_MODE_ENV, raising=False)
-    monkeypatch.setenv("SCA_PLAN_OUTPUT_CHECK", mode)
-    assert finish_hook._output_mode() == "record"
-    monkeypatch.setenv(finish_modes.QUALITY_MODE_ENV, "block")
-    assert finish_hook._output_mode() == mode
-
-
 def test_detached_judge_records_findings_and_open_items(tmp_path: Path) -> None:
     job = tmp_path / "job.json"
     job.write_text(json.dumps({
         "state_dir": str(tmp_path), "session": "s1", "model": "sonnet", "answer": "답", "evidence": "",
-        "verify": True, "ask_left": True, "ledger": True, "checks": [{"what": "건수", "how": ""}],
+        "ask_left": True, "ledger": True,
     }), encoding="utf-8")
 
-    finish_hook._judge_observed_job(job, verifier=_Judge(["근거 없음"], ["남은 일"]), plan_judge=_PlanJudge())
+    finish_hook._judge_observed_job(job, verifier=_Judge(["근거 없음"], ["남은 일"]))
 
     assert not job.exists()
-    assert _logged(tmp_path) == {"verify", "left_model", "plan_check"}
-    check = _rows(tmp_path, "finish-hook-plan-check.jsonl")[0]
-    assert (check["blocked"], check["would_block"]) == (False, True)
+    assert _logged(tmp_path) == {"verify", "left_model"}
     assert pending_ledger.read(tmp_path, "s1") == ("남은 일",)
 
 

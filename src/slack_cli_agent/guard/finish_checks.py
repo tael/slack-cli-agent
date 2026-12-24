@@ -72,9 +72,6 @@ class Turn:
     #: What the previous allowed answer in this session left open
     #: (guard/pending_ledger). Only `ledger_unworked` reads it.
     pending_ledger: tuple[str, ...] = ()
-    #: The injected plan's retry step ran: the main handed a failed branch back
-    #: to a worker. Its report of the paths still blocked is what the plan asks for.
-    plan_retried: bool = False
     #: The message only called or greeted the bot: there is no target to look up again.
     short_call: bool = False
     #: The message only complained or reacted: no check or open item is owed on this turn.
@@ -592,8 +589,6 @@ def gave_up(turn: Turn) -> str | None:
     answer = turn.answer
     if not answer:
         return None
-    if turn.plan_retried:
-        return None
     match = rules.GAVE_UP_RE.search(_QUOTED.sub("", answer))
     if not match:
         return None
@@ -602,29 +597,12 @@ def gave_up(turn: Turn) -> str | None:
     return match.group(0)
 
 
-#: Agent calls that answer about the turn rather than run one of its branches.
-_NON_BRANCH_WORKERS = frozenset({"planner", "advisor", "verifier", "executor"})
-
-
-def plan_retried(plan: object, calls: Sequence[ToolCall]) -> bool:
-    """More branch-worker calls than the ok plan has branches, on a plan with
-    done_when: the retry step of plan_gate.INJECT_RETRY_DELEGATION ran."""
-    if not isinstance(plan, Mapping) or plan.get("status") != "ok" or not plan.get("done_when"):
-        return False
-    branches = [b for b in plan.get("branches") or [] if isinstance(b, Mapping)]
-    workers = [
-        c for c in calls
-        if c.name in ("Agent", "Task") and str(c.input.get("subagent_type") or "") not in _NON_BRANCH_WORKERS
-    ]
-    return len(workers) > len(branches)
-
-
 def stopped_unfinished(turn: Turn) -> str | None:
     """The offending phrase, if the answer ends a do-it task by saying the
     action couldn't be done or there's no means to do it. An answer that
     explicitly waits on a human decision (`[[ASK]]`) is left alone."""
     answer = turn.answer
-    if not answer or turn.plan_retried or rules.ASK_LINE_RE.search(answer):
+    if not answer or rules.ASK_LINE_RE.search(answer):
         return None
     match = rules.STOPPED_RE.search(_QUOTED.sub("", answer))
     return match.group(0) if match else None

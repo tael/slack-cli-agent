@@ -883,7 +883,7 @@ class ParallelToolCallsSection(PromptSection):
 
 #: Tiers the default flow applies to: the owner, a channel operator, and a
 #: delegated turn, which gets the operator's tool set (ToolPolicy
-#: operator_level). FlowSection and the plan_gate hook apply only here. Whether
+#: operator_level). FlowSection applies only here. Whether
 #: the turn may delegate a branch to Agent is a separate question, decided per
 #: turn from its tool list (CompositionContext.delegation, AGENT_DELEGATION).
 FLOW_TIERS: frozenset[str] = frozenset({
@@ -896,10 +896,7 @@ FLOW_TIERS: frozenset[str] = frozenset({
 
 
 def flow_applies(tier: str, *, chat: bool, aside: bool = False) -> bool:
-    """Whether a turn gets the default flow note and the plan_gate hook.
-
-    One function for both so the hook never denies a call in a turn whose
-    prompt never asked for a plan. A chat channel is left out like
+    """Whether a turn gets the default flow note. A chat channel is left out like
     WorkStyleSection; postmortem, debug-trace, format-review and the watch
     check only look back.
     """

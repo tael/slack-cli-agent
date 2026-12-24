@@ -1,4 +1,4 @@
-"""A bare call, greeting or complaint skips the planner and the repeat-lookup block."""
+"""What a bare call, a greeting or a short complaint changes in the turn."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ import pytest
 
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
-from slack_cli_agent.guard import finish_hook, main_direct, pending_ledger, plan_start, short_call
-from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
+from slack_cli_agent.guard import finish_hook, pending_ledger, prompt_start, short_call
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
 
 pytestmark = pytest.mark.usefixtures("quality_rules_block")
@@ -27,36 +26,8 @@ def test_bare_call_or_greeting(text: str) -> None:
 
 
 @pytest.mark.parametrize("text", ["신지 로그 봐줘", "느려", "안녕 신지", "", "<@U1>", "?"])
-def test_anything_else_keeps_the_planner(text: str) -> None:
+def test_anything_else_is_not_a_bare_call(text: str) -> None:
     assert not short_call.is_call_only(text, NAMES)
-
-
-def test_start_records_short_without_planner(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv(plan_start.PLAN_GATE_ENV, "1")
-    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
-    monkeypatch.setenv(short_call.SHORT_CALL_ENV, "1")
-    transcript = str(tmp_path / "t.jsonl")
-    assert plan_start.start({"transcript_path": transcript, "prompt": "신지"}) == "short"
-    plan = json.loads(plan_start.plan_path(transcript).read_text(encoding="utf-8"))
-    assert (plan["status"], plan["type"], plan["branches"]) == ("ok", "short", [])
-
-
-@pytest.mark.parametrize(("extra", "direct", "kept"), [
-    ({}, "Read", False),
-    ({"agent_id": "a1"}, "Read", True),
-    ({}, "", True),
-])
-def test_only_a_single_loop_main_turn_drops_the_earlier_plan(
-    tmp_path, monkeypatch, extra: dict[str, str], direct: str, kept: bool,
-) -> None:
-    monkeypatch.delenv(plan_start.PLAN_GATE_ENV, raising=False)
-    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
-    monkeypatch.setenv(main_direct.MAIN_DIRECT_ENV, direct)
-    transcript = str(tmp_path / "t.jsonl")
-    plan = plan_start.plan_path(transcript)
-    plan.write_text("{}", encoding="utf-8")
-    assert plan_start.start({"transcript_path": transcript, "prompt": "로그 봐줘", **extra}) == "off"
-    assert plan.exists() is kept
 
 
 @pytest.mark.parametrize("rule", [gave_up, unable_unlooked])
@@ -87,7 +58,7 @@ def test_short_complaint_is_feedback(text: str) -> None:
 
 
 @pytest.mark.parametrize("text", DIRECTIVE_TEXTS)
-def test_directive_or_unsure_keeps_the_planner(text: str) -> None:
+def test_directive_or_unsure_is_no_short_call(text: str) -> None:
     assert short_call.kind(text, NAMES) == ""
 
 
@@ -95,12 +66,10 @@ def test_directive_or_unsure_keeps_the_planner(text: str) -> None:
 def test_hook_tells_only_a_complaint_to_answer_directly(
     tmp_path, monkeypatch, capsys, text: str, has_context: bool,
 ) -> None:
-    monkeypatch.setenv(plan_start.PLAN_GATE_ENV, "1")
-    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
     monkeypatch.setenv(short_call.SHORT_CALL_ENV, short_call.kind(text, NAMES))
     data = {"transcript_path": str(tmp_path / "t.jsonl"), "prompt": text}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(data)))
-    assert plan_start.main(["plan_start"]) == 0
+    assert prompt_start.main(["prompt_start"]) == 0
     assert (short_call.FEEDBACK_CONTEXT[:8] in capsys.readouterr().out) is has_context
 
 

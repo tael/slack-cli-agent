@@ -8,7 +8,6 @@ import os
 import shlex
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +16,6 @@ import pytest
 from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import dispatch
-from slack_cli_agent.guard.pretool import plan_gate as pg
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 SYSTEM_PYTHON = Path("/usr/bin/python3")
@@ -29,7 +27,6 @@ EXPECTED_ORDER = [
     "sleep_poll_guard",
     "wide_grep_guard", "wrapper_bypass_guard", "glob_nomatch_guard",
     "grep_syntax_guard", "commit_bypass_guard", "serial_read_guard", "vault_write_guard",
-    "plan_agent_gate", "plan_gate", "delegation_guard",
     "agent_schema_guard", "brief_guard",
     "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
@@ -54,7 +51,7 @@ class TestSettings:
         assert sorted(hooks) == ["PostToolUse", "PreToolUse", "Stop", "UserPromptSubmit"]
         assert "parallel_nudge.py" in hooks["PostToolUse"][0]["hooks"][0]["command"]
         assert "finish_hook.py" in hooks["Stop"][0]["hooks"][0]["command"]
-        assert "plan_start.py" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
+        assert "prompt_start.py" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
 
     def test_guard_order_equals_the_declaration(self) -> None:
         assert [name for name, _, _ in dispatch.ORDER] == EXPECTED_ORDER
@@ -218,33 +215,9 @@ class TestCallRecords:
         assert call.records() is first and len(first) == 1
         assert len(call.records(fresh=True)) == 2
         assert len(call.records()) == 2
-        call.forget_records()
-        transcript.write_text(transcript.read_text() + json.dumps({"type": "user", "n": 3}) + "\n")
-        assert len(call.records()) == 3
-
-
-def _plan_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    transcript = str(tmp_path / "s.jsonl")
-    Path(transcript).write_text("")
-    pg.plan_path(transcript).write_text(json.dumps({
-        "status": "ok", "type": "branch", "finished_at": time.time(),
-        "branches": [{"goal": "주문 수", "source": "DB", "depends_on": [], "delegate": "none", "returns": "수치"}],
-    }), encoding="utf-8")
-    monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
-    monkeypatch.setenv(hookkit.STATE_DIR_ENV, str(tmp_path))
-    return transcript
 
 
 class TestDispatchGuards:
-    def test_injects_plan(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        transcript = _plan_turn(tmp_path, monkeypatch)
-        data = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/x"}, "transcript_path": transcript}
-        out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))
-        assert out is not None
-        assert "permissionDecision" not in out["hookSpecificOutput"]
-        assert out["hookSpecificOutput"]["additionalContext"].startswith(pg.INJECT_HEAD)
-        assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("plan_gate", "context")]
-
     def test_a_teammate_call_gets_the_same_guards_as_the_main(self, tmp_path: Path) -> None:
         """A teammate call carries agent_id; the all-tools guards still deny it."""
         path = str(tmp_path / "node_modules" / "x" / "perm-test.txt")
@@ -254,33 +227,6 @@ class TestDispatchGuards:
         assert out is not None
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("vendor_path_guard", "deny")]
-
-    def test_plan_is_loaded_when_later_guard_rejects(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        transcript = _plan_turn(tmp_path, monkeypatch)
-        data = {
-            "tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/p/venv/lib/python3.14/site-packages"},
-            "transcript_path": transcript,
-        }
-        out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))
-        assert out is not None
-        hook = out["hookSpecificOutput"]
-        assert hook["permissionDecision"] == "deny"
-        assert hook["permissionDecisionReason"].endswith("[가드: vendor_path_guard]")
-        assert hook["additionalContext"].startswith(pg.INJECT_HEAD)
-        assert pg.injected_path(transcript).exists()
-
-    def test_earlier_guard_rejection_does_not_consume_plan(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        transcript = _plan_turn(tmp_path, monkeypatch)
-        # A bot-launched shell leaks its own service list into the environment the guard reads.
-        monkeypatch.delenv("RESTART_GUARD_SERVICES", raising=False)
-        data = {**RESTART, "transcript_path": transcript}
-        out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))
-        assert out is not None
-        assert out["hookSpecificOutput"]["permissionDecisionReason"].endswith("[가드: restart_guard]")
-        assert "additionalContext" not in out["hookSpecificOutput"]
-        assert not pg.injected_path(transcript).exists()
 
 def _run(python: str, payload: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(

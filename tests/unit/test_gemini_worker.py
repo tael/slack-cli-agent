@@ -11,8 +11,6 @@ import pytest
 from slack_cli_agent.config import default_agents as da
 from slack_cli_agent.config import gemini_worker
 from slack_cli_agent.engine import agy_run
-from slack_cli_agent.guard import plan_start as ps
-from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.routing import workflow_router
 from slack_cli_agent.routing.workflow_router import GEMINI_WORKER, ROUTER_VERSION, gemini_shadow
 
@@ -183,18 +181,6 @@ class TestRegistrationAndFlag:
         monkeypatch.setenv(gemini_worker.ENABLED_ENV, "1")
         agent = da.default_agents()["gemini"]
         assert agent.tools == ("Bash",) and agent.description
-
-    def test_planner_does_not_offer_gemini_by_default(self) -> None:
-        assert "gemini" not in ps.WORKERS
-        assert "gemini" not in ps.registered_workers({})
-        assert "gemini" not in ps.registered_workers({AGENT_DELEGATION_ENV: "1"})
-        assert "gemini" not in ps.registered_workers({AGENT_DELEGATION_ENV: "lookup,analyst"})
-
-    def test_planner_offers_gemini_when_the_profile_names_it(self) -> None:
-        workers = ps.registered_workers({AGENT_DELEGATION_ENV: "lookup,gemini"})
-        assert workers == ("lookup", "gemini")
-        assert "gemini" in ps.delegate_line(workers)
-
 
 class TestInstructionFile:
     def test_file_states_scope_ban_and_fallback(self) -> None:

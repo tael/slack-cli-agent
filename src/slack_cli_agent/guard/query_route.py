@@ -9,7 +9,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from slack_cli_agent.guard import hookkit, lite
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard import request_text as text_rules
 
 FAST = "fast"
 DEEP = "deep"
@@ -35,13 +36,13 @@ def request_text(records: Sequence[Mapping[str, Any]]) -> str:
                 (str(b.get("text") or "") for b in content if isinstance(b, Mapping) and b.get("type") == "text"), "",
             )
         text = str(content or "")
-    return lite.current_request(text).strip()
+    return text_rules.current_request(text).strip()
 
 
 def classify(text: str) -> str:
     """FAST for a short single-line concept question, DEEP otherwise."""
     if not text or len(text) > MAX_REQUEST_CHARS or "\n" in text:
         return DEEP
-    if lite.forbidden_reason(text) or _WORK.search(text):
+    if text_rules.asks_heavy_work(text) or _WORK.search(text):
         return DEEP
     return FAST if _QUESTION.search(text) else DEEP

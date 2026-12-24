@@ -17,7 +17,7 @@ from slack_cli_agent.core import fast_ack
 from slack_cli_agent.core.oneshot_claude import OneShotClaude
 from slack_cli_agent.engine.claude_sdk import call_argv
 from slack_cli_agent.engine.claude_sdk_call import as_printed
-from slack_cli_agent.guard import asked_check, claude_call, finish_review, plan_start
+from slack_cli_agent.guard import asked_check, claude_call, finish_review, plan_steps
 from slack_cli_agent.guard.claude_call import SDK_CALLS_ENV, export_sdk_calls, run_claude, sdk_process, start_claude
 from slack_cli_agent.guard.figurative import ModelFigurativeCorrector
 from slack_cli_agent.reliability import patch_notes
@@ -189,9 +189,6 @@ def test_a_fast_ack_session_closed_without_a_prompt_is_ended(claude: str, env: d
 def test_the_judges_read_the_sdk_answer(claude: str, env: dict[str, str]) -> None:
     verifier = finish_review.ModelClaimVerifier(executable=claude, env={**env, "ANSWER": '{"unsupported": []}'})
     assert verifier("답", "근거") == [] and verifier.status == "ok"
-    row = {"what": "x", "verdict": finish_review.VERDICT_MET, "basis": "b"}
-    checks = finish_review.PlanCheckJudge(executable=claude, env={**env, "ANSWER": json.dumps({"results": [row]})})
-    assert checks([{"what": "x"}], "답", "근거") and checks.status == "ok"
     asked = asked_check.AskedJudge(
         executable=claude, env={**env, "ANSWER": '{"results": [{"n": 1, "value": "v", "asked": false}]}'},
     )
@@ -203,11 +200,10 @@ def test_the_corrector_reads_the_sdk_answer(claude: str, env: dict[str, str]) ->
     assert corrector("문장", work=True) == {"fixes": []}
 
 
-def test_planner_and_patch_notes_take_the_switch_from_their_own_environment(
+def test_replanner_and_patch_notes_take_the_switch_from_their_own_environment(
     env: dict[str, str], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for key, value in {**env, "ANSWER": '{"type": "short"}'}.items():
+    for key, value in {**env, "ANSWER": '{"steps": [{"do": "a"}]}'}.items():
         monkeypatch.setenv(key, value)
-    planned = claude_call.result_event(plan_start._call_claude("p", "haiku", 10, {}).stdout)
-    assert planned is not None and planned["structured_output"] == {"type": "short"}
-    assert patch_notes.run_model("p", 10) == '{"type": "short"}\n'
+    assert plan_steps._call_replanner("p") == plan_steps.clean_steps([{"do": "a"}])
+    assert patch_notes.run_model("p", 10) == '{"steps": [{"do": "a"}]}\n'

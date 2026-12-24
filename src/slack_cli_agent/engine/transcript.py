@@ -23,7 +23,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from ..guard.plan_agent import is_planner_call, timing_tool_name
 from .codex import CODEX_USAGE_KEY_MAP
 from .gemini_proto import (  # noqa: F401
     GEMINI_MODEL_STEP,
@@ -378,7 +377,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
             for block in content if isinstance(content, list) else []:
                 if (
                     isinstance(block, dict) and block.get("type") == "tool_use"
-                    and block.get("name") in ("Agent", "Task") and not is_planner_call("Agent", block.get("input"))
+                    and block.get("name") in ("Agent", "Task")
                 ):
                     tool_input = block.get("input")
                     kind = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
@@ -624,7 +623,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
         if line_type == "assistant":
             uses = tuple(
-                (str(block.get("id") or ""), timing_tool_name(str(block.get("name") or "?"), block.get("input")))
+                (str(block.get("id") or ""), str(block.get("name") or "?"))
                 for block in blocks if block.get("type") == "tool_use"
             )
             message_id = message.get("id") if isinstance(message, dict) else None

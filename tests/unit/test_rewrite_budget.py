@@ -10,7 +10,7 @@ import pytest
 
 from slack_cli_agent.guard import finish_checks, finish_hook, finish_modes, review_rules
 from slack_cli_agent.guard import finish_review as fr
-from slack_cli_agent.guard.finish_review import Finding, RewriteBudget, ToolCall, Turn
+from slack_cli_agent.guard.finish_review import RewriteBudget, ToolCall, Turn
 
 pytestmark = pytest.mark.usefixtures("quality_rules_block")
 
@@ -92,13 +92,6 @@ class TestFirstBlockCarriesEverything:
         assert decision.action == "block"
         assert [f.name for f in decision.findings] == ["offer", "verify"]
 
-    def test_extra_findings_join_the_same_block(self):
-        plan = Finding(name="plan_check", detail="기준 A 미충족", guidance="기준 A 미충족")
-
-        decision = fr.decide(Turn(answer=OFFER_ANSWER), extra=(plan,))
-
-        assert [f.name for f in decision.findings] == ["offer", "plan_check"]
-        assert "기준 A 미충족" in decision.to_hook_json()["reason"]
 
 
 class TestBudget:
@@ -180,32 +173,16 @@ def _transcript(tmp_path: Path, answer: str) -> Path:
             {"type": "text", "text": answer}]}},
     ]
     path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
-    Path(str(path) + ".plan.json").write_text(json.dumps(
-        {"status": "ok", "type": "short", "checks": [{"what": "건수가 12건이다", "how": "조회"}]}, ensure_ascii=False,
-    ), encoding="utf-8")
     return path
 
 
-class _PlanJudge:
-    def __init__(self):
-        self.status, self.elapsed, self.calls = "ok", 0.1, 0
-
-    def __call__(self, checks, answer, evidence):
-        self.calls += 1
-        return [{"what": "건수가 12건이다", "verdict": fr.VERDICT_UNMET, "basis": "x", "marked_unconfirmed": False}]
-
-
-def _run(monkeypatch, tmp_path, transcript, judge, answer, env=()):
-    for name in (
-        fr.PLAN_CHECK_MAX_BLOCKS_ENV, fr.REWRITE_BUDGET_ENV, finish_modes.RULE_MODES_ENV, fr.PLAN_OUTPUT_CHECK_ENV,
-    ):
+def _run(monkeypatch, tmp_path, transcript, answer, env=()):
+    for name in (fr.REWRITE_BUDGET_ENV, finish_modes.RULE_MODES_ENV):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv(fr.PLAN_CHECK_ENV, "1")
     monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
     monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path / "state"))
     for key, value in env:
         monkeypatch.setenv(key, value)
-    monkeypatch.setattr(finish_hook, "_make_plan_check_judge", lambda model: judge)
     payload = {"session_id": "s", "transcript_path": str(transcript), "last_assistant_message": answer}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     out = io.StringIO()
@@ -216,38 +193,30 @@ def _run(monkeypatch, tmp_path, transcript, judge, answer, env=()):
 
 
 class TestHookBudget:
-    def test_plan_check_joins_the_first_block_with_the_cheap_finding(self, monkeypatch, tmp_path):
-        judge = _PlanJudge()
-        out = _run(monkeypatch, tmp_path, _transcript(tmp_path, OFFER_ANSWER), judge, OFFER_ANSWER)
-
-        assert judge.calls == 1
-        assert out["decision"] == "block"
-        assert "볼 수 있어요" in out["reason"] and "건수가 12건이다" in out["reason"]
-
     def test_one_state_file_counts_every_block_of_the_turn(self, monkeypatch, tmp_path):
         transcript = _transcript(tmp_path, OFFER_ANSWER)
-        _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER)
+        _run(monkeypatch, tmp_path, transcript, OFFER_ANSWER)
 
         files = sorted(p.name for p in (tmp_path / "state").glob("finish-hook-*.json"))
         assert len(files) == 1 and files[0].endswith(".budget.json")
         state = json.loads((tmp_path / "state" / files[0]).read_text(encoding="utf-8"))
-        assert state["spent"] == 1 and state["by_rule"] == {"offer": 1, "plan_check": 1}
+        assert state["spent"] == 1 and state["by_rule"] == {"offer": 1}
         assert not list((tmp_path / "state").glob("finish-hook-*.count"))
 
-    def test_budget_spent_releases_even_a_new_plan_finding(self, monkeypatch, tmp_path):
+    def test_budget_spent_releases_the_same_finding(self, monkeypatch, tmp_path):
         transcript = _transcript(tmp_path, OFFER_ANSWER)
         env = ((fr.REWRITE_BUDGET_ENV, "1"),)
-        first = _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER, env)
-        second = _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER, env)
+        first = _run(monkeypatch, tmp_path, transcript, OFFER_ANSWER, env)
+        second = _run(monkeypatch, tmp_path, transcript, OFFER_ANSWER, env)
 
         assert first["decision"] == "block" and second == {}
 
-    def test_log_mode_rule_is_written_to_the_record_not_the_reason(self, monkeypatch, tmp_path):
+    def test_log_mode_rule_is_written_to_the_record_without_a_block(self, monkeypatch, tmp_path):
         transcript = _transcript(tmp_path, OFFER_ANSWER)
         env = ((finish_modes.RULE_MODES_ENV, "offer=log"),)
-        out = _run(monkeypatch, tmp_path, transcript, _PlanJudge(), OFFER_ANSWER, env)
+        out = _run(monkeypatch, tmp_path, transcript, OFFER_ANSWER, env)
 
-        assert "볼 수 있어요" not in out["reason"]
+        assert out == {}
         lines = (tmp_path / "state" / "finish-hook-verify.jsonl").read_text(encoding="utf-8").splitlines()
         logged = [json.loads(x) for x in lines if "logged" in json.loads(x)]
         assert logged and logged[0]["logged"][0]["name"] == "offer"

@@ -15,7 +15,6 @@ from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.settings import RuntimeSettings, retrieval_config_from
 from slack_cli_agent.core import pipeline as pipeline_module
 from slack_cli_agent.core.application import Application
-from slack_cli_agent.guard.plan_start import strip_request_header
 from slack_cli_agent.prompt.request_header import render_request_header
 from slack_cli_agent.prompt.retrieval import HEADER_TEXT, RetrievalConfig, RetrievalRoot, retrieve
 from slack_cli_agent.prompt.sections import CompositionContext
@@ -183,15 +182,13 @@ class TestRealComposer:
         base.update(kw)
         return CompositionContext(**base)
 
-    def test_header_carries_the_excerpt_and_it_is_stripped_exactly_from_the_plan_input(self, tmp_path: Path) -> None:
+    def test_header_carries_the_excerpt(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path)
         app = Application(profile, FakeSlackClient())
         composer = app._composer()
         excerpts = f"{HEADER_TEXT}\n> 정산 배치\n> 경로: /x/정산.md\n> [12:30:01 누가 -> 누구]\n> {BODY}"
         header = composer.request_header(self._ctx(request_excerpts=excerpts))  # type: ignore[attr-defined]
         assert HEADER_TEXT in header and BODY in header
-        conversation = "[13:52:28 이종선 <@U5> -> 구치파치]\n정산 알려줘"
-        assert strip_request_header(header + "\n\n" + conversation) == conversation
         app.close()
 
     def test_even_with_an_excerpt_the_fingerprint_and_system_guideline_are_the_same(self, tmp_path: Path) -> None:
