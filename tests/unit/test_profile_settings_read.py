@@ -181,11 +181,19 @@ class TestStillRestricted:
         with pytest.raises(SystemExit):
             _run(tmp_path, "unset", "settings.intake_ack_after_sec")
 
-    def test_non_owner_turn_is_refused(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_keyed_get_passes_on_non_owner_turn_while_summary_and_set_stay_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         _profile(tmp_path, {"intake_ack_after_sec": 7.25})
         monkeypatch.setenv("TURN_ID", "turn-1")
 
-        code, out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
+        get_code, get_out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
+        assert get_code == 0
+        assert "7.25" in get_out
 
-        assert code == 2
-        assert "7.25" not in out
+        sum_code, sum_out = _run(tmp_path, "get")
+        assert sum_code == 2
+        assert "7.25" not in sum_out
+
+        set_code, _ = _run(tmp_path, "set", "primary_engine.model", '"m"')
+        assert set_code == 2

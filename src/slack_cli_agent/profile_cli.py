@@ -98,10 +98,11 @@ class ProfileCommand(CliCommand):
                 one.add_argument("--backup", required=True, help="백업 파일명(같은 디렉터리의 이름만)")
 
     def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
-        refusal = owner_turn_refusal(os.environ)
-        if refusal:
-            print(f"거부 : {refusal}", file=stdout)
-            return 2
+        if not (args.action == "get" and args.key is not None):
+            refusal = owner_turn_refusal(os.environ)
+            if refusal:
+                print(f"거부 : {refusal}", file=stdout)
+                return 2
         try:
             path = locate_profile(args.profile, self._search_dirs(args.profile_dir))
             return self._run(args, path, stdout)

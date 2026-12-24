@@ -1,4 +1,7 @@
-"""PreToolUse guard: `slack-cli-agent profile get|set|restore` only on an owner turn.
+"""PreToolUse guard: `slack-cli-agent profile set|restore` and keyless `get` only on an owner turn.
+
+Keyed `slack-cli-agent profile get --profile <name> <key>` is read-only and
+enforces the key allowlist / forbidden-segment checks inside `profile_cli`.
 
 The hook reads the engine process env, which the worker filled. An inline
 assignment inside the command never reaches it, so a turn cannot claim to be
@@ -16,6 +19,7 @@ Never fails the tool call -- every path here ends in exit 0.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -41,8 +45,43 @@ REASON = (
 #: The program name or module, then `profile`, then a subcommand. Quotes and
 #: option words may sit between, so `sh -c '...'` bodies match too.
 _PROFILE_COMMAND = re.compile(
-    r"""slack[-_]cli[-_]agent\S*(?:\s+-\S+)*\s+['"]?profile['"]?\s+['"]?(?:get|set|restore)\b"""
+    r"""slack[-_]cli[-_]agent\S*(?:\s+-\S+)*\s+['"]?profile['"]?\s+['"]?(?P<action>get|set|restore)\b"""
 )
+_SHELL_SEP = re.compile(r"&&|\|\||[;|\n]|\d*[><]")
+_LITERAL_KEY = re.compile(r"^[A-Za-z0-9_.-]+$")
+_VALUE_FLAGS = ("--profile", "--bot", "--profile-dir")
+
+
+def _segment_is_keyed_get(tail: str) -> bool:
+    segment = _SHELL_SEP.split(tail, maxsplit=1)[0]
+    if "$" in segment or "`" in segment:
+        return False
+    try:
+        tokens = shlex.split(segment)
+    except ValueError:
+        return False
+    positionals: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in _VALUE_FLAGS:
+            i += 2
+            continue
+        if any(tok.startswith(flag + "=") for flag in _VALUE_FLAGS):
+            i += 1
+            continue
+        if tok.startswith("-"):
+            return False
+        positionals.append(tok)
+        i += 1
+    return len(positionals) == 1 and bool(_LITERAL_KEY.match(positionals[0]))
+
+
+def _has_denied_profile_command(command: str) -> bool:
+    for match in _PROFILE_COMMAND.finditer(command):
+        if match.group("action") != "get" or not _segment_is_keyed_get(command[match.end():]):
+            return True
+    return False
 
 
 _PROGRAM = re.compile(r"slack[-_]cli[-_]agent|profile_cli")
@@ -104,7 +143,7 @@ def _bypass(call: hookkit.Call) -> str | None:
     if call.tool_name != "Bash":
         return None
     command = str(call.tool_input.get("command") or "")
-    if _PROFILE_COMMAND.search(command):
+    if _has_denied_profile_command(command):
         return "profile_command"
     if _MARKER_TAMPER.search(command):
         return "marker_tamper"

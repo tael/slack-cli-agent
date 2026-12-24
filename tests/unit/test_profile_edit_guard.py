@@ -55,11 +55,26 @@ def test_marker_without_a_turn_id_does_not_count() -> None:
 @pytest.mark.parametrize("command", [
     "slack-cli-agent worker --profile shinji",
     "slack-cli-agent channels --profile shinji",
+    "slack-cli-agent profile get --profile shinji primary_engine.model",
+    "slack-cli-agent profile get --bot shinji settings.intake_ack",
+    "slack-cli-agent profile get --profile=shinji --profile-dir /tmp/p primary_engine.model",
     "git log --oneline",
     "grep profile docs/x.md",
 ])
 def test_other_commands_pass(command: str) -> None:
     assert _decide(command, _OTHER) is None
+
+
+@pytest.mark.parametrize("command", [
+    "slack-cli-agent profile get --profile shinji",
+    "slack-cli-agent profile get --profile shinji --profile-dir /tmp/p",
+    "slack-cli-agent profile get --profile shinji $KEY",
+    "slack-cli-agent profile get --profile shinji primary_engine.model && slack-cli-agent profile set --profile shinji a b",
+])
+def test_keyless_or_unsafe_get_stays_denied(command: str) -> None:
+    result = _decide(command, _OTHER)
+    assert result is not None
+    assert result.deny.startswith(profile_edit_guard.MARKER)
 
 
 def test_non_bash_tool_is_ignored() -> None:
