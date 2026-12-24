@@ -41,7 +41,18 @@ def test_new_request_creates_one_issue(tmp_path: Path) -> None:
     assert cmd[1] == "create"
     assert cmd[cmd.index("--title") + 1] == "agent-bus 요청 100.000001"
     assert "agent-bus ts=100.000001" in cmd[cmd.index("--body") + 1].splitlines()
-    assert cmd[cmd.index("--label") + 1] == "P1"
+    assert cmd[cmd.index("--label") + 1] == "status:triage,P1"
+
+
+def test_new_issue_follows_the_registration_rule(tmp_path: Path) -> None:
+    gh = FakeGh()
+    _run(REQUEST, gh, tmp_path / "s.json")
+    [cmd] = gh.writes
+    _, *sections = cmd[cmd.index("--body") + 1].split("## ")
+    filled = {head: text.strip() for head, _, text in (part.partition("\n") for part in sections)}
+    assert list(filled)[:3] == ["목적", "성공 기준 (DoD)", "예상 범위"]
+    assert all(filled.values())
+    assert "- [ ] " in filled["성공 기준 (DoD)"]
 
 
 @pytest.mark.parametrize("cited", ["", "#12 ", "sca-ab12 "])

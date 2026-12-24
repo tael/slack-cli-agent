@@ -8,7 +8,8 @@ Reads recent bus messages with `agent-bus read` (its text output is the only sta
 advances a shared cursor and would starve other readers). For each message whose TO names the target:
 
 - a message citing an existing issue as #N gets a comment on it;
-- any other message gets a new issue;
+- any other message gets a new issue in the form WORKFLOW.md asks for; since the request cannot be
+  quoted, whoever takes the issue first rewrites its goal and scope;
 - progress reports (own sender, or a body starting with "[sca") are skipped.
 
 The repository is public: titles and bodies hold fixed wording, the message ts and its time only.
@@ -51,6 +52,18 @@ from slack_cli_agent.storage.atomic_file import write_text_atomic
 TARGET = "claude-code-sca"
 GH_REPO = "tael/slack-cli-agent"
 PRIORITY_LABEL = "P1"
+ISSUE_LABELS = f"status:triage,{PRIORITY_LABEL}"
+REQUEST_FORM = """## 목적
+`#agent-bus` 로 받은 요청을 처리한다.
+
+## 성공 기준 (DoD)
+- [ ] 로컬 버스에서 원문을 확인하고, 이 본문의 목적·성공 기준·예상 범위를 공개해도 되는 말로 고쳐 씀
+- [ ] 고쳐 쓴 성공 기준을 모두 확인하고 결과를 댓글로 남김
+
+## 예상 범위
+원문 확인 전이라 정해지지 않음. 착수할 때 첫 항목에서 정한다
+
+## 접수 기록"""
 AGENT_BUS = Path("~/.shinji/agent-share/bin/agent-bus").expanduser()
 DEFAULT_STATE = Path("~/.local/state/sca/agent_bus_issue_bridge.json").expanduser()
 LEGACY_STATE = Path("~/.local/state/sca/agent_bus_bd_bridge.json").expanduser()
@@ -149,8 +162,7 @@ def file_message(msg: BusMessage, gh: Runner) -> tuple[str, int]:
     if existing is not None:
         return "기록됨", existing
     if target is None:
-        body = note("agent-bus 로 요청이 왔다.", msg.ts)
-        return "생성", create_issue(gh, title, body, PRIORITY_LABEL)
+        return "생성", create_issue(gh, title, note(REQUEST_FORM, msg.ts), ISSUE_LABELS)
     if marker(msg.ts) in issue_text(gh, target).splitlines():
         return "기록됨", target
     comment_issue(gh, target, note("agent-bus 요청이 이 이슈를 언급했다.", msg.ts))
