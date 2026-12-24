@@ -349,7 +349,7 @@ def _argv(engine: ClaudeEngine, tmp_path: Path) -> list[str]:
 
 def test_the_transport_priority_is_interactive_then_sdk_then_stream_json(tmp_path: Path) -> None:
     both = _engine(tmp_path, {"sdk": True, "stream_json": True})
-    stream_only = _engine(tmp_path, {"stream_json": True})
+    stream_only = _engine(tmp_path, {"sdk": False, "stream_json": True})
     interactive = _engine(tmp_path, {"sdk": True, "stream_json": True, "dm_session": "interactive"})
 
     assert isinstance(both.transport_for(_request(tmp_path)), SdkTransport)
@@ -485,15 +485,18 @@ def test_a_warm_mismatch_runs_the_sdk_transport_with_the_marker(
 def test_the_sdk_option_asks_for_the_same_argv_as_stream_json(tmp_path: Path) -> None:
     sdk = _argv(_engine(tmp_path, {"sdk": True}), tmp_path)
 
-    assert sdk == _argv(_engine(tmp_path, {"stream_json": True}), tmp_path)
+    assert sdk == _argv(_engine(tmp_path, {"sdk": False, "stream_json": True}), tmp_path)
 
 
-@pytest.mark.parametrize("options", [{}, {"sdk": False}, {"sdk": "true"}, {"sdk": 1}])
-def test_with_the_option_off_nothing_changes(tmp_path: Path, options: dict[str, object]) -> None:
-    engine = _engine(tmp_path, options)
+@pytest.mark.parametrize("options", [{}, {"sdk": True}, {"sdk": None}, {"sdk": "false"}])
+def test_a_turn_runs_on_the_sdk_unless_the_profile_opts_out(tmp_path: Path, options: dict[str, object]) -> None:
+    assert isinstance(_engine(tmp_path, options).transport_for(_request(tmp_path)), SdkTransport)
+
+
+def test_the_opt_out_runs_the_print_command(tmp_path: Path) -> None:
+    engine = _engine(tmp_path, {"sdk": False})
     argv = _argv(engine, tmp_path)
 
-    assert argv == _argv(_engine(tmp_path, {}), tmp_path)
     at = argv.index("--output-format")
     assert argv[at : at + 2] == ["--output-format", "json"]
     assert engine.transport_for(_request(tmp_path)) is None

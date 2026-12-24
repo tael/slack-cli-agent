@@ -105,7 +105,7 @@ def write_profile(tmp_path: Path, **overrides: Any) -> Profile:
     data: dict[str, Any] = {
         "name": "testbot",
         "display_name": "시험봇",
-        "primary_engine": {"type": "claude", "binary": str(binary), "model": "model-a"},
+        "primary_engine": {"type": "claude", "binary": str(binary), "model": "model-a", "options": {"sdk": False}},
         "state_dir": str(tmp_path / "state"), "work_root": str(tmp_path / "work"),
         "owner_user_id": "U_OWNER",
         "troubleshoot_channel": "C_TROUBLE",

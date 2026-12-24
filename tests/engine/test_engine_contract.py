@@ -30,6 +30,9 @@ from slack_cli_agent.engine.tool_selection import ToolSelection
 SETTINGS = RuntimeSettings()
 
 
+CLAUDE_PRINT = {"type": "claude", "binary": "claude", "model": "claude-sonnet-5", "options": {"sdk": False}}
+
+
 def _profile(primary: dict[str, Any], fallback: dict[str, Any] | None, tmp_path: Path) -> Profile:
     data: dict[str, Any] = {
         "name": "contract",
@@ -58,7 +61,7 @@ class EngineFixture(NamedTuple):
 
 
 def _claude_configured(tmp_path: Path) -> Profile:
-    return _profile({"type": "claude", "binary": "claude", "model": "claude-sonnet-5"}, None, tmp_path)
+    return _profile(CLAUDE_PRINT, None, tmp_path)
 
 
 def _claude_unconfigured(tmp_path: Path) -> Profile:
@@ -74,7 +77,7 @@ def _codex_configured(tmp_path: Path) -> Profile:
 
 
 def _codex_unconfigured(tmp_path: Path) -> Profile:
-    return _profile({"type": "claude", "binary": "claude", "model": "claude-sonnet-5"}, None, tmp_path)
+    return _profile(CLAUDE_PRINT, None, tmp_path)
 
 
 def _gemini_configured(tmp_path: Path) -> Profile:
@@ -86,7 +89,7 @@ def _gemini_configured(tmp_path: Path) -> Profile:
 
 
 def _gemini_unconfigured(tmp_path: Path) -> Profile:
-    return _profile({"type": "claude", "binary": "claude", "model": "claude-sonnet-5"}, None, tmp_path)
+    return _profile(CLAUDE_PRINT, None, tmp_path)
 
 
 def _claude_stdout(usage: dict[str, Any]) -> tuple[str, str, int]:

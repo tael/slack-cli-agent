@@ -29,7 +29,7 @@ SESSION = "5c3c1d32-eb54-47c6-ba6c-40e07292e022"
 def engine() -> ClaudeEngine:
     profile = Profile.from_dict({
         "name": "t",
-        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5"},
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5", "options": {"sdk": False}},
         "state_dir": "/tmp/engine-parse-test",
     })
     return ClaudeEngine(profile, RuntimeSettings())

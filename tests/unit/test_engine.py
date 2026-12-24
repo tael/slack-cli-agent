@@ -68,7 +68,7 @@ def profile_with(
 
 def claude_profile(tmp_path: Path, **extra: Any) -> Profile:
     primary = {"type": "claude", "binary": "claude", "model": "claude-sonnet-5", **extra}
-    return profile_with(primary, tmp_path=tmp_path)
+    return profile_with({**primary, "options": {"sdk": False, **extra.get("options", {})}}, tmp_path=tmp_path)
 
 
 def gemini_profile(tmp_path: Path, **extra: Any) -> Profile:
@@ -2464,7 +2464,7 @@ class TestEngineEnvironmentIsolation:
             return FakeCompleted(stdout="{}", returncode=0)
 
         profile = profile_with(
-            {"type": "claude", "binary": "claude", "model": "m"}, tmp_path=tmp_path,
+            {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}}, tmp_path=tmp_path,
             fallback={"type": "codex", "binary": "codex", "model": "m2",
                       "home_dir": str(tmp_path / "codex-home")},
         )

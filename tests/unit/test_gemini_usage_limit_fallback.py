@@ -41,7 +41,7 @@ class _Notifier:
 def _build(tmp_path: Path, claude_stdout: str, claude_rc: int = 0):
     profile = profile_with(
         {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash"},
-        fallback={"type": "claude", "binary": "claude", "model": "haiku"},
+        fallback={"type": "claude", "binary": "claude", "model": "haiku", "options": {"sdk": False}},
         tmp_path=tmp_path,
     )
     primary = GeminiEngine(profile, SETTINGS)

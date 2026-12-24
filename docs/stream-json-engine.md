@@ -26,7 +26,7 @@
 
 ## SDK 실행 (sdk)
 
-- 프로필 `primary_engine.options.sdk` 가 JSON `true` 인 type `claude` 프로필은 턴을 `claude-agent-sdk` 의 `ClaudeSDKClient` 로 실행한다(기본 꺼짐, 문자열 `"true"` 는 꺼짐). `claude -p` 를 쓰지 않는다
+- type `claude` 엔진은 턴을 `claude-agent-sdk` 의 `ClaudeSDKClient` 로 실행한다(기본값). 프로필의 엔진 `options.sdk` 가 JSON `false` 일 때만 `claude -p` 로 실행한다
 - 새 엔진 type 이 아니라 옵션인 이유: claude 이름이 설정 파일·환경 정책·트랜스크립트 리더·파이프라인 여러 곳에 묶여 있다
 - 명령줄: 엔진이 만든 인자에서 `-p` 와 끝의 프롬프트를 빼고 `--input-format stream-json` 을 붙인다(`sdk_argv`). 나머지 인자는 `stream_json` 과 같다
 - 순서(`engine/claude_sdk_bridge.py` 의 `SdkRun`): 프로세스 시작 -> `connect()` 의 initialize 교환 -> `query()` 로 프롬프트 전달 -> 출력 끝까지 읽기 -> `disconnect()`. 세션은 전용 스레드의 이벤트 루프에서 돈다
@@ -35,8 +35,8 @@
 - 우선순위: 대화형(`dm_session`) > sdk > stream_json
 - `prewarm` 도 켜져 있으면 사전기동 프로세스가 SDK 세션이다. 프롬프트를 만드는 동안 연결까지 마치고 `query()` 만 남긴다. 사전기동을 못 쓴 턴은 같은 `SdkRun` 을 새로 만든다
 - 연결에 실패하면: 사전기동은 `write_failed` 로 새로 띄우고, 새로 띄운 턴은 프로세스의 종료코드와 stderr 를 그대로 돌려준다
-- 보조 호출(빠른 응답, 계획, 완료 검사, 표현 교정, 패치노트)도 같은 옵션을 따른다. `cli_base` 가 프로필을 읽을 때 `SCA_CLAUDE_SDK=1` 을 환경에 넣고, `guard/claude_call.py` 가 그 값으로 SDK 세션과 `claude -p` 중 하나를 고른다
+- 보조 호출(빠른 응답, 계획, 완료 검사, 표현 교정, 패치노트)도 같은 기본값을 따른다. 1차 엔진이 codex 등 다른 엔진이어도 같다. `cli_base` 가 프로필을 읽을 때 `SCA_CLAUDE_SDK=1` 을 환경에 넣고, `guard/claude_call.py` 가 그 값으로 SDK 세션과 `claude -p` 중 하나를 고른다
 - 보조 호출의 인자는 `claude -p` 형태로 쓴다. `engine/claude_sdk_call.py` 의 `SdkProcess` 가 SDK 인자로 바꿔 실행하고, 출력은 그 명령이 냈을 형식(text, json, stream-json)으로 돌려준다
-- 설치: `uv sync --extra sdk`. 패키지를 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 경로로 턴을 돌린다
+- 설치: 필수 의존성이라 패키지 설치에 포함된다. 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 경로로 턴을 돌린다
 - 확인: 세션 transcript 의 `entrypoint` 가 `sdk-py`(`claude -p` 는 `sdk-cli`), audit request 행의 `warm_hit`
-- 되돌리기: 프로필에서 `sdk` 를 지우고 재기동
+- 되돌리기: 프로필 엔진 `options` 에 `"sdk": false` 를 넣고 재기동

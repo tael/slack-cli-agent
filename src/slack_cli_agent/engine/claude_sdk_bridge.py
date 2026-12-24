@@ -1,6 +1,6 @@
 """One claude process driven by a ClaudeSDKClient.
 
-Imported only when an SDK turn runs: it needs the optional `sdk` extra. The
+Imported only when an SDK turn runs: importing claude-agent-sdk is slow. The
 process is started and supervised by StreamJsonRun instead of the SDK's own
 transport, which inherits os.environ and starts no process group. So the
 environment, the deadline, the group kill and the cancel registration are the

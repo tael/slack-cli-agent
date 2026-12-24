@@ -1314,12 +1314,12 @@ wheels = [
 name = "slack-cli-agent"
 source = { editable = "." }
 dependencies = [
+    { name = "claude-agent-sdk" },
     { name = "slack-sdk" },
 ]
 
 [package.optional-dependencies]
 dev = [
-    { name = "claude-agent-sdk" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1329,14 +1329,10 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
-sdk = [
-    { name = "claude-agent-sdk" },
-]
 
 [package.metadata]
 requires-dist = [
-    { name = "claude-agent-sdk", marker = "extra == 'dev'", specifier = ">=0.2.200,<0.3" },
-    { name = "claude-agent-sdk", marker = "extra == 'sdk'", specifier = ">=0.2.200,<0.3" },
+    { name = "claude-agent-sdk", specifier = ">=0.2.200,<0.3" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
@@ -1347,7 +1343,7 @@ requires-dist = [
     { name = "slack-sdk", specifier = ">=3.27,<4" },
     { name = "types-pyyaml", marker = "extra == 'dev'" },
 ]
-provides-extras = ["sdk", "dev"]
+provides-extras = ["dev"]
 
 [[package]]
 name = "slack-sdk"
@@ -1491,8 +1487,8 @@ name = "uvicorn"
 version = "0.58.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
-    { name = "h11" },
+    { name = "click", marker = "python_full_version < '3.12' or python_full_version >= '3.14' or sys_platform != 'emscripten'" },
+    { name = "h11", marker = "python_full_version < '3.12' or python_full_version >= '3.14' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2c/8f/89bff6f7703a2663a234374ee3ae9ec6b99815cb4cfbec2b9f78f781b749/uvicorn-0.58.0.tar.gz", hash = "sha256:fa388b2da85283ab6fe2d656cff2c5e067c510b10db907ef71b5903deca4c62f", size = 119380, upload-time = "2026-12-16T10:15:27.532Z" }
 wheels = [

@@ -1,4 +1,4 @@
-"""The ClaudeEngine side of the SDK-driven turn: the profile option, the argv and the transport it selects.
+"""The ClaudeEngine side of the SDK-driven turn: the profile opt-out, the argv and the transport it selects.
 
 The option rides on type `claude` instead of a type of its own because the
 claude name is matched in many places (settings file, environment policy,
@@ -33,6 +33,11 @@ BRIDGE_MODULE = "slack_cli_agent.engine.claude_sdk_bridge"
 PRINT_FLAG = "-p"
 FORMAT_FLAG = "--output-format"
 STREAM_JSON = "stream-json"
+
+
+def sdk_selected(options: Mapping[str, Any]) -> bool:
+    """The SDK runs claude unless the profile says `"sdk": false`."""
+    return options.get(SDK_OPTION) is not False
 
 
 def sdk_env(env: Mapping[str, str] | None) -> dict[str, str]:
@@ -75,7 +80,7 @@ class Launch:
 
 
 def load_bridge() -> Any | None:
-    """The module that needs the optional `sdk` extra, or None when it cannot be imported."""
+    """The module that needs claude-agent-sdk, or None when it cannot be imported."""
     try:
         return importlib.import_module(BRIDGE_MODULE)
     except ImportError:
@@ -105,8 +110,8 @@ class SdkTurnMixin(StreamJsonTurnMixin):
     """Needs `spec` and `wants_interactive` from the engine it is mixed into."""
 
     def sdk_enabled(self, request: EngineRequest) -> bool:
-        """The profile option is exactly true and the turn is not an interactive one."""
-        return self._option_on(SDK_OPTION) and not cast("Any", self).wants_interactive(request)
+        """The profile does not opt out and the turn is not an interactive one."""
+        return sdk_selected(cast("Any", self).spec.options) and not cast("Any", self).wants_interactive(request)
 
     def stream_json_enabled(self, request: EngineRequest) -> bool:
         return self.sdk_enabled(request) or super().stream_json_enabled(request)

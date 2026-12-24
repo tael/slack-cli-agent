@@ -51,7 +51,7 @@ def rig(tmp_path: Path):
         "name": "warmtest",
         "primary_engine": {
             "type": "claude", "binary": str(binary), "model": "claude-opus-5",
-            "options": {"stream_json": True, "prewarm": True},
+            "options": {"sdk": False, "stream_json": True, "prewarm": True},
         },
         "state_dir": str(tmp_path / "state"),
     })
@@ -161,7 +161,7 @@ def test_a_request_the_engine_cannot_warm_starts_nothing(rig, tmp_path: Path) ->
         Profile.from_dict({
             "name": "warmtest",
             "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5",
-                               "options": {"stream_json": True}},
+                               "options": {"sdk": False, "stream_json": True}},
             "state_dir": str(tmp_path / "state"),
         }),
         RuntimeSettings(),
@@ -300,7 +300,7 @@ def test_an_engine_with_prewarm_off_leaves_that_reason_for_the_run(tmp_path: Pat
     profile = Profile.from_dict({
         "name": "warmtest",
         "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5",
-                           "options": {"stream_json": True}},
+                           "options": {"sdk": False, "stream_json": True}},
         "state_dir": str(tmp_path / "state"),
     })
     engine = ClaudeEngine(profile, RuntimeSettings())
@@ -320,7 +320,8 @@ def test_an_engine_with_prewarm_off_leaves_that_reason_for_the_run(tmp_path: Pat
 def test_the_claude_engine_names_why_it_cannot_warm(tmp_path: Path, options, interactive, reason) -> None:
     profile = Profile.from_dict({
         "name": "warmtest",
-        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5", "options": options},
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5",
+                           "options": {"sdk": False, **options}},
         "state_dir": str(tmp_path / "state"),
     })
     engine = ClaudeEngine(profile, RuntimeSettings())

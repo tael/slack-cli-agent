@@ -49,7 +49,7 @@
 | `SCA_OWNER_TURN` | 소유자 턴이면 TURN_ID 와 같은 값, 아니면 없음 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/profile_edit_guard.py`, `src/slack_cli_agent/reliability/restart.py` |
 | `SCA_PATCH_NOTES_MODEL` | 재기동 완료 알림 패치노트의 haiku 요약 사용 여부. 0/false/off/no 면 규칙 정제만 사용, 기본 켜짐 | `src/slack_cli_agent/reliability/patch_notes.py` |
 | `SCA_PAYMENT_GUARD` | 결제 가드가 이름으로 보호할 대상(settings.payment_guard 의 JSON). 비면 이름으로 보호하는 규칙은 꺼지고 이름이 필요 없는 규칙만 남는다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/payment_config.py` |
-| `SCA_CLAUDE_SDK` | 1 이면 보조 claude 호출을 SDK 세션으로 실행한다. 프로필 `sdk` 옵션을 따라 기동 때 정해진다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/claude_call.py` |
+| `SCA_CLAUDE_SDK` | 1 이면 보조 claude 호출을 SDK 세션으로 실행한다. 프로필 1차 엔진의 `options.sdk` 가 `false` 가 아니면 기동 때 1 로 설정된다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/claude_call.py` |
 | `SCA_PENDING_LEDGER` | 턴 사이 미결 원장 연결. 0 이면 끈다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pending_ledger.py` |
 | `SCA_PLAN_MODEL` | 단계 실패 뒤 재계획 모델 재지정(기본 haiku) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_steps.py` |
 | `SCA_PLAN_SHORT_CALL` | 파이프라인이 이름 호출·인사뿐인 턴에 1, 짧은 불만·감탄·감사뿐인 턴에 feedback 으로 싣는다. 훅이 읽어 재조회 차단을 건너뛰고, feedback 이면 바로 답하라는 문구를 싣는다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/short_call.py` |

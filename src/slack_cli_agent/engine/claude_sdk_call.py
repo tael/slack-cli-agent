@@ -1,6 +1,6 @@
 """A helper `claude -p` command run as one SDK session, with the output that command would have printed.
 
-Imported only through guard/claude_call: it needs the optional `sdk` extra.
+Imported only through guard/claude_call: importing claude-agent-sdk is slow.
 """
 
 from __future__ import annotations

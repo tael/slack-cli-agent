@@ -4,12 +4,12 @@ dynamic = ["version"]
 description = "로컬 CLI 에이전트를 슬랙에 연결하는 범용 어댑터"
 requires-python = ">=3.11"
 dependencies = [
+    "claude-agent-sdk>=0.2.200,<0.3",
     "slack-sdk>=3.27,<4",
 ]
 
 [project.optional-dependencies]
-sdk = ["claude-agent-sdk>=0.2.200,<0.3"]
-dev = ["claude-agent-sdk>=0.2.200,<0.3", "pytest>=8.0", "pytest-xdist", "pytest-cov", "pytest-timeout", "mypy", "ruff", "pyyaml", "types-pyyaml"]
+dev = ["pytest>=8.0", "pytest-xdist", "pytest-cov", "pytest-timeout", "mypy", "ruff", "pyyaml", "types-pyyaml"]
 
 [project.scripts]
 slack-cli-agent = "slack_cli_agent.cli:main"

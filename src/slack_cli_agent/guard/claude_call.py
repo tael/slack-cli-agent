@@ -1,4 +1,4 @@
-"""How a helper `claude` call is started: an SDK session where the profile's `sdk` option is on, else `claude -p`.
+"""How a helper `claude` call is started: an SDK session, or `claude -p` where the profile opts out of it.
 
 The helpers (fast ack, replanner, judges, corrector, patch notes) run in several
 processes, hooks included, so the option reaches them as an environment name.
@@ -56,7 +56,7 @@ def export_sdk_calls(on: bool, env: MutableMapping[str, str]) -> None:
 
 
 def sdk_process(env: Mapping[str, str]) -> Callable[..., Any] | None:
-    """SdkProcess when `env` asks for it and the optional `sdk` extra is installed."""
+    """SdkProcess when `env` asks for it and claude-agent-sdk can be imported."""
     if env.get(SDK_CALLS_ENV) != "1":
         return None
     try:

@@ -180,7 +180,8 @@ def test_silence_recovery_reads_one_event_per_line_too() -> None:
 def stream_engine(**options: object) -> ClaudeEngine:
     profile = Profile.from_dict({
         "name": "t",
-        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5", "options": options},
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5",
+                           "options": {"sdk": False, **options}},
         "state_dir": "/tmp/engine-parse-test",
     })
     return ClaudeEngine(profile, RuntimeSettings())

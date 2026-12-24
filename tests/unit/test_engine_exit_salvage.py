@@ -103,7 +103,7 @@ class TestTimeoutPartialOutput:
         assert resp.usage is not None and resp.usage.input_tokens == 50
 
     def test_claude_result_present_carries_session_and_tokens(self, tmp_path: Path) -> None:
-        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"})
+        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}})
         engine = command_pinned_claude(profile, SETTINGS)
 
         resp = _timeout_runner(json.dumps(_claude_result())).run(engine, _request())
@@ -115,7 +115,7 @@ class TestTimeoutPartialOutput:
         assert resp.model_usage is not None and "claude-sonnet-5" in resp.model_usage
 
     def test_body_and_failure_reason_stay_timeout(self, tmp_path: Path) -> None:
-        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"})
+        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}})
         engine = command_pinned_claude(profile, SETTINGS)
 
         resp = _timeout_runner(json.dumps(_claude_result(result="중간 답"))).run(engine, _request())
@@ -155,7 +155,8 @@ class TestTimeoutPartialOutput:
 
 class TestClaudeAbnormalTermination:
     def _engine(self, tmp_path: Path) -> ClaudeEngine:
-        return ClaudeEngine(_profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"}), SETTINGS)
+        primary = {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}}
+        return ClaudeEngine(_profile(tmp_path, primary), SETTINGS)
 
     def test_result_event_carries_session_and_tokens(self, tmp_path: Path) -> None:
         resp = self._engine(tmp_path).parse(json.dumps(_claude_result()), "", 1)
