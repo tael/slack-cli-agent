@@ -13,6 +13,8 @@ description: 이 저장소의 GitHub Issue 작업을 시작·중단·종료할 �
 2. claim: `python3 tools/issue_claim.py claim <번호>`. 종료 코드가 0 이 아니면 시작하지 않는다
    - 3 은 맡을 수 없음, 2 는 확인 불가
    - `wip` 는 한 세션이 지금 맡아 작업 중, `assignee:<shinji|claude-code>` 는 맡은 작업 주체
+   - `claim <번호> --lease`: 갱신 주체가 있을 때만 쓴다(`SCA_HOST_ALIAS` 필요, `host:<별칭>` 라벨). `renew <번호>` 로 갱신하지 않으면 30분 뒤 다른 세션이 이어받는다
+   - `check <번호>`: push·머지·종결·운영 반영 직전에 실행한다. 0 이 아니면 멈춘다(3 은 내 것이 아님, 2 는 확인 불가)
 3. 계획 댓글
 4. 구현·시험
 5. PR: 운영 확인이 필요하면 `Refs #N`, 문서·시험만 바꿨으면 `Closes #N`

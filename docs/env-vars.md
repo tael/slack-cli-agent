@@ -44,6 +44,7 @@
 | `SCA_FINISH_VERIFY_MODEL` | 종료 훅 모델 검증에 쓸 모델(기본 sonnet) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_GUARD_DENY_NOTIFY` | 가드 거부 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/guard_deny_notify.py` |
 | `SCA_GUARD_DENY_SUMMARY_AT` | 가드 거부 일일 요약 발송 시각(HH:MM, 기본 09:00 KST) | `src/slack_cli_agent/observability/guard_deny_notify.py` |
+| `SCA_HOST_ALIAS` | 이슈를 맡는 장비의 별칭(`host:<별칭>` 라벨). 32자 이하 영문·숫자·`-`. `claim --lease` 에 필수. 공개 저장소이므로 실제 컴퓨터 이름을 쓰지 않는다 | `tools/issue_claim.py` |
 | `SCA_HOOK_DELEGATED` | 훅이 이미 푸시·커밋하는 작업 트리의 훅으로 넘겼다는 표시. 있으면 다시 넘기지 않는다 | `.beads/hooks/commit-msg`, `.beads/hooks/pre-commit`, `.beads/hooks/pre-push` |
 | `SCA_LANGFUSE_TRACE_ID` | 봇이 정한 턴 트레이스 ID(16진). Langfuse 훅과 단계 스팬이 턴 스팬에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/observability/langfuse_stage_spans.py` |
 | `SCA_MCP_` | 접두사. 프로필 MCP 서버의 비밀 환경값을 엔진 자식에게 옮길 때 붙이는 이름 | `src/slack_cli_agent/engine/claude_mcp_env.py`, `src/slack_cli_agent/engine/codex.py` |
