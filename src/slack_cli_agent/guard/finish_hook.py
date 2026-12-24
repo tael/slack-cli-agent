@@ -90,8 +90,8 @@ _CAPPED_NOTE = (
     "단, 이번 요청은 {cap} 상한({detail})에 닿아 작업자(Agent) 호출이 거부된다. 위 안내에 재조회나 재위임이 있어도 "
     "작업자를 부르지 않는다. 지금 가진 결과로 근거 없는 문장을 고치거나 미확인으로 표시해 답을 다시 쓴다."
 )
-#: A delegating turn over a cap has its direct reads denied too.
-_CAPPED_NO_DIRECT = " 메인 직접 조회도 거부되므로 도구를 부르지 않는다."
+#: A delegating turn over a cap has its direct calls denied too.
+_CAPPED_NO_DIRECT = " 메인의 직접 도구 호출도 거부되므로 도구를 부르지 않는다."
 
 
 def _capped_note(transcript_path: str) -> str:

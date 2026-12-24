@@ -59,7 +59,7 @@ class PlanOptions:
     plan_skills_dir: Path | None = None
     # (engine, session id, cwd the engine ran in) -> session transcript path.
     transcript_file: Callable[[str, str, Path | None], Path | None] | None = None
-    # The main runs lookups itself on an owner or delegated turn (guard/main_direct).
+    # The main calls tools itself on an owner or delegated turn (guard/main_direct).
     main_direct_reads: bool = False
 
 

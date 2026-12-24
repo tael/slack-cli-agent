@@ -1,8 +1,9 @@
-"""The single-loop turn: the main runs lookups itself, writes and every other guard stay as they were."""
+"""The single-loop turn: the main calls what its workers hold; the cap and every later guard still judge it."""
 
 from __future__ import annotations
 
 import importlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +17,7 @@ from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
 from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import hookkit, main_direct
-from slack_cli_agent.guard.pretool import dispatch, main_direct_guard
+from slack_cli_agent.guard.pretool import agent_cap, dispatch, main_direct_guard
 from slack_cli_agent.prompt.flow_sections import FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import CompositionContext, TurnTierSection
@@ -62,20 +63,30 @@ WRITES = [
 
 
 class TestGuard:
-    @pytest.mark.parametrize(("tool", "tool_input"), LOOKUPS)
-    def test_a_lookup_runs_only_when_on(self, tool: str, tool_input: dict[str, str]) -> None:
+    @pytest.mark.parametrize(("tool", "tool_input"), LOOKUPS + WRITES)
+    def test_the_main_calls_what_a_worker_holds_only_when_on(self, tool: str, tool_input: dict[str, str]) -> None:
         assert _verdict(tool, _env("owner"), tool_input) is None
         denied = _verdict(tool, _env("owner", enabled=False), tool_input)
         assert denied is not None and "도구를 직접 부르지 않는다" in denied.deny
 
-    @pytest.mark.parametrize(("tool", "tool_input"), WRITES)
-    def test_a_write_still_goes_to_a_worker(self, tool: str, tool_input: dict[str, str]) -> None:
-        denied = _verdict(tool, _env("owner"), tool_input)
-        assert denied is not None and "조회뿐" in denied.deny
-        assert "도구를 직접 부르지 않는다" not in denied.deny
+    @pytest.mark.parametrize("tool", ["WebSearch", "Edit", "mcp__jira__jira_delete_issue"])
+    def test_a_tool_no_worker_holds_stays_closed(self, tool: str) -> None:
+        denied = _verdict(tool, _env("owner"), {"query": "x"})
+        assert denied is not None and "이 턴의 작업자에게 없어" in denied.deny
+        assert "조회뿐" not in denied.deny
 
-    def test_a_tool_no_worker_holds_stays_closed(self) -> None:
-        assert _verdict("WebSearch", _env("owner"), {"query": "x"}) is not None
+    @pytest.mark.parametrize(("tool", "tool_input"), [WRITES[0], WRITES[2], LOOKUPS[0]])
+    def test_over_the_cap_nothing_runs(self, tmp_path: Path, tool: str, tool_input: dict[str, str]) -> None:
+        path = tmp_path / "s.jsonl"
+        usage = {"input_tokens": agent_cap.DEEP_CAPS.main_tokens + 1}
+        rows = [
+            {"type": "user", "message": {"role": "user", "content": "고쳐 줘"}},
+            {"type": "assistant", "message": {"id": "m1", "usage": usage, "content": []}},
+        ]
+        path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        data = {"tool_name": tool, "tool_input": tool_input, "transcript_path": str(path), "tool_use_id": "t1"}
+        denied = main_direct_guard.check(hookkit.Call(data, _env("owner")))
+        assert denied is not None and "도구와 작업자 호출을 더 할 수 없다" in denied.deny
 
     @pytest.mark.parametrize("tier", ["operator_full", "operator", "read", "readonly"])
     def test_other_senders_keep_the_old_env(self, tier: str) -> None:
@@ -97,6 +108,27 @@ class TestGuard:
         assert source is not None and "agent_id" not in Path(source).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(("guard", "tool", "tool_input"), [
+    (None, "Bash", {"command": "echo x > notes.txt"}),
+    ("commit_bypass_guard", "Bash", {"command": "git commit --no-verify -m x"}),
+    ("credential_read_guard", "Read", {"file_path": "/state/credentials.json"}),
+    ("restart_guard", "Bash", {"command": "launchctl kickstart -k gui/501/local.bot"}),
+])
+def test_later_guards_still_judge_the_main_through_dispatch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, guard: str | None, tool: str, tool_input: dict[str, str],
+) -> None:
+    monkeypatch.setenv("RESTART_GUARD_LABELS", "local.bot")
+    env = {**_env("owner"), "SCA_STATE_DIR": str(tmp_path / "state")}
+    data = {"tool_name": tool, "tool_input": tool_input, "session_id": "s1", "tool_use_id": "t1"}
+    reply = hookkit.run_guards(dispatch.guards(), hookkit.Call(data, env)) or {}
+    output = reply.get("hookSpecificOutput", {})
+    if guard is None:
+        assert "permissionDecision" not in output
+    else:
+        assert output["permissionDecision"] == "deny"
+        assert f"[가드: {guard}]" in output["permissionDecisionReason"]
+
+
 def _ctx(tier: str, **kwargs: Any) -> CompositionContext:
     return CompositionContext(
         principal=Principal(user_id="U1", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False),
@@ -110,6 +142,15 @@ class TestPrompt:
         text = FlowSection(main_direct=True).render(ctx) + TurnTierSection(True).render(ctx)
         assert "한 응답에 도구 호출 셋 이상" in text and 'subagent_type="lookup"' in text
         for old in ("Agent 만 부른다", "도구를 직접 부르지 않는다", "조회 1회로 끝나는 요청도", "조회를 맡겨 답한다"):
+            assert old not in text
+
+    @pytest.mark.parametrize("names", [(), ("Write", "Bash")])
+    def test_on_the_text_lets_the_main_write_and_run(self, names: tuple[str, ...]) -> None:
+        ctx = _ctx("owner", turn_acting_tools=names)
+        text = FlowSection(main_direct=True).render(ctx) + TurnTierSection(True).render(ctx)
+        assert "명령 몇 번으로 끝나는 쓰기와 실행도 메인이 직접" in text
+        worker_only = ("쓰기와 실행은 맞는 작업자", "커밋·푸시처럼 실행이 필요한 일", "끝나는 조회는 맡기지")
+        for old in worker_only:
             assert old not in text
 
     @pytest.mark.parametrize("tier", ["operator_full", "operator"])

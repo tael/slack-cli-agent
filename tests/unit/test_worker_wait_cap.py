@@ -80,6 +80,15 @@ def test_write_call_itself_is_not_cut(tmp_path: Path) -> None:
     assert worker_wait_cap.cut(_call(session, "Bash", {"command": "git log"}), START + CAP * 10) is not None
 
 
+def test_stash_listing_is_cut_and_stash_itself_is_not(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [("Read", {"file_path": "/a"})])
+    late = START + CAP * 10
+    for command in ("git stash list", "git stash show"):
+        assert worker_wait_cap.cut(_call(session, "Bash", {"command": command}), late) is not None, command
+    for command in ("git stash", "git stash pop"):
+        assert worker_wait_cap.cut(_call(session, "Bash", {"command": command}), late) is None, command
+
+
 def test_writer_types_and_main_calls_are_not_cut(tmp_path: Path) -> None:
     session = _worker(tmp_path, [("Read", {"file_path": "/a"})])
     late = START + CAP * 10

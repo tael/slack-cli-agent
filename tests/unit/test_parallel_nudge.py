@@ -156,6 +156,13 @@ class TestParallelNudge:
             assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
         assert parallel_nudge.is_read("Bash", {"command": "grep -n x f.py | head; git log -3"}) is True
 
+    def test_listing_calls_count_as_lookup(self) -> None:
+        for command in ("launchctl list | grep bot", "launchctl print gui/501/local.bot"):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is True, command
+        for command in ("launchctl kickstart -k gui/501/local.bot", "launchctl bootout gui/501/local.bot"):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
+        assert parallel_nudge.is_read("mcp__slack_readonly__slack_message_lookup", {}) is True
+
     def test_install_and_test_execution_do_not_count_as_lookup(self) -> None:
         # A virtualenv pip install was counted as consecutive single lookups and rejected.
         for command in (

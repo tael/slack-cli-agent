@@ -102,7 +102,7 @@ class AgentDefinition:
 
     def cli_entry(self, *, with_skill: bool = False, mcp: tuple[str, ...] = ()) -> dict[str, Any]:
         """This definition as one value of the --agents JSON object. ``mcp`` (the turn's MCP tools) goes only to
-        the handoff worker: the main calls no tool on a delegating turn, so one worker must hold them."""
+        the handoff worker: one worker must hold them, and a single-loop main reaches them through it."""
         if not self.prompt:
             raise ConfigError(
                 f"agents.{self.name} 의 prompt_file 이 아직 읽히지 않았다 : {self.prompt_file}"

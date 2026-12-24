@@ -3,7 +3,7 @@
 A main-agent Agent call is denied once the request already spent a cap:
 worker calls, elapsed time since the human message, tokens of the main, or tokens of its workers.
 The reason tells the main to finish from the results it already has: on a
-delegating turn the main-direct guard denies its own reads, so pointing it at
+delegating turn the main-direct guard denies its own calls, so pointing it at
 direct reads would only send it into a second denial. A call repeated after a
 denial gets a shorter reason that names the cap as already reached.
 

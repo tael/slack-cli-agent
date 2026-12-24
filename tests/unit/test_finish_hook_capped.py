@@ -53,9 +53,9 @@ class TestCappedBlock:
         reason = _block_reason(tmp_path, calls=8)
         assert "작업자를 부르지 않는다" in reason
         assert "미확인" in reason
-        assert "메인 직접 조회도" not in reason
+        assert "메인의 직접 도구 호출도" not in reason
 
     def test_main_token_cap_on_a_delegating_turn_forbids_direct_lookup_too(self, tmp_path: Path) -> None:
         reason = _block_reason(tmp_path, main_tokens=500_000, delegation="1")
         assert "작업자를 부르지 않는다" in reason
-        assert "메인 직접 조회도" in reason
+        assert "메인의 직접 도구 호출도" in reason

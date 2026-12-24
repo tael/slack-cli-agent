@@ -17,13 +17,17 @@ ACTING_TOOLS_SHOWN = 8
 _READS_ONLY = "파일 쓰기, 쓰기 명령, 외부 쓰기는 이 턴 권한 밖이다"
 #: main_direct_guard refuses every tool but Agent and Task on a delegation turn.
 _AGENT_ONLY = "메인은 Agent 만 부른다"
-#: A single-loop turn (guard/main_direct): lookups are the main's own, the rest is not.
+#: A single-loop turn (guard/main_direct): the main works itself and hands off only long work.
 _LOOKUPS_DIRECT = "조회는 메인이 직접, 독립 조회는 한 응답에 묶어 부른다"
+_WORK_DIRECT = (
+    "명령 몇 번으로 끝나는 쓰기와 실행도 메인이 직접 하고, "
+    "오래 걸리거나 읽을 것이 많은 일은 작업자에게 Agent 로 맡긴다"
+)
 _HAND_OFF = "메인은 맞는 작업자에게 Agent 로 맡긴다"
 
 
 class SingleLoopAware:
-    """A section whose text differs when the main runs its own lookups (settings.main_direct_reads)."""
+    """A section whose text differs when the main calls tools itself (settings.main_direct_reads)."""
 
     def __init__(self, main_direct: bool = False) -> None:
         self._main_direct = main_direct
@@ -56,11 +60,11 @@ def _single_loop_note(reads_only: bool, names: Sequence[str]) -> str:
     if reads_only:
         return f"{_LOOKUPS_DIRECT}. {_READS_ONLY}"
     if not names:
-        return f"{_LOOKUPS_DIRECT}. 쓰기와 실행은 맞는 작업자에게 Agent 로 맡긴다"
+        return f"{_LOOKUPS_DIRECT}. {_WORK_DIRECT}"
     shown = ", ".join(names[:ACTING_TOOLS_SHOWN])
     rest = len(names) - ACTING_TOOLS_SHOWN
     more = f" 외 {rest}개" if rest > 0 else ""
     return (
-        f"{_LOOKUPS_DIRECT}. 쓰기와 실행은 맞는 작업자에게 Agent 로 맡긴다. "
+        f"{_LOOKUPS_DIRECT}. {_WORK_DIRECT}. "
         f"이 턴의 실행 도구: {shown}{more}. 그 밖의 실행은 이 턴 권한 밖이다"
     )

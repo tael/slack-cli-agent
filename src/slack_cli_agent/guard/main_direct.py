@@ -1,9 +1,8 @@
-"""Single-loop turns: which lookups the main may run itself on a delegating turn.
+"""Single-loop turns: which tools the main may call itself on a delegating turn.
 
 The pipeline sets MAIN_DIRECT_ENV to the tools the turn's workers hold, so the
 main never reaches past what a worker of the same turn could already call. The
 engine's tool allowlist and every other PreToolUse guard still judge the call.
-Writes stay with the workers.
 """
 
 from __future__ import annotations
