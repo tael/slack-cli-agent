@@ -189,7 +189,7 @@ def test_moved_text_reaches_the_model_through_the_header(tmp_path: Path) -> None
     legacy = composer.compose(replace(base, request_header=False, channel_slug="alpha"))
     first = composer.request_header(replace(base, session_header=True, prompt="airflow 봐줘", unaddressed=True))
     later = composer.request_header(replace(base, session_header=False, prompt="airflow 봐줘", unaddressed=True))
-    assert "에어플로우 지식" in first and "에어플로우 지식" not in later
+    assert "에어플로우 지식" in first and "에어플로우 지식" in later
     assert "[이 턴 권한" in first and "[이 턴 권한" in later
     assert "이 말은 너를 지목해 부른 것이 아니다" in first and "이 말은 너를 지목해 부른 것이 아니다" in later
     assert "[이 턴 권한" in legacy

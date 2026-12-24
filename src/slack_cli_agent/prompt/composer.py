@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from .flow_sections import ContinuationSection, FlowSection, MainAckSection
-from .index_rows_section import KnowledgeRowsSection
+from .index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from .knowledge import (
     KNOWLEDGE_SELECTED,
     LEARN_MARK,
@@ -110,7 +110,7 @@ _SESSION_SECTIONS = (
 #: current value: the header of every turn carries them.
 _TURN_SECTIONS = (
     TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection,
-    KnowledgeRowsSection, SelfConfigDetailSection,
+    KnowledgeRowsSection, MatchedKnowledgeSection, SelfConfigDetailSection,
 )
 
 

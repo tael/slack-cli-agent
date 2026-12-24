@@ -184,6 +184,12 @@ class KnowledgeLoader:
         kept, omitted = _within_budget(documents, budget, skipped)
         return _render(kept, omitted, skipped), tuple(omitted)
 
+    def matched_text(self, channel_slug: str, prompt: str = "", chat: bool = False) -> str:
+        """The documents this request's `when:` words picked, without the list
+        of the ones they did not."""
+        documents, _ = self.documents(channel_slug, prompt, chat=chat)
+        return _render([doc for doc in documents if doc.selected], (), ())
+
     def matching_index_rows(self, channel_slug: str, prompt: str = "", chat: bool = False) -> str:
         """The index rows this request asks about, "" when none. Only documents
         this request loads are searched."""

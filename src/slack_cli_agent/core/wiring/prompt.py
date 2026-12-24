@@ -35,7 +35,7 @@ from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
 from ...prompt.composer import PromptComposer, SystemPromptComposer
 from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection
-from ...prompt.index_rows_section import KnowledgeRowsSection
+from ...prompt.index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from ...prompt.knowledge import KnowledgeLoader
 from ...prompt.library import PromptLibrary
 from ...prompt.retrieval import RetrievalConfig
@@ -121,6 +121,7 @@ class PromptWiring:
             ThreadCoordsSection(),
             AttachmentSection(),
             KnowledgeRowsSection(),
+            MatchedKnowledgeSection(),
             SelfConfigDetailSection(app._profile, model_id_note=app._primary_engine_class().model_id_note),
             SilenceRuleSection(),
             # Documents picked by this request's `when:` words, last.
