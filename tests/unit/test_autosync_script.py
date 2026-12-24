@@ -119,6 +119,20 @@ def _run(
     )
 
 
+def _run_real_checks(tmp_path: Path, ops: Path, path: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": path,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LAUNCHCTL": "true",
+        "SYSTEMCTL": "true",
+    }
+
+    return subprocess.run(
+        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
+    )
+
+
 def _boot(bot: Path, head: str) -> None:
     for role in ("worker", "ingress"):
         (bot / f"{role}.boot.json").write_text(json.dumps({"head": head}), encoding="utf-8")
@@ -175,17 +189,8 @@ def test_a_commit_whose_checks_have_not_started_waits_instead_of_failing(tmp_pat
     (ops / "tools").mkdir()
     (ops / "tools" / "require_checks.sh").write_text(GATE.read_text(encoding="utf-8"), encoding="utf-8")
     bindir = _fake_gh_without_runs(tmp_path)
-    env = {
-        "HOME": str(tmp_path),
-        "PATH": f"{bindir}:/usr/bin:/bin",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "LAUNCHCTL": "true",
-        "SYSTEMCTL": "true",
-    }
 
-    done = subprocess.run(
-        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
-    )
+    done = _run_real_checks(tmp_path, ops, f"{bindir}:/usr/bin:/bin")
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert "진행 중" in done.stdout
@@ -253,17 +258,8 @@ def test_without_gh_the_required_check_decides_past_the_first_page(
     ops, bot, old, new = _setup(tmp_path)
     _boot(bot, old)
     bindir = _path_without_gh(tmp_path, [_check_run("notify", "success")] * 120 + required_runs)
-    env = {
-        "HOME": str(tmp_path),
-        "PATH": str(bindir),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "LAUNCHCTL": "true",
-        "SYSTEMCTL": "true",
-    }
 
-    done = subprocess.run(
-        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
-    )
+    done = _run_real_checks(tmp_path, ops, str(bindir))
 
     assert message in done.stdout, done.stdout + done.stderr
     assert _git(ops, "rev-parse", "HEAD") == (new if moves else old)
