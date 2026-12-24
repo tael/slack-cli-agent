@@ -1,6 +1,6 @@
 #!/bin/bash
 # Registers scripts/autosync.sh of this checkout to run every 5 minutes:
-# a launchd agent on macOS, a systemd timer on Linux.
+# a launchd agent on macOS, a systemd timer on Linux (a user timer unless run as root).
 #
 #   tools/register-autosync.sh
 #
@@ -39,7 +39,14 @@ EOF
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
   echo "local.sca-autosync 등록 : 5분마다 $SCRIPT, 로그 $LOG"
 else
-  UNIT=/etc/systemd/system/sca-autosync
+  if [ "$(id -u)" = 0 ]; then
+    UNIT=/etc/systemd/system/sca-autosync
+    SCOPE=""
+  else
+    UNIT="$HOME/.config/systemd/user/sca-autosync"
+    SCOPE="--user"
+    mkdir -p "$(dirname "$UNIT")"
+  fi
   cat > "$UNIT.service" <<EOF
 [Unit]
 Description=slack-cli-agent checkout sync to origin/main
@@ -62,7 +69,8 @@ OnUnitInactiveSec=5min
 [Install]
 WantedBy=timers.target
 EOF
-  systemctl daemon-reload
-  systemctl enable --now sca-autosync.timer
-  echo "sca-autosync.timer 등록 : 5분마다 $SCRIPT, 로그 journalctl -u sca-autosync"
+  systemctl $SCOPE daemon-reload
+  systemctl $SCOPE enable --now sca-autosync.timer
+  echo "sca-autosync.timer 등록 : 5분마다 $SCRIPT, 로그 journalctl ${SCOPE:+$SCOPE }-u sca-autosync"
+  [ -z "$SCOPE" ] || echo "로그인하지 않아도 돌게 하려면 loginctl enable-linger 를 켠다"
 fi

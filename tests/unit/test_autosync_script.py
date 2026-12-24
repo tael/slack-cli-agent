@@ -8,11 +8,14 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "autosync.sh"
+REGISTER_ISSUE_MANAGER = Path(__file__).resolve().parents[2] / "tools" / "register-issue-manager.sh"
+REGISTER_AUTOSYNC = Path(__file__).resolve().parents[2] / "tools" / "register-autosync.sh"
 GATE = Path(__file__).resolve().parents[2] / "tools" / "require_checks.sh"
 
 
@@ -423,10 +426,23 @@ def test_a_commit_already_deployed_is_never_a_target(tmp_path: Path) -> None:
     assert _git(ops, "rev-parse", "HEAD") == mid
 
 
-def _register_issue_manager(tmp_path: Path, ops: Path) -> None:
-    unit = tmp_path / ".config" / "systemd" / "user" / "sca-issue-manager.service"
+def _register_issue_manager(tmp_path: Path, checkout: Path) -> None:
+    """The service file that checkout's register-issue-manager.sh writes on this platform."""
+    tools = checkout / "tools"
+    tools.mkdir(parents=True)
+    register = tools / "register-issue-manager.sh"
+    register.write_text(REGISTER_ISSUE_MANAGER.read_text(encoding="utf-8"), encoding="utf-8")
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "SCA_HOST_ALIAS": "host-1"}
+    done = subprocess.run(
+        ["bash", str(register), "--print"], env=env, capture_output=True, text=True, timeout=30, check=True
+    )
+    unit = tmp_path / (
+        "Library/LaunchAgents/local.sca-issue-manager.plist"
+        if sys.platform == "darwin"
+        else ".config/systemd/user/sca-issue-manager.service"
+    )
     unit.parent.mkdir(parents=True)
-    unit.write_text(f"[Service]\nExecStart={ops}/.venv/bin/python {ops}/tools/issue_manager.py\n", encoding="utf-8")
+    unit.write_text(done.stdout, encoding="utf-8")
 
 
 @pytest.mark.slow
@@ -460,3 +476,39 @@ def test_an_issue_manager_of_another_checkout_does_not_move_this_one(tmp_path: P
     _run(tmp_path, ops)
 
     assert _git(ops, "rev-parse", "HEAD") == old
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("uid", "unit_dir", "scope"),
+    [("1000", ".config/systemd/user", "--user "), ("0", None, "")],
+    ids=["user", "root"],
+)
+def test_on_linux_autosync_registers_in_the_scope_of_the_user(
+    tmp_path: Path, uid: str, unit_dir: str | None, scope: str
+) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    calls = tmp_path / "calls"
+    fakes = {"uname": "echo Linux", "id": f"echo {uid}", "systemctl": f'echo "$*" >> {calls}'}
+    for name, body in fakes.items():
+        (bindir / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (bindir / name).chmod(0o755)
+    register = tmp_path / "tools" / "register-autosync.sh"
+    register.parent.mkdir()
+    system_dir = tmp_path / "system"
+    system_dir.mkdir()
+    register.write_text(
+        REGISTER_AUTOSYNC.read_text(encoding="utf-8").replace("/etc/systemd/system", str(system_dir)), encoding="utf-8"
+    )
+    env = {"HOME": str(tmp_path), "PATH": f"{bindir}:/usr/bin:/bin"}
+
+    done = subprocess.run(["bash", str(register)], env=env, capture_output=True, text=True, timeout=30)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    service = (tmp_path / unit_dir if unit_dir else system_dir) / "sca-autosync.service"
+    assert f"ExecStart=/bin/bash {tmp_path}/scripts/autosync.sh" in service.read_text(encoding="utf-8")
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        f"{scope}daemon-reload",
+        f"{scope}enable --now sca-autosync.timer",
+    ]
