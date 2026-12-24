@@ -24,8 +24,9 @@ its all-green check succeeds (once per head commit) or when a trusted review arr
 reply holds fixed wording and the PR number only. A sent
 event is recorded; a failed one is sent again on the next run.
 
-Outside --dry-run the run ends with owner_report, which sends GitHub state to the owner DM and the board channel,
-even when the bus or the bridging failed. Bus message text is not part of it.
+Outside --dry-run the run ends with project_mirror, which copies issue labels to the GitHub Projects board, and
+owner_report, which sends GitHub state to the owner DM and the board channel, even when the bus or the bridging
+failed. Bus message text is not part of either.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 import owner_report
+import project_mirror
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.core.timezones import KST
@@ -352,8 +354,11 @@ def main(argv: list[str] | None = None) -> int:
             if pr_events(args):
                 status = 1
     finally:
-        if not args.dry_run and owner_report.report(args.gh_repo):
-            status = 1
+        if not args.dry_run:
+            # Both run; neither failure hides the other.
+            failed = [project_mirror.report(args.gh_repo), owner_report.report(args.gh_repo)]
+            if any(failed):
+                status = 1
     return status
 
 

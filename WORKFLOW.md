@@ -16,6 +16,7 @@
 
 - `#sca-dev` 는 이슈 현황·생애주기, `#agent-bus` 는 봇 지시·조율, `#admin` 은 장애·가드를 다룬다
 - 정본은 GitHub Issues/PR 이다. `#sca-dev` 는 뷰이며 별도 장부를 두지 않는다
+- GitHub Projects 칸반은 라벨을 컬럼으로 옮긴 뷰다. 5분 브리지가 `status:blocked` 는 Blocked, `wip` 는 In Progress, 그 외 열린 이슈와 `backlog` 로 닫은 이슈는 Backlog, 종결은 Done 에 둔다(`tools/project_mirror.py`). 카드를 직접 옮기지 않는다
 - 이슈당 `#sca-dev` 최상위 글 1개(번호·DoD·담당·ETA)를 만들고 진행·PR·검증·종결은 그 스레드에만 기록한다
 - 장기 대기·관찰 건은 backlog 로 분리한다. 상시 감사 로그는 이슈 대신 Discussion·파일에 누적한다
 - 09시 이후 첫 실행에 3줄 보고(끝난 것·진행 중·탤 님 필요)를 `#sca-dev` 에 보낸다. 예외는 즉시 보낸다: `[조치 필요]` 는 소유자 DM, `[정체]`·`[ETA 2회 경과]`·`[완료]` 와 `[멈춤 의심]`(진행 중인데 열린 PR 없이 2시간 이상 갱신 없음) 은 `#sca-dev`

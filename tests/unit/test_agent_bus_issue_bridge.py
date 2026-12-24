@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_bus_issue_bridge as bridge
 import owner_report
+import project_mirror
 from fake_gh import FakeGh, GhError
 
 from slack_cli_agent.core.timezones import KST
@@ -165,13 +166,14 @@ def test_main_runs_only_bus_and_gh_and_fails_when_gh_does(
         return 0
 
     monkeypatch.setattr(owner_report, "report", report)
+    monkeypatch.setattr(project_mirror, "report", report)
     argv = [
         "--state", str(tmp_path / "s.json"), "--legacy-state", str(tmp_path / "old.json"),
         "--pr-state", str(tmp_path / "pr.json"),
     ]
     assert bridge.main(argv) == 1
     assert programs == ["agent-bus", "gh", "gh"]
-    assert reported == [bridge.GH_REPO]
+    assert reported == [bridge.GH_REPO] * 2
 
 
 NOW = datetime(2030, 1, 2, 12, 0, tzinfo=KST)
