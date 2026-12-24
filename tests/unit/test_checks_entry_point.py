@@ -57,6 +57,9 @@ POLICY_CHECKERS = (
 # A value no other sleep in the gate uses, so the stand-in sleep can tell the watchdog's countdown apart.
 _LIMIT_SEC = 7
 
+# uv does not find every keg-only interpreter by itself, so a venv hint has to name the resolver.
+_RESOLVER_OPTION = '--python "$(tools/venv-python.sh)"'
+
 
 def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
     """A fresh bin directory per call, so recorded calls never mix across runs."""
@@ -333,6 +336,14 @@ def _hook_repo(tmp_path: Path) -> Path:
     # The hook checks an export of the index, so the entry point has to be staged.
     subprocess.run(["git", "add", "tools/checks.sh"], cwd=repo, check=True, timeout=60)
     return repo
+
+
+def test_the_push_gate_names_the_interpreter_resolver_when_the_venv_is_missing(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(PREPUSH)], cwd=repo, env=_env(bindir, log))
+    assert done.returncode == 1, done.stderr
+    assert _RESOLVER_OPTION in done.stderr
 
 
 @pytest.mark.slow
@@ -758,6 +769,7 @@ def test_a_missing_tool_is_reported_as_missing_not_as_a_violation(tmp_path: Path
     done = _run([str(CHECKS), subcommand], cwd=REPO_ROOT, env=_env(bindir, log))
     assert done.returncode == 69, done.stderr
     assert "uv sync --extra dev" in done.stderr
+    assert _RESOLVER_OPTION in done.stderr
     assert "probe-output" not in done.stdout + done.stderr
     assert f"run --no-sync {tool} --version" in _calls(log)
 

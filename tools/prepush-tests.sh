@@ -36,7 +36,7 @@ fi
 repo=$(git rev-parse --show-toplevel)
 python="$repo/.venv/bin/python"
 if [ ! -x "$python" ]; then
-  echo >&2 "prepush-tests: $python missing; run 'uv sync --extra dev' first"
+  echo >&2 "prepush-tests: $python missing; run 'uv sync --extra dev' first (add --python \"\$(tools/venv-python.sh)\" if Python is not found)"
   exit 1
 fi
 

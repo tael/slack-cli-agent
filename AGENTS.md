@@ -47,7 +47,7 @@
 
 ## 명령
 
-- 가상환경 `.venv` (`uv sync --extra dev`). 맨 `python3` 는 홈브루 쪽이라 쓰지 않는다
+- 가상환경 `.venv` (`uv sync --extra dev`). `.python-version` 판을 찾지 못해 실패하면 `uv sync --extra dev --python "$(tools/venv-python.sh)"` 로 만든다. 맨 `python3` 는 홈브루 쪽이라 쓰지 않는다
 - 검사는 `tools/checks.sh` 하나로 정의한다. 하위 명령은 `lint`, `type`, `comments`, `identifiers`, `test` 다. pre-commit 훅, 푸시 전 게이트, CI 가 모두 이 스크립트만 부른다 — 훅과 CI 가 다른 룰을 보는 일을 구조로 막는다. 새 검사도 워크플로에 직접 쓰지 않고 이 스크립트에 넣는다
 - 린트 `tools/checks.sh lint`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
 - 타입 `tools/checks.sh type`. `mypy src tests` 를 한 번 돌려 src 는 오류 0 건을 유지하고, tests 는 파일별 오류 수 기준선(`tools/mypy_tests_baseline.json`)보다 늘면 막는다. 새 파일은 0 건이어야 하고, 줄이면 `uv run --no-sync python tools/check_mypy_tests.py --update` 로만 기준선을 낮춘다. pytest 는 dev 의존에 있어야 한다(없으면 fixture 표기가 풀려 오류가 수백 건 난다). pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 막는다

@@ -41,7 +41,7 @@ checked() {
   read -ra probe_argv <<<"$probe"
   run "$@" || status=$?
   if [ "$status" -ne 0 ] && ! run "${probe_argv[@]}" --version >/dev/null 2>&1; then
-    echo >&2 "검사가 실패했고 '$probe --version' 도 실패했다. 이 트리의 가상환경에 개발 의존성이 없으면 uv sync --extra dev 를 먼저 실행한다"
+    echo >&2 "검사가 실패했고 '$probe --version' 도 실패했다. 이 트리의 가상환경에 개발 의존성이 없으면 uv sync --extra dev 를 먼저 실행한다. Python 판을 찾지 못하면 --python \"\$(tools/venv-python.sh)\" 를 붙인다"
     exit "$MISSING_TOOL"
   fi
   return "$status"
