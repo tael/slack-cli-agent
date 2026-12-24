@@ -26,6 +26,7 @@
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
 | `SCA_BREW_PREFIX` | bin 에 링크되지 않은 Homebrew Python 을 찾을 접두 경로. 기본 /opt/homebrew | `tools/venv-python.sh` |
 | `SCA_BUILD_COMMIT` | 빌드 커밋 SHA. 빌드 스탬프와 릴리스 스크립트·워크플로가 쓴다 | `.github/workflows/release.yml`, `src/slack_cli_agent/build_stamp.py`, `tools/build_release.sh` |
+| `SCA_CLAIM_SESSION_ID` | 이슈를 맡고 해제하는 세션 값. 없으면 `CLAUDE_CODE_SESSION_ID` 앞 8자 | `tools/issue_claim.py` |
 | `SCA_CLAUDE_ACCOUNT_PIN` | 계정 순환이 이 호출의 계정을 지정. 동시 턴이 공유하는 CLAUDE_ACCOUNT_FILE 보다 우선한다 | `src/slack_cli_agent/engine/environment.py` |
 | `SCA_CLAUDE_ACCOUNT_STRICT` | 계정 순환이 켜진 턴에 세팅. 토큰 파일이 없으면 런처 토큰 대신 키체인 로그인을 쓴다 | `src/slack_cli_agent/engine/environment.py` |
 | `SCA_CMD_FAIL_NOTIFY` | 명령 반복 실패 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/command_fail_notify.py` |

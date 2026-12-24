@@ -247,7 +247,7 @@ def pr_events_of(pr: dict[str, Any], owner: str, now: datetime) -> list[PrEvent]
         found.append(event(f"ci:{number}:{pr['headRefOid']}", what))
     for review in pr.get("reviews") or []:
         stamp = review.get("submittedAt")
-        if review.get("authorAssociation") not in owner_report._TRUSTED or not stamp:
+        if review.get("authorAssociation") not in owner_report.TRUSTED or not stamp:
             continue
         if now - datetime.fromisoformat(stamp) <= REVIEW_WINDOW:
             found.append(event(f"review:{review['id']}", "새 리뷰"))

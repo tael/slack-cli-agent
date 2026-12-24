@@ -78,7 +78,7 @@ def test_outsider_comment_sets_neither_action_nor_eta(tmp_path: Path) -> None:
     early = NOW - timedelta(days=2)
     outsider = (_post("소유자 조치: x → y\nETA 09:00", early, "NONE"), _post("ETA 10:00", early, "CONTRIBUTOR"))
     sent: list[str] = []
-    _run(FakeGh(_issue(2, "status:blocked", "status:in-progress", comments=outsider)), tmp_path / "s.json", sent)
+    _run(FakeGh(_issue(2, "status:blocked", "wip", comments=outsider)), tmp_path / "s.json", sent)
     assert sent == ["[조치 필요] #2 title 2 조치 문구 미기재 https://example.test/2"]
 
 
@@ -110,7 +110,7 @@ def test_gh_failure_sends_nothing(tmp_path: Path) -> None:
 def test_daily_is_three_lines_once_a_day(tmp_path: Path) -> None:
     state = tmp_path / "s.json"
     sent: list[str] = []
-    gh = FakeGh(*(_issue(n, "status:in-progress") for n in range(1, 6)))
+    gh = FakeGh(*(_issue(n, "wip") for n in range(1, 6)))
     _run(gh, state, sent, NOW.replace(hour=8, minute=59))
     assert sent == []
     _run(gh, state, sent, NOW.replace(hour=9))
@@ -128,7 +128,7 @@ def test_daily_is_three_lines_once_a_day(tmp_path: Path) -> None:
 def test_stale_starts_at_24_hours_and_reports_once(tmp_path: Path) -> None:
     state = tmp_path / "s.json"
     sent: list[str] = []
-    gh = FakeGh(_issue(4, "status:in-progress", updated=NOW - timedelta(hours=24) + timedelta(seconds=1)))
+    gh = FakeGh(_issue(4, "wip", updated=NOW - timedelta(hours=24) + timedelta(seconds=1)))
     _run(gh, state, sent)
     assert not any("[정체]" in text for text in sent)
     _run(gh, state, sent, NOW + timedelta(seconds=1))
@@ -142,10 +142,10 @@ def test_two_passed_etas_report_once(tmp_path: Path) -> None:
     second = _post("ETA 06:30 → 07:30\nETA 오차 09:00", written)
     state = tmp_path / "s.json"
     sent: list[str] = []
-    gh = FakeGh(_issue(5, "status:in-progress", comments=(first,)))
+    gh = FakeGh(_issue(5, "wip", comments=(first,)))
     _run(gh, state, sent)
     assert sent == []
-    gh.open = [_issue(5, "status:in-progress", comments=(first, second))]
+    gh.open = [_issue(5, "wip", comments=(first, second))]
     _run(gh, state, sent, NOW.replace(hour=7, minute=30))
     assert sent == []
     _run(gh, state, sent)
@@ -194,7 +194,7 @@ def test_daily_lists_done_work_eta_and_owner_action_in_the_channel(tmp_path: Pat
 
     outsider = {**_issue(30), "authorAssociation": "NONE"}
     gh = FakeGh(
-        _issue(1, "status:in-progress", comments=(_post("ETA 11:30"),)),
+        _issue(1, "wip", comments=(_post("ETA 11:30"),)),
         _issue(2, "status:blocked", body="소유자 조치: a → b"),
         closed=tuple(done(n) for n in range(10, 14)),
         merged=({**_issue(20), "title": "x|<!here>"}, outsider, _issue(21), _issue(22), _issue(23)),
@@ -214,7 +214,7 @@ def test_daily_lists_done_work_eta_and_owner_action_in_the_channel(tmp_path: Pat
 
 @pytest.mark.parametrize("broken", ["dm", "channel"])
 def test_one_failed_destination_is_retried_alone(tmp_path: Path, broken: str) -> None:
-    gh = FakeGh(_issue(1, "status:blocked"), _issue(2, "status:in-progress", updated=NOW - timedelta(days=2)))
+    gh = FakeGh(_issue(1, "status:blocked"), _issue(2, "wip", updated=NOW - timedelta(days=2)))
     state = tmp_path / "s.json"
     got: dict[str, list[str]] = {"dm": [], "channel": []}
 
@@ -233,7 +233,7 @@ def test_one_failed_destination_is_retried_alone(tmp_path: Path, broken: str) ->
 
 
 def _idle(number: int = 40, *names: str, age: timedelta = timedelta(hours=2)) -> dict[str, Any]:
-    return _issue(number, "status:in-progress", *names, updated=NOW - age)
+    return _issue(number, "wip", *names, updated=NOW - age)
 
 
 def _linked_pr(body: str = "", title: str = "t", login: str = "tael") -> dict[str, Any]:
@@ -250,7 +250,7 @@ def test_idle_starts_at_2_hours_and_repeats_only_after_an_update(tmp_path: Path)
     _run(gh, state, sent, NOW + timedelta(seconds=1))
     _run(gh, state, sent, NOW + timedelta(seconds=2))
     assert sent == ["[멈춤 의심] #40 title 40 2시간 이상 갱신 없음, 열린 PR 없음 https://example.test/40"]
-    gh.open = [_issue(40, "status:in-progress", updated=NOW)]
+    gh.open = [_issue(40, "wip", updated=NOW)]
     _run(gh, state, sent, NOW + timedelta(hours=2))
     assert sum(text.startswith("[멈춤 의심]") for text in sent) == 2
 

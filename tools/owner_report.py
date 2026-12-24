@@ -32,9 +32,11 @@ STALE_AFTER = timedelta(hours=24)
 IDLE_AFTER = timedelta(hours=2)
 DAILY_HOUR = 9
 BOARD_CHANNEL = "sca-dev"
+# Held by one session working on the issue now; tools/issue_claim.py adds and removes it.
+WIP_LABEL = "wip"
 
 # The repository is public: only these authors' titles, links, action lines and ETAs are used.
-_TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 _ACTION = re.compile(r"^[ \t>*-]*소유자 조치[ \t*]*:[ \t*]*(.*)$", re.MULTILINE)
 _ETA = re.compile(r"\bETA[ \t:*]*(\d{1,2}:\d{2}(?:[ \t]*(?:→|->)[ \t]*\d{1,2}:\d{2})*)")
 
@@ -109,7 +111,7 @@ def clean(text: str, limit: int) -> str:
 
 def describe(item: dict[str, Any], limit: int | None, text: str = "", *, head: str = "") -> str:
     """Number, title and link of an item; an untrusted author's title and link are left out."""
-    trusted = item.get("authorAssociation") in _TRUSTED
+    trusted = item.get("authorAssociation") in TRUSTED
     title = clean(item["title"], limit) if trusted and limit else ""
     parts = [head or f"#{item['number']}", title, text, item["url"] if trusted else ""]
     return " ".join(part for part in parts if part)
@@ -124,7 +126,7 @@ def when(stamp: str) -> datetime:
 
 
 def trusted_posts(issue: dict[str, Any]) -> list[dict[str, Any]]:
-    return [p for p in [issue, *issue["comments"]["nodes"]] if p.get("authorAssociation") in _TRUSTED]
+    return [p for p in [issue, *issue["comments"]["nodes"]] if p.get("authorAssociation") in TRUSTED]
 
 
 def action_line(issue: dict[str, Any]) -> str:
@@ -202,7 +204,7 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
                     text = describe(issue, 80, "조치 문구 미기재")
                 urgent.append(f"[조치 필요] {text}")
                 blocked[key] = action
-        if "status:in-progress" not in names or "epic" in names:
+        if WIP_LABEL not in names or "epic" in names:
             continue
         if is_stale(issue, now) and state.get("stale", {}).get(key) != issue["updatedAt"]:
             lines.append(f"[정체] {describe(issue, 80, '24시간 이상 갱신 없음')}")
@@ -246,7 +248,7 @@ def finished_epics(snapshot: Snapshot, known: Iterable[int], gh: Gh, repo: str) 
 
 def link(item: dict[str, Any]) -> str:
     """Slack link to an item; only the number for an untrusted author."""
-    if item.get("authorAssociation") not in _TRUSTED:
+    if item.get("authorAssociation") not in TRUSTED:
         return f"#{item['number']}"
     title = clean(item["title"], 40).replace("|", "｜")
     return f"<{item['url']}|#{item['number']} {title}>"
@@ -276,7 +278,7 @@ def daily_text(snapshot: Snapshot, since: datetime) -> str:
     )
     merged = snapshot["merged"]
     blocked = [i for i in snapshot["open"] if "status:blocked" in labels(i)]
-    working = [i for i in snapshot["open"] if "status:in-progress" in labels(i)]
+    working = [i for i in snapshot["open"] if WIP_LABEL in labels(i)]
     done = " · ".join([
         count_line("이슈", [link(i) for i in closed[:3]], len(closed)),
         count_line("PR", [link(p) for p in merged["nodes"]], merged["issueCount"]),

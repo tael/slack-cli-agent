@@ -60,9 +60,9 @@
 
 - 표준 개발 절차 5단계(Issue 등록 → 계획 → 2단 검증 PR → 머지·운영 동기화 → 상용 검증 후 종결): [WORKFLOW.md](WORKFLOW.md)
 - 작업 추적은 GitHub Issues 와 PR 만 쓴다. bd(beads)는 쓰지 않고, `gh` 가 실패해도 bd 로 되돌아가지 않는다. 실패는 그대로 보고한다
-- 작업 전에 Issue 를 먼저 연다. PR 본문에 `Closes #N` 을 적고, Issue 의 일부만 처리하는 PR 은 `Refs #N` 을 적는다
-- 라벨: 우선순위 `P1`·`P2`, 상태 `status:triage`(Issue 등록 시 붙이는 접수 후 분류 대기)·`status:in-progress`·`status:blocked`, 묶음 `epic`
-- 저장소가 공개라 Issue 와 PR 에 개인정보(이름, 이메일, Slack ID, 토큰, 세션 ID, 대화·로그 원문)를 적지 않는다
+- 작업 전에 Issue 를 먼저 연다. PR 본문에 운영 확인이 필요하거나 Issue 의 일부만 처리하면 `Refs #N`, 문서·시험만 바꿨으면 `Closes #N` 을 적는다
+- 라벨: 우선순위 `P1`·`P2`, 상태 `status:triage`(Issue 등록 시 붙이는 접수 후 분류 대기)·`status:blocked`, 맡음 `wip`(한 세션이 지금 맡아 작업 중)·`assignee:<shinji|claude-code>`(맡은 작업 주체), 묶음 `epic`. 맡음 라벨은 `tools/issue_claim.py` 로만 붙이고 뗀다(skill `.claude/skills/issue-work/SKILL.md`)
+- 저장소가 공개라 Issue 와 PR 에 개인정보(이름, 이메일, Slack ID, 토큰, 세션 ID, 대화·로그 원문)를 적지 않는다. claim 표식과 `담당:` 줄의 세션 값은 예외다
 - `.beads/` 의 이슈 기록은 동결한 보관본이라 읽기만 한다. `.beads/hooks/` 는 지금도 쓰는 git 훅이다
 - 커밋과 푸시는 지시가 있을 때만 한다
 
