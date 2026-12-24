@@ -436,6 +436,8 @@ class RequestPipeline:
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
                 self._retry_on_new_session(turn, budget)
                 self._invoke(turn)
+        # The card is closed: a later rerun must not write a log nobody reads or deletes.
+        turn.request = replace(turn.request, progress_log=None)
 
         turn.stages.mark("engine")
         turn.elapsed = self._now() - turn.start

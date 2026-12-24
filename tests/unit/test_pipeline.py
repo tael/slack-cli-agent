@@ -23,13 +23,18 @@ from pipeline_fakes import FakeReactions
 from pipeline_support import swap
 
 from slack_cli_agent.config.channel import ChannelConfig
+from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import (
     EngineRequest,
     EngineResponse,
     FailureDetail,
     Usage,
 )
+from slack_cli_agent.observability.progress import ProgressCoordinator
+from slack_cli_agent.observability.progress_hook import append_tool
+from slack_cli_agent.prompt.sections import SILENT_MARK
 from slack_cli_agent.session.ports import SessionKey
+from slack_cli_agent.slack.progress import NoProgressSink
 
 
 class _Explodes:
@@ -448,6 +453,42 @@ class TestEngineCallPath:
 
         for cls in (pipeline.RequestPipeline, pipeline_reply.ReplyStage):
             assert "self._runner.run(" not in inspect.getsource(cls)
+
+
+class _HookWritingInvoker:
+    """Appends to each call's progress log the way the engine's progress hook does."""
+
+    def __init__(self, responses: list[EngineResponse]) -> None:
+        self._responses = responses
+        self.logged: list[bool] = []
+
+    def invoke(self, request: EngineRequest) -> EngineResponse:
+        self.logged.append(request.progress_log is not None)
+        if request.progress_log is not None:
+            append_tool(request.progress_log, "Bash")
+        return self._responses.pop(0)
+
+
+class TestProgressLogAfterTheCardCloses:
+    def test_a_rerun_after_the_card_closed_leaves_no_progress_log(self, tmp_path: Path) -> None:
+        """Only the card's close deletes the log, so a later rerun must not write it again."""
+        pipeline, deps = build_pipeline(responses=[], tmp_path=tmp_path)
+        progress_dir = tmp_path / "progress"
+        invoker = _HookWritingInvoker([ok_response(body=SILENT_MARK), ok_response(body="다시 답합니다")])
+        swap(
+            pipeline,
+            progress=ProgressCoordinator(
+                RuntimeSettings(progress_tick_sec=0.01), lambda channel, thread_ts, user: NoProgressSink(),
+                progress_dir,
+            ),
+            invoker=invoker,
+        )
+        pipeline.handle(make_ctx())
+
+        assert deps["publisher"].posted[0]["text"] == "다시 답합니다"
+        # The call while the card is open still logs; only the rerun after it does not.
+        assert invoker.logged == [True, False]
+        assert list(progress_dir.iterdir()) == []
 
 
 class TestSetsExecutionGuaranteeRequirement:
