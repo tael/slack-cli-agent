@@ -12,26 +12,27 @@ from .ports import HandleOutcome
 
 if TYPE_CHECKING:
     from .auto_resume import AutoResume
-    from .pipeline import _Turn
     from .pipeline_ports import AuditPort
+    from .turn_state import _Turn
 
 
-class FinishOutcomeMixin:
-    _audit: AuditPort
-    _auto_resume: AutoResume
-    _record: Callable[..., None]
+def shows_failure(turn: _Turn) -> bool:
+    """Whether the progress display closes as failed; a stopped turn is not a failure."""
+    return bool(turn.response.failure_reason) and not turn_stopped()
 
-    def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
+
+class FinishOutcomes:
+    def __init__(self, audit: AuditPort, auto_resume: AutoResume, record: Callable[..., None]) -> None:
+        self._audit = audit
+        self._auto_resume = auto_resume
+        self._record = record
+
+    def silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
         self._record(turn)
         self._audit.record(IncidentKind.SILENT.value, channel=turn.ctx.channel, thread_ts=turn.ctx.thread_ts)
         return HandleOutcome(ok=True, silent=True, silent_reason=reason)
 
-    @staticmethod
-    def _shows_failure(turn: _Turn) -> bool:
-        """Whether the progress display closes as failed; a stopped turn is not a failure."""
-        return bool(turn.response.failure_reason) and not turn_stopped()
-
-    def _finish_stopped(self, turn: _Turn) -> HandleOutcome:
+    def stopped(self, turn: _Turn) -> HandleOutcome:
         """A turn the user stopped: recorded, nothing posted, completed rather than failed.
 
         A failed outcome would be reopened by catch-up and the stopped turn would run again.

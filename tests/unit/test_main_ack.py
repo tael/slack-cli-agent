@@ -192,6 +192,7 @@ def test_setting_defaults_off() -> None:
 
 class TestPipelineWiring:
     def _pipeline(self, tmp_path: Path, *, main_ack: bool, engine: str = "claude") -> Any:
+        from pipeline_support import swap
         from test_intake_ack import TestPipeline
 
         pipeline, deps, _, order = TestPipeline()._pipeline(tmp_path, on=True)
@@ -203,7 +204,7 @@ class TestPipelineWiring:
             def serving_name(self) -> str:
                 return engine
 
-        pipeline._engine = _Engine()
+        swap(pipeline, engine=_Engine())
         return pipeline, deps, order
 
     def test_the_main_ack_is_posted_before_the_answer(self, tmp_path: Path) -> None:

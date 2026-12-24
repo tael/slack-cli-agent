@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
@@ -65,7 +66,7 @@ def test_an_old_probe_is_not_trusted_and_the_check_runs_again_before_the_post(tm
         responses=[ok_response("답"), ok_response("다시 쓴 답")], origin_alive=checker, tmp_path=tmp_path,
         late_addendum=LateOnce(clock, 30.0),
     )
-    pipeline._monotonic = lambda: clock[0]
+    swap(pipeline, monotonic=lambda: clock[0])
     pipeline.handle(make_ctx())
     assert len(checker.calls) == 2
     assert checker.calls[-1] == threading.main_thread().name

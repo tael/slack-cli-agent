@@ -2468,6 +2468,8 @@ class TestEngineCallPath:
     """
 
     def test_goes_through_call_component_injected_by_request(self, tmp_path: Path) -> None:
+        from pipeline_support import swap
+
         received_request: list[Any] = []
 
         class call_part:
@@ -2485,7 +2487,7 @@ class TestEngineCallPath:
                 elapsed=0.1, turns=1, usage=None, raw={},
             )],
         )
-        pipeline._invoker = call_part()
+        swap(pipeline, invoker=call_part())
         pipeline.handle(make_ctx())
         assert len(received_request) == 1
 
@@ -2495,10 +2497,8 @@ class TestEngineCallPath:
 
         from slack_cli_agent.core import pipeline, pipeline_reply
 
-        for cls in (pipeline.RequestPipeline, pipeline_reply.ReplyStageMixin):
+        for cls in (pipeline.RequestPipeline, pipeline_reply.ReplyStage):
             assert "self._runner.run(" not in inspect.getsource(cls)
-
-
 
 
 class FakeResponseArchive:

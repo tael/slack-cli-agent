@@ -5,7 +5,14 @@ from __future__ import annotations
 from ..auth.principal import Principal, TrustLevel
 from ..engine.base import Engine, EngineResponse
 from ..engine.runner import FallbackEngine
+from ..engine.tool_selection import ToolSelection
 from .channel_kind import is_direct_message_channel
+
+
+def can_delegate(engine: Engine, tools: ToolSelection) -> bool:
+    """Tool list has Agent or Task and the engine has subagents: the two
+    conditions engine/claude._agent_args uses to send --agents."""
+    return tools.can_delegate and engine.has_subagents()
 
 
 def is_owner_dm_turn(principal: Principal, channel: str) -> bool:

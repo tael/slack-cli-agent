@@ -8,7 +8,7 @@ from typing import Any
 
 from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
 
-from slack_cli_agent.core.pipeline_finish import FinishOutcomeMixin
+from slack_cli_agent.core.pipeline_finish import shows_failure
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse
 from slack_cli_agent.engine.turn_cancel import TurnCancel, holding_cancel
 from slack_cli_agent.slack.reactions import USER_STOPPED_REASON
@@ -69,7 +69,7 @@ def test_a_stopped_turn_does_not_close_the_progress_display_as_failed() -> None:
     failed: Any = SimpleNamespace(response=SimpleNamespace(failure_reason="nonzero_exit"))
     cancel = TurnCancel()
 
-    assert FinishOutcomeMixin._shows_failure(failed) is True
+    assert shows_failure(failed) is True
     with holding_cancel(cancel):
         cancel.cancel()
-        assert FinishOutcomeMixin._shows_failure(failed) is False
+        assert shows_failure(failed) is False

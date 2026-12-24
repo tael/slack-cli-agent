@@ -15,9 +15,8 @@ from ..guard.codex_finish_review import FinishReviewOutcome, review_codex_turn
 from ..prompt.sections import is_silent
 
 if TYPE_CHECKING:
-    from ..engine.runner import EngineInvoker
-    from .pipeline import _Turn
-    from .pipeline_ports import AuditPort
+    from .pipeline_deps import PipelineCore
+    from .turn_state import _Turn
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +44,14 @@ def _summed_usage(first: Usage | None, second: Usage | None) -> Usage | None:
     )
 
 
-class FinishReviewStageMixin:
-    _audit: AuditPort
-    _codex_review: CodexReviewSource | None
-    _invoker: EngineInvoker
-    _monotonic: Callable[[], float]
+class FinishReview:
+    def __init__(self, core: PipelineCore, source: CodexReviewSource | None, monotonic: Callable[[], float]) -> None:
+        self._audit = core.audit
+        self._invoker = core.invoker
+        self._codex_review = source
+        self._monotonic = monotonic
 
-    def _finish_reviewed(self, turn: _Turn, response: EngineResponse) -> EngineResponse:
+    def review(self, turn: _Turn, response: EngineResponse) -> EngineResponse:
         """The response after one finish review. Never raises: the answer as it was ships on any failure."""
         source = self._codex_review
         session = response.session_id or ""
@@ -83,7 +83,7 @@ class FinishReviewStageMixin:
         except Exception:
             log.warning("마무리 점검 실패", exc_info=True)
             return response
-        self._book_finish_review(turn, outcome)
+        self._book(turn, outcome)
         if not outcome.reworked or not reruns:
             return response
         rerun = reruns[-1]
@@ -96,7 +96,7 @@ class FinishReviewStageMixin:
             elapsed=response.elapsed + rerun.elapsed,
         )
 
-    def _book_finish_review(self, turn: _Turn, outcome: FinishReviewOutcome) -> None:
+    def _book(self, turn: _Turn, outcome: FinishReviewOutcome) -> None:
         total = outcome.total_sec
         turn.elapsed += total
         turn.mono_elapsed += total

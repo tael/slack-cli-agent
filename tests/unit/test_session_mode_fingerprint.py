@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline_support import swap
 from test_engine import SETTINGS, claude_profile
 from test_pipeline import build_pipeline, make_ctx, ok_response
 from test_session_prompt_fingerprint import _FingerprintComposer
@@ -48,9 +49,9 @@ class TestRunsInteractive:
 
     def test_only_owner_dm_turns_ask_the_engine(self, tmp_path: Path) -> None:
         pipeline, _parts = build_pipeline(responses=[ok_response()])
-        pipeline._engine = ClaudeEngine(  # type: ignore[misc]
+        swap(pipeline, engine=ClaudeEngine(
             claude_profile(tmp_path, options={"dm_session": "interactive"}), SETTINGS,
-        )
+        ))
         owner = Principal(user_id="UOWNER", channel=DM, trust=TrustLevel.OWNER, is_direct_message=True)
         assert turn_runs_interactive(pipeline._engine, owner, DM) is True
         assert turn_runs_interactive(pipeline._engine, owner, "C1") is False

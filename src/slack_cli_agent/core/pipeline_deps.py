@@ -241,6 +241,10 @@ class ProfileFacts:
     # Where running jobs' steering inboxes live. None keeps mid-turn steering off.
     steering_dir: Path | None = None
 
+    @property
+    def owner_ids(self) -> frozenset[str]:
+        return frozenset(u for u in (self.owner_user_id, *self.co_owner_user_ids) if u)
+
 
 @dataclass(frozen=True, kw_only=True)
 class Seams:

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pipeline_support import swap
 from test_late_addendum import make_checker
 from test_pipeline import (
     FakeAuditLog,
@@ -582,9 +583,9 @@ def pipeline_with(mode: str, responses: list[EngineResponse], tmp_path: Path, da
     audit = AuditLog(database, tmp_path / "ar.jsonl")
     jobs = SqliteJobQueue(database)
     if mode != "none":
-        pipeline._auto_resume = AutoResume(
+        swap(pipeline, auto_resume=AutoResume(
             mode=mode, audit=audit, queue=jobs, limits=ResumeLimits(), now=pipeline._now,
-        )
+        ))
     return pipeline, deps, audit
 
 
@@ -701,7 +702,7 @@ class TestPipeline:
         def boom(*_args: Any, **_kwargs: Any) -> None:
             raise RuntimeError("review")
 
-        pipeline._finish_reviewed = boom  # type: ignore[method-assign]
+        pipeline._finish_review.review = boom  # type: ignore[method-assign]
         outcome = pipeline.handle(owner_ctx())
         assert (outcome.ok, outcome.resumed) == (False, True)
         assert len(queued_contexts(database)) == 1 and [r["decision"] for r in rows(audit)] == ["queued"]
@@ -713,7 +714,7 @@ class TestPipeline:
         def boom(*_args: Any, **_kwargs: Any) -> None:
             raise RuntimeError("review")
 
-        pipeline._finish_reviewed = boom  # type: ignore[method-assign]
+        pipeline._finish_review.review = boom  # type: ignore[method-assign]
         assert pipeline.handle(owner_ctx()).resumed is False
 
     def test_a_queued_reservation_skips_the_retry(self, tmp_path, database) -> None:

@@ -31,7 +31,7 @@ TOOLS = ToolSelection.from_names(
 
 def _env(tier: str, enabled: bool = True) -> dict[str, str]:
     stage: Any = SimpleNamespace(
-        _main_direct_reads=enabled, _can_delegate=lambda tools: tools.can_delegate, _workers=lambda: WORKERS,
+        _main_direct_reads=enabled, _engine=SimpleNamespace(has_subagents=lambda: True), _workers=lambda: WORKERS,
     )
     return EngineEnvMixin._delegation_env(stage, TOOLS, tier)
 

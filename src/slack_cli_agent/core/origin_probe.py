@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from ..slack.origin_alive import OriginAliveChecker
 from .auto_resume import is_synthetic_request
@@ -34,27 +33,31 @@ class _Probe:
         return not self._thread.is_alive() and not self.failed
 
 
-class OriginProbeMixin:
-    """Mixin for RequestPipeline: `_origin_gone`, answered by an early probe when there is a fresh one."""
+class OriginCheck:
+    """Whether a question is deleted, answered by an early probe when there is a fresh one."""
 
-    if TYPE_CHECKING:
-        _origin_alive: OriginAliveChecker | None
-        _monotonic: Callable[[], float]
+    def __init__(self, checker: OriginAliveChecker | None, monotonic: Callable[[], float]) -> None:
+        self._origin_alive = checker
+        self._monotonic = monotonic
+        self._probes: dict[tuple[str, str], _Probe] = {}
 
-        def _origin_gone(self, ctx: RequestContext) -> bool: ...
-
-    def _start_origin_probe(self, ctx: RequestContext) -> None:
+    def start(self, ctx: RequestContext) -> None:
         checker = self._origin_alive
         if checker is None or is_synthetic_request(ctx):
             return
-        probes: dict[tuple[str, str], _Probe] = self.__dict__.setdefault("_origin_probes", {})
-        while len(probes) >= _PROBE_KEPT:
-            probes.pop(next(iter(probes)), None)
-        probes[(ctx.channel, ctx.ts)] = _Probe(lambda: checker.alive(ctx.channel, ctx.ts), self._monotonic())
+        while len(self._probes) >= _PROBE_KEPT:
+            self._probes.pop(next(iter(self._probes)), None)
+        self._probes[(ctx.channel, ctx.ts)] = _Probe(lambda: checker.alive(ctx.channel, ctx.ts), self._monotonic())
 
-    def _origin_gone_before_post(self, ctx: RequestContext) -> bool:
-        probes: dict[tuple[str, str], _Probe] = self.__dict__.setdefault("_origin_probes", {})
-        probe = probes.pop((ctx.channel, ctx.ts), None)
+    def gone(self, ctx: RequestContext) -> bool:
+        """Whether the question is definitely deleted. A watch follow-up has no
+        Slack message behind its ts, so the lookup would always read as gone."""
+        if is_synthetic_request(ctx):
+            return False
+        return self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False
+
+    def gone_before_post(self, ctx: RequestContext) -> bool:
+        probe = self._probes.pop((ctx.channel, ctx.ts), None)
         if probe is not None and self._monotonic() - probe.started <= PROBE_REUSE_SEC and probe.answered():
             return probe.verdict is False
-        return self._origin_gone(ctx)
+        return self.gone(ctx)

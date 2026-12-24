@@ -1,4 +1,17 @@
 {
+  "PLC0415": {
+    "src/slack_cli_agent/cli.py": 7,
+    "src/slack_cli_agent/core/application.py": 1,
+    "src/slack_cli_agent/core/auto_resume.py": 1,
+    "src/slack_cli_agent/core/pipeline_warm.py": 1,
+    "src/slack_cli_agent/engine/claude_interactive/engine_mixin.py": 1,
+    "src/slack_cli_agent/engine/registry.py": 4,
+    "src/slack_cli_agent/engine/transcript.py": 2,
+    "src/slack_cli_agent/preflight/code_checks.py": 1,
+    "src/slack_cli_agent/sim/runner.py": 1,
+    "src/slack_cli_agent/slack/gateway.py": 3,
+    "src/slack_cli_agent/supervise_cli.py": 9
+  },
   "PLR0913": {
     "src/slack_cli_agent/admin/admission.py::AdminAdmission.__init__": 7,
     "src/slack_cli_agent/assets/skills/slack-read/scripts/slackread.py::wait_replies": 6,
@@ -26,11 +39,11 @@
     "src/slack_cli_agent/core/pipeline_ports.py::StatsFooterPublisher.apply_stats_footer": 10,
     "src/slack_cli_agent/core/pipeline_ports.py::ThreadLedgerPort.append": 6,
     "src/slack_cli_agent/core/pipeline_ports.py::TranscriptPort.thread_transcript": 6,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._absorb_late_addendum": 7,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._apply_guards": 8,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._register_watch": 7,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._retry_recipient_tag": 6,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._with_watch_eta": 7,
+    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStage.absorb_late_addendum": 7,
+    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStage.apply_guards": 8,
+    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStage.retry_recipient_tag": 6,
+    "src/slack_cli_agent/core/pipeline_watch.py::WatchFollowUp._register_watch": 7,
+    "src/slack_cli_agent/core/pipeline_watch.py::WatchFollowUp.with_watch_eta": 7,
     "src/slack_cli_agent/core/thread_ledger.py::ThreadLedger.append": 6,
     "src/slack_cli_agent/core/wiring/pipeline.py::PipelineWiring.notify_command_failures": 6,
     "src/slack_cli_agent/core/wiring/pipeline.py::PipelineWiring.selfheal_blocked_tools": 6,
@@ -122,18 +135,5 @@
     "src/slack_cli_agent/web/api.py::ApiRouter.__init__": 7,
     "src/slack_cli_agent/web/server.py::WebServer.__init__": 6,
     "src/slack_cli_agent/welcome/service.py::WelcomeService.__init__": 8
-  },
-  "PLC0415": {
-    "src/slack_cli_agent/cli.py": 7,
-    "src/slack_cli_agent/core/application.py": 1,
-    "src/slack_cli_agent/core/auto_resume.py": 1,
-    "src/slack_cli_agent/core/pipeline_warm.py": 1,
-    "src/slack_cli_agent/engine/claude_interactive/engine_mixin.py": 1,
-    "src/slack_cli_agent/engine/registry.py": 4,
-    "src/slack_cli_agent/engine/transcript.py": 2,
-    "src/slack_cli_agent/preflight/code_checks.py": 1,
-    "src/slack_cli_agent/sim/runner.py": 1,
-    "src/slack_cli_agent/slack/gateway.py": 3,
-    "src/slack_cli_agent/supervise_cli.py": 9
   }
 }

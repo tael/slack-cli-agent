@@ -734,7 +734,7 @@ class SlowReportFormatter:
         if signals.missing_agents:
             names = ", ".join(signals.missing_agents)
             lines.append(
-                f"- 등록되지 않은 작업자 {names} 를 불러 위임이 실패했습니다. 지침과 플래너가 안내하는 "
+                f"- 등록되지 않은 작업자 {names} 를 불러 위임이 실패했습니다. 지침이 안내하는 "
                 "작업자를 프로필 agents 에 등록하거나, 등록된 작업자만 안내하도록 맞춥니다."
             )
         if signals.stop_blocks:

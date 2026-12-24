@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.pipeline_finish_review import CodexReviewSource
@@ -157,7 +158,7 @@ class TestPipeline:
     def _pipeline(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, responses: list[Any], items: Any = ITEMS):
         monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
         pipeline, deps = build_pipeline(responses=responses, tmp_path=tmp_path)
-        pipeline._codex_review = CodexReviewSource(items=lambda *args: items, timeout_sec=900.0)
+        swap(pipeline, codex_review=CodexReviewSource(items=lambda *args: items, timeout_sec=900.0))
         return pipeline, deps
 
     @staticmethod

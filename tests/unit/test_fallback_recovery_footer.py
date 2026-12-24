@@ -15,8 +15,9 @@ from typing import Any, cast
 from engine_support import named
 from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, pass_policy
 
-from slack_cli_agent.core.pipeline import RequestPipeline
-from slack_cli_agent.engine.base import EngineRequest, EngineResponse
+from slack_cli_agent.core.pipeline_deps import TurnInspection
+from slack_cli_agent.core.pipeline_footer import TurnInspector
+from slack_cli_agent.engine.base import Engine, EngineRequest, EngineResponse
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
 from slack_cli_agent.engine.switcher import EngineSwitcher
 
@@ -79,27 +80,27 @@ def _response(**kw: Any) -> EngineResponse:
     return replace(base, **kw)
 
 
-def _pipeline_with(engine: object) -> RequestPipeline:
-    return cast(RequestPipeline, SimpleNamespace(_engine=engine))
+def _inspector(engine: object) -> TurnInspector:
+    return TurnInspector(cast(Engine, engine), TurnInspection())
 
 
 class TestFooterModelIsActuallyRunModel:
     _engine = SimpleNamespace(secondary=SimpleNamespace(name="codex"))
 
     def test_uses_model_cli_reported(self) -> None:
-        shown = RequestPipeline._footer_model(
-            _pipeline_with(self._engine), "claude-opus-5-5",
+        shown = _inspector(self._engine).footer_model(
+            "claude-opus-5-5",
             _response(model_actual="claude-sonnet-5-5", engine="claude"))
         assert shown == "claude-sonnet-5-5"
 
     def test_an_alternate_executor_turn_does_not_use_the_config_value(self) -> None:
-        shown = RequestPipeline._footer_model(
-            _pipeline_with(self._engine), "claude-opus-5-5",
+        shown = _inspector(self._engine).footer_model(
+            "claude-opus-5-5",
             _response(engine="codex", model_asked="gpt-5.6-sol"))
         assert shown == "gpt-5.6-sol (codex 대체 실행기)"
         assert "claude" not in shown
 
     def test_it_uses_the_config_value_only_when_unknown(self) -> None:
-        shown = RequestPipeline._footer_model(
-            _pipeline_with(self._engine), "claude-opus-5-5", _response(engine="claude"))
+        shown = _inspector(self._engine).footer_model(
+            "claude-opus-5-5", _response(engine="claude"))
         assert shown == "claude-opus-5-5"

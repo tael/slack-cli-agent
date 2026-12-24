@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.pipeline import RequestPipeline
+from slack_cli_agent.core.pipeline_watch import WatchFollowUp
 from slack_cli_agent.engine.base import NO_DETAIL, EngineResponse
 from slack_cli_agent.guard.watch import WATCH_STILL_TAG
 from slack_cli_agent.reliability.watchjobs import WatchJobPort, WatchJobQueue
@@ -180,7 +180,7 @@ class TestRegisteredValue:
                 saved.update(kwargs)
                 return 1
 
-        p = RequestPipeline.__new__(RequestPipeline)
+        p = WatchFollowUp.__new__(WatchFollowUp)
         p._watch_eta_sec = 600
         p._watch_queue = cast(WatchJobPort, _Queue())
         p._reactions = None
@@ -188,7 +188,7 @@ class TestRegisteredValue:
         from slack_cli_agent.guard.watch import format_watch_time, watch_next_check_at
 
         at = watch_next_check_at(None, T0, 600)
-        shown = p._with_watch_eta("본문", False, "x", "r1", "", None, at)
+        shown = p.with_watch_eta("본문", False, "x", "r1", "", None, at)
         ctx = type("Ctx", (), {"channel": "C1", "thread_ts": "1.1", "ts": "1.1", "user": "U1"})()
         principal = type("P", (), {"trust": 0})()
         p._register_watch(ctx, principal, "x", __import__("pathlib").Path("."), "r1", None, at)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
@@ -13,7 +14,7 @@ def _pipeline(tmp_path: Any, calls: list[tuple[str, str]], clock: list[float]) -
         return (("갑", "<@U1>"),)
 
     pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
-    pipeline._monotonic = lambda: clock[0]
+    swap(pipeline, monotonic=lambda: clock[0])
     return pipeline
 
 

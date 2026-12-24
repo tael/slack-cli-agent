@@ -333,7 +333,7 @@ class TestWiring:
 
     def test_reaction_marker_goes_into_pipeline(self, app: Application) -> None:
         """Without it a closed or replaced watch can keep its watch mark."""
-        assert app.pipeline()._reactions is not None
+        assert app.pipeline()._watch_follow_up._reactions is not None
 
     def test_pipeline_knows_owner_id(self, app: Application) -> None:
         assert app.pipeline()._owner_user_id == "U_OWNER"
@@ -382,7 +382,7 @@ class TestNameWiring:
             "user": {"profile": {"real_name": "홍길동"}, "name": "gildong"}
         }
         app.names.resolve("U_ASKER")
-        assert app.pipeline()._mention_table() == {"홍길동": "U_ASKER"}
+        assert app.pipeline()._reply._mention_table() == {"홍길동": "U_ASKER"}
 
     def test_owner_name_is_preregistered(self, app: Application, client: FakeSlackClient) -> None:
         """The owner must be in the roster before any lookup happens."""
@@ -397,7 +397,7 @@ class TestPlugins:
         guard = RecordingGuard()
         plugin = MarkerPlugin(guard, MarkerSection(), MarkerExtension())
         application = Application(profile, client, plugins=[plugin])
-        assert guard in application.pipeline()._guards._guards
+        assert guard in application.pipeline()._reply._guards._guards
 
     def test_plugin_prompt_section_enters_the_builder(self, profile: Profile, client: FakeSlackClient) -> None:
         section = MarkerSection()
@@ -414,7 +414,7 @@ class TestPlugins:
         assert extension in application.access_policy._extensions
 
     def test_default_guard_exists_even_without_a_plugin(self, app: Application) -> None:
-        assert app.pipeline()._guards._guards
+        assert app.pipeline()._reply._guards._guards
 
 
 class TestChannels:
@@ -1107,11 +1107,11 @@ class TestPreSendReconfirmationWiring:
 
     def test_pipeline_receives_reconfirmer(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._late_addendum is not None
+        assert app.pipeline()._reply._late_addendum is not None
 
     def test_receives_digest_record_too(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._consumption is not None
+        assert app.pipeline()._reply._consumption is not None
 
     def test_digest_record_shares_same_object(self, tmp_path: Path) -> None:
         """The queue and the pre-send recheck must share one consumed record.
@@ -1120,7 +1120,7 @@ class TestPreSendReconfirmationWiring:
         answer twice.
         """
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.consumption is app.pipeline()._consumption
+        assert app.consumption is app.pipeline()._reply._consumption
 
 
 class TestStateRecordConnection:
@@ -1156,12 +1156,12 @@ class TestWatchQueueConnection:
 
     def test_pipeline_receives_watch_queue(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._watch_queue is not None
+        assert app.pipeline()._watch_follow_up._watch_queue is not None
 
     def test_sees_same_queue_as_state_record(self, tmp_path: Path) -> None:
         """Separate queues make the registered count and the state file disagree."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._watch_queue is app.watch_jobs()
+        assert app.pipeline()._watch_follow_up._watch_queue is app.watch_jobs()
 
 
 class TestWatchCheckConnection:

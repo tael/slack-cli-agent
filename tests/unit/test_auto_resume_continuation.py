@@ -25,7 +25,7 @@ def _ctx(extra: dict[str, Any] | None = None) -> RequestContext:
 
 def _pipeline() -> Any:
     fake = SimpleNamespace(
-        _can_delegate=lambda tools: True, _plan_flow_on=lambda tier, config: True,
+        _engine=SimpleNamespace(has_subagents=lambda: True), _plan_flow_on=lambda tier, config: True,
         _short_call_env=lambda routed: dict(SHORT),
     )
     fake._flow_env = MethodType(EngineEnvMixin._flow_env, fake)
@@ -33,7 +33,7 @@ def _pipeline() -> Any:
 
 
 def _flow_env(ctx: RequestContext, *, resumed: bool = True) -> dict[str, str]:
-    tools: Any = SimpleNamespace(names=())
+    tools: Any = SimpleNamespace(names=(), can_delegate=True)
     return _pipeline()._flow_env("owner", None, tools, (ctx, resumed))
 
 
@@ -71,7 +71,8 @@ def test_retry_on_a_new_session_gets_the_flow_env_back(resume: bool) -> None:
     pipeline._composer = SimpleNamespace()
     turn: Any = SimpleNamespace(
         request=SimpleNamespace(engine_env={}), decision=SimpleNamespace(resume=resume),
-        ctx=_ctx({AUTO_RESUME_KEY: STEP}), tier="owner", config=None, tools=SimpleNamespace(names=()),
+        ctx=_ctx({AUTO_RESUME_KEY: STEP}), tier="owner", config=None,
+        tools=SimpleNamespace(names=(), can_delegate=True),
     )
     assert WarmStageMixin._turn_engine_env(pipeline, turn) == ({} if resume else SHORT)
 

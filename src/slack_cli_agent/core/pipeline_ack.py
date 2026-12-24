@@ -11,6 +11,7 @@ from ..config.channel import channel_is_rich, reply_is_flat
 from ..guard.short_call import short_call
 from .intake_ack import IntakeAck
 from .pipeline_ports import MessageDeleter
+from .turn_decisions import can_delegate
 
 if TYPE_CHECKING:
     from ..auth.principal import Principal
@@ -20,8 +21,8 @@ if TYPE_CHECKING:
     from ..slack.origin_alive import OriginAliveChecker
     from .ack_claims import AckClaims
     from .context import RequestContext
-    from .pipeline import _Turn
     from .pipeline_ports import AccessPolicyPort, ChannelLookupPort, PublisherPort
+    from .turn_state import _Turn
 
 
 class TurnBasis(NamedTuple):
@@ -71,7 +72,6 @@ class IntakeAckStageMixin:
             self, principal: Principal, prompt: str, config: ChannelConfig | None, *, from_bot: bool = False,
         ) -> ToolSelection: ...
 
-        def _can_delegate(self, tools: ToolSelection) -> bool: ...
         def _short_call_kind(self, ctx: RequestContext) -> str: ...
 
         def _ack_sources(self, tools: ToolSelection) -> list[str]: ...
@@ -94,7 +94,7 @@ class IntakeAckStageMixin:
             is_bot=self._restricted_bot(principal, ctx.from_bot),
         ).value
         tools = self._tools(principal, ctx.text, config, from_bot=ctx.from_bot)
-        return TurnBasis(principal, config, tier, tools, self._can_delegate(tools))
+        return TurnBasis(principal, config, tier, tools, can_delegate(self._engine, tools))
 
     def ack_target(self, ctx: RequestContext) -> AckTarget | None:
         """Where the first ack of `ctx` posts, or None when the worker would open no ack for it.

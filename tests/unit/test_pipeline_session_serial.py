@@ -12,6 +12,7 @@ import threading
 import time
 from typing import Any
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
@@ -44,7 +45,7 @@ def _run_together(pipeline: Any, contexts: list[Any]) -> None:
 def test_two_dm_turns_on_one_session_do_not_overlap() -> None:
     pipeline, _ = build_pipeline(responses=[])
     probe = _Probe()
-    pipeline._invoker = probe
+    swap(pipeline, invoker=probe)
 
     _run_together(pipeline, [
         make_ctx(channel="D1", ts="1700000001.000100", thread_ts="1700000001.000100"),
@@ -57,7 +58,7 @@ def test_two_dm_turns_on_one_session_do_not_overlap() -> None:
 def test_turns_on_different_sessions_still_run_in_parallel() -> None:
     pipeline, _ = build_pipeline(responses=[])
     probe = _Probe()
-    pipeline._invoker = probe
+    swap(pipeline, invoker=probe)
 
     _run_together(pipeline, [
         make_ctx(channel="D1", ts="1700000001.000100", thread_ts="1700000001.000100"),

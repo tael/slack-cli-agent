@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pipeline_support import let_delegate, swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig
@@ -193,10 +194,11 @@ class TestPipeline:
             return transcript
 
         pipeline._plan_gate_responses = 3
-        pipeline._can_delegate = lambda _tools: delegates
+        if delegates:
+            let_delegate(pipeline)
         pipeline._intake_ack = on
         pipeline._main_ack = True
-        pipeline._engine = _as_claude(pipeline._engine)
+        swap(pipeline, engine=_as_claude(pipeline._engine))
         pipeline._intake_ack_after_sec = after
         pipeline._intake_ack_poll_sec = 0.01
         pipeline._transcript_file = locate
@@ -255,7 +257,7 @@ class TestPipeline:
     def test_fallback_engine_finds_the_transcript_by_the_engine_name_to_run_this_turn(self, tmp_path: Path) -> None:
         pipeline, _, calls, _ = self._pipeline(tmp_path, on=True, says=ACK)
 
-        pipeline._engine = _as_claude(pipeline._engine, name="fallback")
+        swap(pipeline, engine=_as_claude(pipeline._engine, name="fallback"))
         pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert calls and {c[0] for c in calls} == {"claude"}
 
@@ -372,7 +374,7 @@ class TestQuestionDeletion:
 
     def test_if_cleared_at_pipeline_answer_time_leaves_neither_answer_nor_ack(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, says=ACK)
-        pipeline._origin_alive = _Alive(live_calls=1)  # alive at ack time, gone by answer time
+        swap(pipeline, origin_alive=_Alive(live_calls=1))  # alive at ack time, gone by answer time
         pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         pub = deps["publisher"]
         assert [p["text"] for p in pub.posted] == [ACK]
@@ -382,7 +384,7 @@ class TestQuestionDeletion:
 
     def test_pipeline_alive_leaves_both_ack_and_answer(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, says=ACK)
-        pipeline._origin_alive = _Alive(live_calls=99)
+        swap(pipeline, origin_alive=_Alive(live_calls=99))
         pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         pub = deps["publisher"]
         _wait_for(lambda: len(pub.posted) >= 2)

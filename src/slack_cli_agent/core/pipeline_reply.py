@@ -1,11 +1,10 @@
-"""Reply stage of RequestPipeline: late addenda, silence reruns, guards, delegation and watch registration."""
+"""Reply stage of RequestPipeline: late addenda, silence reruns, guards, recipients and delegation."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
-from pathlib import Path
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from ..auth.principal import Principal, TrustLevel
@@ -22,15 +21,13 @@ from ..guard.mentions import (
     AddresseeGuard,
     PlainMentionGuard,
     Recipient,
+    RecipientResolver,
     leading_recipient_bot,
 )
 from ..guard.rewrite import RewriteLossGuard
 from ..guard.watch import (
     WatchPromiseGuard,
     cut_untagged_promise,
-    format_watch_time,
-    watch_due_at,
-    watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
 from ..prompt.sections import (
@@ -39,13 +36,14 @@ from ..prompt.sections import (
 from ..session.manager import (
     SessionDecision,
 )
+from ..slack.gate import ResponseGate
 from ..slack.generated_images import (
     NOTICE_IMAGE_UPLOAD_FAILED,
     ImageUpload,
 )
 from ..slack.late_addendum import late_addendum_prompt
-from .auto_resume import AutoResume, is_synthetic_request, reaction_ts
-from .context import WATCH_FOLLOWUP_KEY, RequestContext, watch_extra
+from .auto_resume import AutoResume
+from .context import RequestContext
 from .markers import (
     missing_recipient_prompt,
     pick_recipient_tag,
@@ -55,9 +53,7 @@ from .markers import (
     take_recipient_tag,
 )
 from .mcp_routing import encode_servers, select_mcp_servers
-from .origin_probe import OriginProbeMixin
-from .pipeline_finish import FinishOutcomeMixin
-from .pipeline_finish_review import FinishReviewStageMixin
+from .origin_probe import OriginCheck
 from .pipeline_ports import (
     FallbackPair,
 )
@@ -70,33 +66,12 @@ from .unposted_render import (
 )
 
 if TYPE_CHECKING:
-    from ..auth.delegation import DelegationRecorder
     from ..engine.base import Engine
-    from ..engine.runner import EngineInvoker
-    from ..guard.mentions import RecipientResolver
-    from ..guard.pipeline import GuardPipeline
-    from ..reliability.watchjobs import WatchJobPort
-    from ..reliability.watchresult import WatchResultReader
-    from ..session.awaiting import AwaitingPort
-    from ..session.manager import SessionManager
-    from ..slack.gate import ResponseGate
-    from ..slack.generated_images import GeneratedImagePoster
-    from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
-    from ..slack.origin_alive import OriginAliveChecker
-    from .pipeline import _Turn
-    from .pipeline_ports import AuditPort, ChannelLookupPort, ReactionPort
+    from .pipeline_deps import PeopleLookups, PipelineCore, ProfileFacts, ReplyDelivery
+    from .turn_state import _Turn
 
 # Same name as the pipeline module so log lines keep their %(name)s.
 log = logging.getLogger("slack_cli_agent.core.pipeline")
-
-
-LAUNCHED_WATCH_DESC = "코드가 발급한 이름으로 띄운 백그라운드 작업"
-"""Watch description for work launched without a tag.
-
-Fixed on purpose. The description is interpolated into the check turn's
-prompt as an instruction, so putting the request text there would let a
-sentence in it become that turn's instruction.
-"""
 
 
 OWNER_TOP_LEVEL_SILENCE_NOTE = (
@@ -153,6 +128,24 @@ def _per_call_context_tokens(response: EngineResponse) -> int:
     return total // calls
 
 
+@dataclass(frozen=True)
+class ReplyShared:
+    """What the reply stage shares with the other stages of the pipeline."""
+
+    auto_resume: AutoResume
+    origin: OriginCheck
+    mcp_routing: Mapping[str, Any] | None = None
+
+
+def resumable(engine: Engine, response: EngineResponse) -> bool:
+    # A fallback turn ran on the secondary, which opens a fresh session on
+    # every call and drops the per-turn env (FallbackEngine._run_secondary).
+    # A rerun there would get "post the same source" with no source in its
+    # context and no POST_CHANNEL, so it is not attempted.
+    if not isinstance(engine, FallbackPair):
+        return True
+    return bool(response.engine) and response.engine != engine.secondary.name
+
 
 def _watch_desc_of(result: Any) -> str:
     detail = result.details.get(WatchPromiseGuard.name) or {}
@@ -166,41 +159,37 @@ def _watch_due_of(result: Any) -> str:
     return str(detail.get("watch_due") or "")
 
 
+class ReplyStage:
+    def __init__(
+        self, *, core: PipelineCore, facts: ProfileFacts, people: PeopleLookups, delivery: ReplyDelivery,
+        shared: ReplyShared,
+    ) -> None:
+        self._audit = core.audit
+        self._channels = core.channels
+        self._engine = core.engine
+        self._guards = core.guard_pipeline
+        self._invoker = core.invoker
+        self._sessions = core.session_manager
+        self._owner_ids = facts.owner_ids
+        self._owner_user_id = facts.owner_user_id
+        self._mention_table = people.mention_table
+        # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
+        # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
+        # for validating a BOT:id. Forces the leading mention for bot recipients
+        # and drops a wrong leading bot-mention from owner/asker replies.
+        self._recipient_resolver = RecipientResolver(people.asker_is_bot)
+        self._awaiting = delivery.awaiting
+        self._consumption = delivery.consumption
+        self._delegation_recorder = delivery.delegation_recorder
+        self._generated_images = delivery.generated_images
+        self._late_addendum = delivery.late_addendum
+        self._require_recipient = delivery.require_recipient
+        self._auto_resume = shared.auto_resume
+        self._mcp_routing = shared.mcp_routing
+        self._origin = shared.origin
+        self._gate = ResponseGate()
 
-class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMixin):
-    _audit: AuditPort
-    _auto_resume: AutoResume
-    _awaiting: AwaitingPort | None
-    _channels: ChannelLookupPort
-    _consumption: ThreadConsumption | None
-    _delegation_recorder: DelegationRecorder | None
-    _engine: Engine
-    _gate: ResponseGate
-    _generated_images: GeneratedImagePoster | None
-    _guards: GuardPipeline
-    _invoker: EngineInvoker
-    _late_addendum: LateAddendumChecker | None
-    _mcp_routing: Mapping[str, Any] | None
-    _mention_table: Callable[[], Mapping[str, str]]
-    _now: Callable[[], float]
-    _origin_alive: OriginAliveChecker | None
-    _owner_ids: frozenset[str]
-    _owner_user_id: str
-    _reactions: ReactionPort | None
-    _recipient_resolver: RecipientResolver
-    _require_recipient: bool
-    _sessions: SessionManager
-    _turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None
-    _turn_model: Callable[[str, str, Path | None, float], str | None] | None
-    _turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None
-    _turn_tool_usage: Callable[
-        [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
-    ] | None
-    _watch_eta_sec: float | None
-    _watch_queue: WatchJobPort | None
-    _watch_results: WatchResultReader
-
-    def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None:
+    def skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None:
         """Done outcome for a queued message an earlier reply already folded in.
 
         The pre-send recheck folds a message that landed mid-turn into the
@@ -216,7 +205,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         # Done, not silent: the message was answered, in the earlier reply.
         return HandleOutcome(ok=True)
 
-    def _absorb_late_addendum(
+    def absorb_late_addendum(
         self,
         ctx: RequestContext,
         scope: str,
@@ -231,7 +220,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         # re-run itself fails, the original body is posted and nothing is marked
         # consumed, since that message still hasn't been answered.
         body = response.body
-        self._start_origin_probe(ctx)
+        self._origin.start(ctx)
         if self._late_addendum is None:
             return body, None
         try:
@@ -314,7 +303,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         )
         return rerun if kept else response
 
-    def _owner_top_level(self, ctx: RequestContext, principal: Principal) -> bool:
+    def owner_top_level(self, ctx: RequestContext, principal: Principal) -> bool:
         config = self._channels.get(ctx.channel)
         return owns_top_level(
             owner=principal.trust is TrustLevel.OWNER and not principal.delegated,
@@ -330,7 +319,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         decision: SessionDecision,
         response: EngineResponse,
     ) -> EngineResponse:
-        if not is_silent(response.body or "") or not self._owner_top_level(ctx, principal):
+        if not is_silent(response.body or "") or not self.owner_top_level(ctx, principal):
             return response
         rerun = self._invoker.invoke(replace(
             request, prompt=OWNER_TOP_LEVEL_SILENCE_NOTE, resume=True,
@@ -344,7 +333,19 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         )
         return rerun if kept else response
 
-    def _recover_unposted_render(
+    def rerun_silences(self, turn: _Turn) -> None:
+        """Reruns a silence the turn owes an answer. Those are engine calls of seconds, so they
+        get their own stage and settle_session stays the bookkeeping before them."""
+        turn.stages.mark("settle_session")
+        owed = is_silent(turn.response.body or "")
+        response = self._rerun_owner_top_level_silence(
+            turn.ctx, turn.principal, turn.request, turn.decision, turn.response)
+        turn.response = self._rerun_mentioned_silence(turn.ctx, turn.request, turn.decision, response)
+        turn.calls = [turn.response]
+        if owed:
+            turn.stages.mark("silence_rerun")
+
+    def recover_unposted_render(
         self,
         body: str,
         ctx: RequestContext,
@@ -363,11 +364,11 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
             return body
         # A deleted question gets no answer; the rerun would still put
         # the diagram into whatever thread now holds these coordinates.
-        if self._origin_gone(ctx):
+        if self._origin.gone(ctx):
             return body
-        resumable = self._resumable(turn_calls[-1])
+        can_rerun = resumable(self._engine, turn_calls[-1])
         posted = False
-        if resumable:
+        if can_rerun:
             log.warning("렌더만 하고 올리지 않았다. 올리게 한다 : %s", ctx.ts)
             rerun = self._invoker.invoke(replace(
                 request,
@@ -386,13 +387,13 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         self._audit.record(
             IncidentKind.RENDER_WITHOUT_POST.value,
             channel=ctx.channel, thread_ts=ctx.thread_ts, recovered=posted,
-            rerun=resumable,
+            rerun=can_rerun,
         )
         if posted:
             return body
         return f"{body.rstrip()}\n\n{NOTICE_UNPOSTED_RENDER}"
 
-    def _post_generated_images(
+    def post_generated_images(
         self,
         body: str,
         ctx: RequestContext,
@@ -404,12 +405,12 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         # doesn't always post it. Uploaded before the answer; the ts of
         # the file message goes to the tool post merger so the answer lands
         # in it.
-        upload = self._upload_generated_images(ctx, since, turn_calls, flat)
+        upload = self.upload_generated_images(ctx, since, turn_calls, flat)
         if upload is None or upload.ok:
             return body, upload.ts if upload else None
         return f"{body.rstrip()}\n\n{NOTICE_IMAGE_UPLOAD_FAILED}", None
 
-    def _upload_generated_images(
+    def upload_generated_images(
         self,
         ctx: RequestContext,
         since: float,
@@ -423,129 +424,12 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         if not images:
             return None
         # A deleted question gets no answer, and no picture either.
-        if self._origin_gone(ctx):
+        if self._origin.gone(ctx):
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
 
-    def _with_watch_eta(
-        self, body: str, closing: bool, watch_desc: str, run_id: str, earlier_run_id: str,
-        due_raw: str | None, at: float | None = None,
-    ) -> str:
-        """Adds the latest time the first watch check runs, so a reply that
-        leaves something to wait on always says until when. The check loop
-        picks a job only after min_gap has passed and wakes every interval,
-        so created + min_gap + interval is the upper bound. `at` is that time
-        when the caller already computed it for registration."""
-        if self._watch_eta_sec is None or self._watch_queue is None or closing:
-            return body
-        if not watch_desc and not self._watch_results.launched(self._watch_run_id(run_id, earlier_run_id)):
-            return body
-        now = self._now()
-        if at is None:
-            at = watch_next_check_at(watch_due_at(due_raw), now, self._watch_eta_sec)
-        return body.rstrip() + f"\n\n> 다음 확인 : {format_watch_time(at, now)} 까지"
-
-    def _can_delegate(self, tools: ToolSelection) -> bool:
-        """Tool list has Agent or Task and the engine has subagents: the two
-        conditions engine/claude._agent_args uses to send --agents."""
-        return tools.can_delegate and self._engine.has_subagents()
-
-    def _with_actual_model(self, turn: _Turn) -> EngineResponse:
-        """The response with model_actual read from the transcript when the
-        engine's own output did not name the model that ran."""
-        response = turn.response
-        if response.model_actual or self._turn_model is None:
-            return response
-        session = response.session_id or turn.decision.session_id or ""
-        if not session:
-            return response
-        try:
-            actual = self._turn_model(response.engine or self._engine.name, session, turn.workdir, turn.start)
-        except Exception as exc:  # noqa: BLE001 - a missing model name must never drop the answer
-            log.warning("실행 모델 조회 실패 : %s", exc)
-            return response
-        return replace(response, model_actual=actual) if actual else response
-
-    def _footer_subagents(
-        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
-    ) -> Sequence[str] | None:
-        """Subagent names the turn delegated to, for the stats footer. None when
-        the engine's transcript can't tell; a failed read must not drop the answer."""
-        if self._turn_subagents is None:
-            return None
-        session = response.session_id or decision.session_id or ""
-        if not session:
-            return None
-        try:
-            return self._turn_subagents(response.engine or self._engine.name, session, workdir, start)
-        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
-            log.warning("서브에이전트 푸터 조회 실패 : %s", exc)
-            return None
-
-    def _footer_tool_usage(
-        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
-    ) -> tuple[Sequence[str], Sequence[str]] | None:
-        """(called, blocked) tool names for the stats footer; None when unknown."""
-        if self._turn_tool_usage is None:
-            return None
-        session = response.session_id or decision.session_id or ""
-        if not session:
-            return None
-        try:
-            return self._turn_tool_usage(response.engine or self._engine.name, session, workdir, start)
-        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
-            log.warning("도구 사용 푸터 조회 실패 : %s", exc)
-            return None
-
-    def _tool_post_may_exist(self, turn: _Turn, image_ts: str | None) -> bool:
-        """False only when the Claude transcript shows the turn called no tool, so no tool posted a file.
-
-        An engine that reports no tool names, an unreadable transcript, or a
-        picture this turn posted itself keeps the lookup.
-        """
-        response = turn.response
-        if image_ts or (response.engine or self._engine.name) != "claude":
-            return True
-        usage = self._footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
-        return usage is None or bool(usage[0] or usage[1])
-
-    def _footer_failed_tools(
-        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
-    ) -> Sequence[str] | None:
-        """Names of tool calls whose result was an error; None when unknown."""
-        if self._turn_failed_tools is None:
-            return None
-        session = response.session_id or decision.session_id or ""
-        if not session:
-            return None
-        try:
-            return self._turn_failed_tools(response.engine or self._engine.name, session, workdir, start)
-        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
-            log.warning("실패 도구 푸터 조회 실패 : %s", exc)
-            return None
-
-    def _footer_model(self, model: str, response: EngineResponse) -> str:
-        """The model that actually ran, not the channel setting."""
-        if response.model_actual:
-            return response.model_actual
-        engine = self._engine
-        if isinstance(engine, FallbackPair) and response.engine == engine.secondary.name:
-            asked = response.model_asked or "기본 모델"
-            return f"{asked} ({response.engine} 대체 실행기)"
-        return model
-
-    def _resumable(self, response: EngineResponse) -> bool:
-        # A fallback turn ran on the secondary, which opens a fresh session on
-        # every call and drops the per-turn env (FallbackEngine._run_secondary).
-        # A rerun there would get "post the same source" with no source in its
-        # context and no POST_CHANNEL, so it is not attempted.
-        engine = self._engine
-        if not isinstance(engine, FallbackPair):
-            return True
-        return bool(response.engine) and response.engine != engine.secondary.name
-
-    def _apply_guards(
+    def apply_guards(
         self,
         body: str,
         ctx: RequestContext,
@@ -654,7 +538,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 source=fig.get("source"), dropped=fig.get("dropped"), rejected=fig.get("rejected"),
             )
 
-    def _drop_closing_conflicts(
+    def drop_closing_conflicts(
         self, body: str, watch_desc: str, ctx: RequestContext,
     ) -> tuple[str, str]:
         """A closing reply cannot also wait: drops its ASK tag and watch."""
@@ -666,37 +550,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
             )
         return clean, ""
 
-    def _close_thread(self, ctx: RequestContext) -> None:
-        """Releases the thread's pending watches and awaiting state once a
-        closing reply is posted. Cleanup failures never undo the post."""
-        closed: list[str] = []
-        try:
-            if self._watch_queue is not None:
-                closed = self._watch_queue.close_thread(ctx.channel, ctx.thread_ts)
-            if self._awaiting is not None:
-                self._awaiting.set_awaiting(ctx.channel, ctx.thread_ts, False)
-        except Exception as exc:  # noqa: BLE001 — the answer is already sent
-            log.warning("종결 스레드 정리 실패 : %s", exc)
-            return
-        if self._reactions is not None:
-            for msg_ts in closed:
-                try:
-                    self._reactions.mark_done(ctx.channel, msg_ts)
-                except Exception as exc:  # noqa: BLE001 — cosmetic
-                    log.error("감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
-            # The root may carry a mark from an earlier watch that was already
-            # closed (replaced or merged), so no open row points at it.
-            if ctx.thread_ts and ctx.thread_ts not in closed:
-                try:
-                    self._reactions.clear_watch(ctx.channel, ctx.thread_ts)
-                except Exception as exc:  # noqa: BLE001 — cosmetic
-                    log.error("루트 감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
-        self._audit.record(
-            IncidentKind.THREAD_CLOSED.value, channel=ctx.channel,
-            thread_ts=ctx.thread_ts, watches=len(closed),
-        )
-
-    def _apply_ask_tag(self, body: str, ctx: RequestContext, *, closing: bool = False) -> str:
+    def apply_ask_tag(self, body: str, ctx: RequestContext, *, closing: bool = False) -> str:
         """Strips `[[ASK]]` and records the awaiting-reply state it (or a
         plain-vocabulary question) implies.
 
@@ -717,7 +571,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 )
         return clean
 
-    def _record_delegation(
+    def record_delegation(
         self,
         ctx: RequestContext,
         principal: Principal,
@@ -784,7 +638,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 posted=list(posted),
             )
 
-    def _resolve_recipient(
+    def resolve_recipient(
         self, body: str, ctx: RequestContext,
     ) -> tuple[str, bool, Recipient | None]:
         """Resolves the trailing `[[RECIPIENT:...]]` tag into a concrete
@@ -809,7 +663,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
             return body, True, None
         return clean, False, recipient
 
-    def _retry_recipient_tag(
+    def retry_recipient_tag(
         self,
         body: str,
         ctx: RequestContext,
@@ -826,13 +680,13 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         rerun has every tool forbidden: it resumes the same session, and the
         first turn may already have filed a ticket or sent a message that a
         tool-carrying rerun could repeat. Returns `(body, blocked, recipient)` the same
-        way `_resolve_recipient` does.
+        way `resolve_recipient` does.
         """
         self._audit.record(
             IncidentKind.MISSING_RECIPIENT.value, channel=ctx.channel,
             thread_ts=ctx.thread_ts, snippet=body[:300],
         )
-        if not self._resumable(response):
+        if not resumable(self._engine, response):
             # A fallback turn's secondary opens a fresh session that never saw
             # the answer, so it has nothing to choose a recipient for.
             self._audit.record(
@@ -857,7 +711,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
             # bot) before appending the new one; left in place it would be
             # read again instead of the choice just made.
             held, _ = take_recipient_tag(body)
-            body, blocked, recipient = self._resolve_recipient(f"{held.rstrip()}\n{tag}", ctx)
+            body, blocked, recipient = self.resolve_recipient(f"{held.rstrip()}\n{tag}", ctx)
         self._audit.record(
             IncidentKind.MISSING_RECIPIENT_RETRY.value, channel=ctx.channel,
             thread_ts=ctx.thread_ts, attempted=True, ok=rerun.ok, recovered=not blocked,
@@ -865,12 +719,12 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         )
         return body, blocked, recipient
 
-    def _strip_publish_markers(self, body: str, ctx: RequestContext) -> str:
+    def strip_publish_markers(self, body: str, ctx: RequestContext) -> str:
         """Last body pass before publish: strips every leftover `[[...]]`
         marker line so it never reaches the channel.
 
         Runs after the ASK/NOWATCH tags are taken and the RECIPIENT tag is
-        resolved (`_resolve_recipient`), so those known markers are already
+        resolved (`resolve_recipient`), so those known markers are already
         gone. A declared marker left over is a leak (`control_tag_leak`), an
         undeclared one is `unknown_tag`; both are logged, not silently eaten.
         """
@@ -893,105 +747,3 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
                 tags=unknown,
             )
         return body
-
-    def _earlier_launch_note(self, earlier_run_id: str) -> str:
-        """Tells a post-reset retry that the attempt before it already started
-        background work, or "" when it started none."""
-        if not earlier_run_id or not self._watch_results.launched(earlier_run_id):
-            return ""
-        path = self._watch_results.path_for(earlier_run_id)
-        return (
-            "앞선 시도가 이 요청의 백그라운드 작업을 이미 시작했다. "
-            f"결과 파일 : {path}\n"
-            "같은 작업을 다시 시작하지 말고 이 파일로 진행 상황을 확인해 답해라."
-        )
-
-    def _watch_run_id(self, run_id: str, earlier_run_id: str) -> str:
-        """Which result file the watch should read after a possible reset.
-
-        The retry's own file wins when it launched work. Otherwise the earlier
-        attempt's file is the only work running for this request, and the
-        retry's name points at a file that will never appear.
-        """
-        if not earlier_run_id or self._watch_results.launched(run_id):
-            if earlier_run_id and self._watch_results.launched(earlier_run_id):
-                log.warning(
-                    "세션 리셋 전후 두 시도가 모두 백그라운드 작업을 띄웠다 : %s, %s",
-                    earlier_run_id, run_id,
-                )
-            return run_id
-        if self._watch_results.launched(earlier_run_id):
-            return earlier_run_id
-        return run_id
-
-    def _watch_desc_for_launched(self, workdir: Path, run_id: str) -> str:
-        """What to watch when the engine launched background work but emitted
-        no tag."""
-        if not self._watch_results.launched(run_id):
-            return ""
-        return LAUNCHED_WATCH_DESC
-
-    def _origin_gone(self, ctx: RequestContext) -> bool:
-        """Whether the question is definitely deleted. A watch follow-up has no
-        Slack message behind its ts, so the lookup would always read as gone."""
-        if is_synthetic_request(ctx):
-            return False
-        return self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False
-
-    def _register_watch(
-        self, ctx: RequestContext, principal: Principal, description: str,
-        workdir: Path, run_id: str, due_at: float | None = None,
-        report_due_at: float | None = None,
-    ) -> bool:
-        if self._watch_queue is None:
-            return False
-        extra = watch_extra(ctx)
-        followup = WATCH_FOLLOWUP_KEY in (extra or {})
-        before = self._open_watch_msg_ts(ctx)
-        try:
-            self._watch_queue.enqueue(
-                ctx.channel, ctx.thread_ts, description,
-                # A watch follow-up's ts is no message: no marks, no deletion check.
-                # A resume step marks the origin message, which the worker also marks.
-                msg_ts="" if followup else reaction_ts(ctx), trust=principal.trust,
-                # Kept so the check turn runs as the person who registered it.
-                # The follow-up flag carries the one-per-chain cap forward.
-                extra=extra,
-                # Pinned here rather than recomputed at check time: the channel
-                # config can change in between, and the result of the work sits
-                # under the directory the request actually ran in.
-                workdir=str(workdir),
-                run_id=run_id,
-                due_at=due_at,
-                **({"report_due_at": report_due_at} if report_due_at is not None else {}),
-            )
-        except Exception as exc:  # noqa: BLE001 — the answer is already sent; a retry on this failure would double-post it
-            log.warning("감시 등록 실패 : %s", exc)
-            return False
-        log.info("감시 등록 : %s", description[:80])
-        self._settle_replaced_watches(ctx, before)
-        return True
-
-    def _open_watch_msg_ts(self, ctx: RequestContext) -> list[str]:
-        lister = getattr(self._watch_queue, "open_msg_ts", None)
-        if lister is None:
-            return []
-        try:
-            return list(lister(ctx.channel, ctx.thread_ts))
-        except Exception as exc:  # noqa: BLE001 — cosmetic lookup
-            log.warning("기존 감시 표식 조회 실패 : 채널 %s, %s", ctx.channel, exc)
-            return []
-
-    def _settle_replaced_watches(self, ctx: RequestContext, before: list[str]) -> None:
-        """Enqueue closes earlier watches of the thread (replace or merge) without
-        touching Slack, so their watch marks are replaced by the final mark here."""
-        if self._reactions is None or self._watch_queue is None:
-            return
-        for msg_ts in before:
-            try:
-                if msg_ts == reaction_ts(ctx) or self._watch_queue.active_watch(ctx.channel, msg_ts):
-                    continue
-                self._reactions.mark_done(ctx.channel, msg_ts)
-            except Exception as exc:  # noqa: BLE001 — cosmetic
-                log.error("대체된 감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
-

@@ -40,13 +40,6 @@ from ..engine.base import (
 from ..engine.tool_selection import ToolSelection
 from ..engine.turn_cancel import turn_stopped
 from ..guard.base import GuardContext
-from ..guard.mentions import (
-    RecipientResolver,
-)
-from ..guard.watch import (
-    watch_due_at,
-    watch_next_check_at,
-)
 from ..observability.audit import IncidentKind
 from ..observability.e2e_timing import e2e_audit, pickup_wait_sec
 from ..observability.request_timing import RequestTiming, with_engine_tail
@@ -65,7 +58,6 @@ from ..session.manager import (
     SessionDecision,
 )
 from ..session.ports import SessionKey, SessionScope
-from ..slack.gate import ResponseGate
 from ..slack.transcribe import transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
@@ -78,6 +70,7 @@ from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
 from .mcp_routing import encode_servers, select_mcp_servers
 from .meta_turn import meta_turn_for
+from .origin_probe import OriginCheck
 from .pipeline_ack import IntakeAckStageMixin
 from .pipeline_compose import compose_turn_prompt, continued
 from .pipeline_deps import (
@@ -94,6 +87,9 @@ from .pipeline_deps import (
     WatchPorts,
 )
 from .pipeline_env import EngineEnvMixin
+from .pipeline_finish import FinishOutcomes, shows_failure
+from .pipeline_finish_review import FinishReview
+from .pipeline_footer import TurnInspector
 from .pipeline_greeting import GreetingStageMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_ports import (
@@ -109,13 +105,15 @@ from .pipeline_ports import (
 from .pipeline_reply import (
     MENTIONED_SILENCE_NOTE,
     OWNER_TOP_LEVEL_SILENCE_NOTE,
-    ReplyStageMixin,
+    ReplyShared,
+    ReplyStage,
     _per_call_context_tokens,
     should_rerun_mentioned_silence,
     should_rerun_owner_silence,
 )
 from .pipeline_slow import first_reaction_sec, queue_wait_sec, slow_request_meta
 from .pipeline_warm import WarmStageMixin
+from .pipeline_watch import WatchFollowUp
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
@@ -168,7 +166,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
 
 
 class RequestPipeline(
-    EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
+    EngineEnvMixin, IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
 ):
     def __init__(
         self,
@@ -205,7 +203,6 @@ class RequestPipeline(
         self._sessions = core.session_manager
         self._engine = core.engine
         self._invoker = core.invoker
-        self._guards = core.guard_pipeline
         self._publisher = core.publisher
         self._audit = core.audit
         self._channels = core.channels
@@ -217,13 +214,9 @@ class RequestPipeline(
         self._owner_user_id = facts.owner_user_id
         # Anything that must reach the primary owner alone, such as the owner's Slack
         # session, keeps using _owner_user_id.
-        self._owner_ids = frozenset(
-            u for u in (facts.owner_user_id, *facts.co_owner_user_ids) if u
-        )
-        self._reactions = core.reactions
+        self._owner_ids = facts.owner_ids
         self._name_resolver = people.name_resolver
         self._asker_is_bot = people.asker_is_bot
-        self._require_recipient = delivery.require_recipient
         self._owner_elapsed_footer = facts.owner_elapsed_footer
         self._plan_gate_responses = plan.plan_gate_responses
         self._main_direct_reads = plan.main_direct_reads
@@ -234,34 +227,17 @@ class RequestPipeline(
         self._main_ack = ack.main_ack
         self._ack_claims = ack.ack_claims
         self._intake_ack_poll_sec = 1.0
-        # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
-        # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
-        # for validating a BOT:id. Forces the leading mention for bot recipients
-        # and drops a wrong leading bot-mention from owner/asker replies.
-        self._recipient_resolver = RecipientResolver(people.asker_is_bot)
-        self._mention_table = people.mention_table
         self._slow_reporter = inspect.slow_reporter
         self._request_timing = inspect.request_timing
         self._turn_tools = inspect.turn_tools
         self._call_names = tuple(facts.call_names)
         self._other_bot_names = tuple(facts.other_bot_names)
-        self._turn_subagents = inspect.turn_subagents
-        self._turn_tool_usage = inspect.turn_tool_usage
-        self._turn_failed_tools = inspect.turn_failed_tools
-        self._turn_model = inspect.turn_model
-        self._codex_review = inspect.codex_review
         self._blocked_selfheal = inspect.blocked_selfheal
         self._command_fail_notify = inspect.command_fail_notify
-        self._watch_eta_sec = watch.watch_eta_sec
         self._participants = people.participants
         self._linked_threads = people.linked_threads
-        self._late_addendum = delivery.late_addendum
         self._origin_alive = delivery.origin_alive
-        self._delegation_recorder = delivery.delegation_recorder
         self._tool_post_merger = delivery.tool_post_merger
-        self._generated_images = delivery.generated_images
-        self._consumption = delivery.consumption
-        self._watch_queue = watch.watch_queue
         self._tool_policy = policy.tool_policy
         self._execution_policy = policy.execution_policy or ExecutionPolicy()
         self._readable_dirs = facts.readable_dirs
@@ -275,7 +251,16 @@ class RequestPipeline(
         self._restart_env = dict(facts.restart_env or {})
         self._steering_dir = facts.steering_dir
         self._transcriber = delivery.transcriber
-        self._gate = ResponseGate()
+        self._origin = OriginCheck(delivery.origin_alive, seams.monotonic)
+        self._reply = ReplyStage(
+            core=core, facts=facts, people=people, delivery=delivery,
+            shared=ReplyShared(auto_resume=self._auto_resume, origin=self._origin, mcp_routing=policy.mcp_routing),
+        )
+        self._watch_follow_up = WatchFollowUp(core=core, delivery=delivery, watch=watch, seams=seams)
+        self._inspector = TurnInspector(core.engine, inspect)
+        self._finish_review = FinishReview(core, inspect.codex_review, seams.monotonic)
+        # Looked up per call, so a pipeline whose _record is replaced later is still the one used.
+        self._outcomes = FinishOutcomes(core.audit, self._auto_resume, lambda turn, **kw: self._record(turn, **kw))
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:
         try:
@@ -377,14 +362,15 @@ class RequestPipeline(
         if self._progress is None or turn.progress_log is None:
             return nullcontext()
         return self._progress.turn_session(
-            turn.ctx, turn.progress_log, lambda: self._shows_failure(turn),
+            turn.ctx, turn.progress_log, lambda: shows_failure(turn),
             self._route_shadow_fields(turn.ctx, turn.decision.resume).get("route_workflow_id") or "",
         )
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
-        if (skipped := self._begin_turn(ctx)) is not None:
+        if (skipped := self._reply.skip_absorbed(ctx)) is not None:
             return skipped
+        self._prefetch_people(ctx)
         if (greeted := self._greet(ctx)) is not None:
             return greeted
         turn = self._prepare(ctx)
@@ -393,21 +379,21 @@ class RequestPipeline(
         finally:
             self._cancel_warm(turn.request.request_id)
         if turn_stopped():
-            return self._finish_stopped(turn)
+            return self._outcomes.stopped(turn)
         if not turn.response.ok:
             return self._finish_failed(turn)
         self._settle_session(turn)
         turn.stages.mark("settle_session")
         if is_silent(turn.response.body):
             # A silent answer still owes the picture the turn made.
-            self._upload_generated_images(turn.ctx, turn.start, [turn.response], turn.flat)
-            return self._finish_silent(turn, silent_reason(turn.response.body))
+            self._reply.upload_generated_images(turn.ctx, turn.start, [turn.response], turn.flat)
+            return self._outcomes.silent(turn, silent_reason(turn.response.body))
         draft = self._postprocess(turn)
         turn.stages.mark("postprocess")
         if draft is None:
             # No settled recipient, and a notice on a turn meant to stay quiet is
             # noise. The silent outcome still marks it done for catch-up.
-            return self._finish_silent(turn)
+            return self._outcomes.silent(turn)
         return self._publish(turn, draft)
 
     def _prepare(self, ctx: RequestContext) -> _Turn:
@@ -578,7 +564,7 @@ class RequestPipeline(
         # it in each branch would report the same request multiple times.
         self._report_if_slow(turn)
         turn.timing = self._time_breakdown(turn)
-        turn.response = self._finish_reviewed(turn, self._with_actual_model(turn))
+        turn.response = self._finish_review.review(turn, self._inspector.with_actual_model(turn))
         turn.calls = [turn.response]
         turn.stages.mark("finish_review")
 
@@ -611,7 +597,7 @@ class RequestPipeline(
         # transcript holds nothing of it either since it never posted.
         # Without this note the retry starts the same work again: a dag
         # trigger runs twice.
-        earlier_note = self._earlier_launch_note(turn.earlier_run_id)
+        earlier_note = self._watch_follow_up.earlier_launch_note(turn.earlier_run_id)
         if earlier_note:
             prompt = f"{prompt}\n\n{earlier_note}"
         # The tier and delegation go again: without them the retry loses
@@ -670,23 +656,23 @@ class RequestPipeline(
         if warning:
             log.warning("%s (채널 %s)", warning, ctx.channel)
 
-        self._rerun_silences(turn)
+        self._reply.rerun_silences(turn)
 
     def _postprocess(self, turn: _Turn) -> _Draft | None:
         """Guards and control tags over the answer. None when it has no settled recipient."""
         ctx = turn.ctx
-        body, previous_body = self._absorb_late_addendum(
+        body, previous_body = self._reply.absorb_late_addendum(
             ctx, turn.scope, turn.decision, turn.request, turn.response, turn.calls,
             turn,
         )
-        body, watch_desc, watch_due_raw = self._apply_guards(
+        body, watch_desc, watch_due_raw = self._reply.apply_guards(
             body, ctx, turn.principal, turn.request, turn.decision, previous_body, turn.calls, turn.start,
         )
         closing = is_closing_reply(body)
         if closing:
-            body, watch_desc = self._drop_closing_conflicts(body, watch_desc, ctx)
+            body, watch_desc = self._reply.drop_closing_conflicts(body, watch_desc, ctx)
         body, resume = take_resume_signal(body)
-        body = self._apply_ask_tag(body, ctx, closing=closing)
+        body = self._reply.apply_ask_tag(body, ctx, closing=closing)
         # The model ends a reply that needs no watch with `[[NOWATCH]]`; it is a
         # signal, not content. Strip it here, after guards and the ask tag, so
         # it never reaches the channel in any render path.
@@ -696,9 +682,9 @@ class RequestPipeline(
         # and with enforcement on a missing tag withholds the body entirely so
         # the owner never relays an answer to the wrong party. Runs
         # after ASK/NOWATCH are taken so the tag the resolver sees is trailing.
-        body, blocked_recipient, recipient = self._resolve_recipient(body, ctx)
+        body, blocked_recipient, recipient = self._reply.resolve_recipient(body, ctx)
         if blocked_recipient:
-            body, blocked_recipient, recipient = self._retry_recipient_tag(
+            body, blocked_recipient, recipient = self._reply.retry_recipient_tag(
                 body, ctx, turn.request, turn.decision, turn.response, turn.calls,
             )
         if (blocked_recipient and ctx.user in self._owner_ids and not ctx.from_bot
@@ -706,7 +692,7 @@ class RequestPipeline(
             # On an owner turn the asker is the owner, so ASKER can't reach a
             # wrong party; publish to the owner rather than drop the body.
             held, _ = take_recipient_tag(body)
-            body, blocked_recipient, recipient = self._resolve_recipient(
+            body, blocked_recipient, recipient = self._reply.resolve_recipient(
                 f"{held.rstrip()}\n[[RECIPIENT:ASKER]]", ctx)
             self._audit.record(
                 IncidentKind.MISSING_RECIPIENT_RETRY.value, channel=ctx.channel,
@@ -723,19 +709,16 @@ class RequestPipeline(
     def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome:
         """Renders the answer for Slack, posts it and books what follows from it."""
         ctx = turn.ctx
-        body = self._strip_publish_markers(draft.body, ctx)
+        body = self._reply.strip_publish_markers(draft.body, ctx)
         # After the markers are taken: the notice must not sit between the body
         # and a trailing tag the strip reads from the end.
-        body = self._recover_unposted_render(body, ctx, turn.request, turn.decision, turn.calls)
-        body, image_ts = self._post_generated_images(body, ctx, turn.start, turn.calls, turn.flat)
+        body = self._reply.recover_unposted_render(body, ctx, turn.request, turn.decision, turn.calls)
+        body, image_ts = self._reply.post_generated_images(body, ctx, turn.start, turn.calls, turn.flat)
         footer_config = self._channels.get(ctx.channel)
 
         # One value feeds both the ETA line and the stored report_due_at.
-        next_check_at = (
-            watch_next_check_at(watch_due_at(draft.watch_due_raw), self._now(), self._watch_eta_sec)
-            if self._watch_eta_sec is not None else None
-        )
-        body = self._with_watch_eta(
+        next_check_at = self._watch_follow_up.next_check_at(draft.watch_due_raw)
+        body = self._watch_follow_up.with_watch_eta(
             body, draft.closing, draft.watch_desc, turn.run_id, turn.earlier_run_id,
             draft.watch_due_raw, next_check_at,
         )
@@ -755,7 +738,7 @@ class RequestPipeline(
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
         turn.stages.mark("post_prep")
-        origin_gone = self._origin_gone_before_post(ctx)
+        origin_gone = self._origin.gone_before_post(ctx)
         turn.stages.mark("origin_check")
         if origin_gone:
             self._audit.record(
@@ -775,7 +758,7 @@ class RequestPipeline(
             self._archive_response(ctx, body, turn.response, turn.elapsed)
             self._append_ledger(ctx, delivery.body)
         self._audit_handoff_claim(ctx, unfootered_body, turn.response, turn.decision)
-        self._record_delegation(ctx, turn.principal, draft.recipient, delivery.parts, delivery.body)
+        self._reply.record_delegation(ctx, turn.principal, draft.recipient, delivery.parts, delivery.body)
         if delivery.body == body and not turn.fast_path:
             self._correct_after_post(ctx, turn.principal, unfootered_body, with_footer, delivery.parts, turn.rich)
 
@@ -788,7 +771,7 @@ class RequestPipeline(
             answer=_AnswerFields(body=delivery.body, question=ctx.text, parts=delivery.parts),
             posted=delivery.posted,
         )
-        watching = self._follow_up(turn, draft, next_check_at)
+        watching = self._watch_follow_up.follow_up(turn, draft, next_check_at)
         resumed = resume.commit(delivery.posted, watching)
         self._report_blocked_tools(turn.response, turn.decision, turn.workdir, turn.start, ctx)
         # The final mark belongs to the worker: it owns queue completion and the
@@ -808,7 +791,7 @@ class RequestPipeline(
         # # engine would omit queue wait and review/rewrite time.
         publisher = self._publisher
         response = turn.response
-        shown_model = self._footer_model(turn.model, response)
+        shown_model = self._inspector.footer_model(turn.model, response)
         model_footer = footer_config is None or footer_config.model_footer
         if (
             model_footer and footer_config is not None and footer_config.stats_footer
@@ -816,13 +799,13 @@ class RequestPipeline(
         ):
             # The stats footer already carries the elapsed line.
             extra: dict[str, Any] = {}
-            subagents = self._footer_subagents(response, turn.decision, turn.workdir, turn.start)
+            subagents = self._inspector.footer_subagents(response, turn.decision, turn.workdir, turn.start)
             if subagents is not None:
                 extra["subagents"] = subagents
-            usage_names = self._footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
+            usage_names = self._inspector.footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
             if usage_names is not None:
                 extra["tools_used"], extra["tools_blocked"] = usage_names
-            failed_names = self._footer_failed_tools(response, turn.decision, turn.workdir, turn.start)
+            failed_names = self._inspector.footer_failed_tools(response, turn.decision, turn.workdir, turn.start)
             if failed_names:
                 extra["tools_failed"] = failed_names
             return publisher.apply_stats_footer(
@@ -853,7 +836,7 @@ class RequestPipeline(
         # file and the answer. flat replies go to the channel, not the thread
         # the tool posted into, so they post as usual.
         mergeable = not (turn.flat or turn.fast_path)
-        if self._tool_post_merger is not None and mergeable and self._tool_post_may_exist(turn, image_ts):
+        if self._tool_post_merger is not None and mergeable and self._inspector.tool_post_may_exist(turn, image_ts):
             if image_ts:
                 # The upload just ran; the thread may not list its message yet.
                 posted_ts = self._tool_post_merger.merge(
@@ -886,27 +869,6 @@ class RequestPipeline(
             posted=True, ts=receipt.parent_ts, parts=receipt.message_ts,
             body=receipt.body or posted_body, error=error,
         )
-
-    def _follow_up(self, turn: _Turn, draft: _Draft, next_check_at: float | None) -> bool:
-        """Closes the thread or registers its watch; whether a watch is now running."""
-        ctx = turn.ctx
-        watch_desc = draft.watch_desc
-        watch_run_id = self._watch_run_id(turn.run_id, turn.earlier_run_id)
-        if draft.closing:
-            self._close_thread(ctx)
-        else:
-            watch_desc = watch_desc or self._watch_desc_for_launched(turn.workdir, watch_run_id)
-        watching = bool(watch_desc) and self._register_watch(
-            ctx, turn.principal, watch_desc, turn.workdir, watch_run_id, watch_due_at(draft.watch_due_raw),
-            None if draft.closing else next_check_at,
-        )
-        # Records how this reply landed on the watch question, so the NOWATCH verdict
-        # rate can be aggregated.
-        self._audit.record(
-            IncidentKind.WATCH_VERDICT.value, channel=ctx.channel, thread_ts=ctx.thread_ts,
-            verdict="watch" if watching else ("nowatch" if draft.had_nowatch else "missing"),
-        )
-        return watching
 
     def _report_blocked_tools(
         self, response: EngineResponse, decision: SessionDecision,
@@ -1290,7 +1252,7 @@ class RequestPipeline(
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
             main_ack=self._main_ack_applies(tier, config, delegation),
-            owner_top_level=self._owner_top_level(ctx, principal),
+            owner_top_level=self._reply.owner_top_level(ctx, principal),
             request_header=request_header,
             session_header=session_header,
             request_excerpts=excerpts,

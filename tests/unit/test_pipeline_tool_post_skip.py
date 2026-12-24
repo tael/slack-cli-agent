@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from pipeline_support import swap
 from test_pipeline import FakeToolPostMerge, build_pipeline, make_ctx, ok_response
 
 
@@ -24,7 +25,7 @@ def _usage(called: tuple[str, ...], blocked: tuple[str, ...] = ()) -> Any:
 
 def _run(tmp_path: Path, usage: Any, response: Any, merger: FakeToolPostMerge) -> Any:
     pipeline, parts = build_pipeline(responses=[response], tool_post_merger=merger, tmp_path=tmp_path)
-    pipeline._turn_tool_usage = usage
+    swap(pipeline, turn_tool_usage=usage)
     pipeline.handle(make_ctx())
     return parts
 
@@ -54,6 +55,6 @@ class TestToolPostLookupIsSkippedWhenNoToolRan:
     def test_a_turn_without_a_tool_reader_still_looks(self, tmp_path: Path) -> None:
         merger = FakeToolPostMerge(None)
         pipeline, _ = build_pipeline(responses=[_claude()], tool_post_merger=merger, tmp_path=tmp_path)
-        pipeline._turn_tool_usage = None
+        swap(pipeline, turn_tool_usage=None)
         pipeline.handle(make_ctx())
         assert len(merger.calls) == 1

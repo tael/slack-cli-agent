@@ -12,13 +12,12 @@ from ..engine.base import Engine, EngineRequest
 from ..engine.invokers import EngineInvoker
 from ..engine.warm import MISS_START_FAILED, WARM_TURNS, engine_can_warm, warm_block_reason
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
-from ..prompt.sections import is_silent
 from .context import is_continuation
 from .meta_turn import META_TURN_NOTE, meta_turn_for
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 
 if TYPE_CHECKING:
-    from .pipeline import _Turn
+    from .turn_state import _Turn
 
 log = logging.getLogger(__name__)
 
@@ -40,22 +39,6 @@ class WarmStageMixin:
         def _excerpts_for(self, *args: Any) -> tuple[str, tuple[str, ...], dict[str, Any]]: ...
 
         def _build_prompt(self, ctx: Any, scope: str, decision: Any) -> str: ...
-
-        def _rerun_owner_top_level_silence(self, *args: Any) -> Any: ...
-
-        def _rerun_mentioned_silence(self, *args: Any) -> Any: ...
-
-    def _rerun_silences(self, turn: _Turn) -> None:
-        """Reruns a silence the turn owes an answer. Those are engine calls of seconds, so they
-        get their own stage and settle_session stays the bookkeeping before them."""
-        turn.stages.mark("settle_session")
-        owed = is_silent(turn.response.body or "")
-        response = self._rerun_owner_top_level_silence(
-            turn.ctx, turn.principal, turn.request, turn.decision, turn.response)
-        turn.response = self._rerun_mentioned_silence(turn.ctx, turn.request, turn.decision, response)
-        turn.calls = [turn.response]
-        if owed:
-            turn.stages.mark("silence_rerun")
 
     def warm_retrieval(self) -> threading.Thread | None:
         return start_warm(self._retrieval_index, self._retrieval_config)

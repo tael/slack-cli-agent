@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from identity_support import fake_identity
+from pipeline_support import swap
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
@@ -285,7 +286,7 @@ class TestLateWordMcpReselection:
             responses=[ok_response("첫 답"), ok_response("반영한 답")],
             late_addendum=FakeLateAddendum(addendum, "1700000009.000000"),
         )
-        pipeline._mcp_routing = routing
+        swap(pipeline, mcp_routing=routing)
         pipeline.handle(make_ctx(user="UOWNER", text="월-금 휴가 처리 (캘린더) 해줘"))
         return parts
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline_fakes import FakeTranscriptBuilder
+from pipeline_support import swap
 from test_engine import SETTINGS, claude_profile, codex_profile
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
@@ -71,8 +72,7 @@ def _two_turns(tmp_path: Path) -> tuple[_RecordingRunner, FallbackEngine]:
     pipeline, _parts = build_pipeline(responses=[], tmp_path=tmp_path)
     transcript = _ThreadTranscript()
     pipeline._transcript = transcript  # type: ignore[misc]
-    pipeline._engine = fallback  # type: ignore[misc]
-    pipeline._invoker = FallbackInvoker(fallback)  # type: ignore[misc]
+    swap(pipeline, engine=fallback, invoker=FallbackInvoker(fallback))
 
     transcript.lines.append(("1700000001.000100", FIRST_MESSAGE))
     pipeline.handle(make_ctx(channel=CHANNEL, ts="1700000001.000100", thread_ts=THREAD, text=FIRST_MESSAGE))
@@ -123,8 +123,7 @@ class TestLegacyFallbackNamedRows:
         inner = _RecordingRunner([ok_response(body="a", session_id="claude-sess")])
         fallback = FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), inner)
         pipeline, _parts = build_pipeline(responses=[], tmp_path=tmp_path)
-        pipeline._engine = fallback  # type: ignore[misc]
-        pipeline._invoker = FallbackInvoker(fallback)  # type: ignore[misc]
+        swap(pipeline, engine=fallback, invoker=FallbackInvoker(fallback))
         sessions = pipeline._sessions
         key = SessionKey(scope=SessionScope.THREAD, key=f"{CHANNEL}:{THREAD}")
         sessions._store.put(SessionRecord(  # type: ignore[attr-defined]

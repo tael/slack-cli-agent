@@ -47,7 +47,7 @@ from .pipeline_ports import (
     ChannelListing,
     ChannelLookupPort,
 )
-from .ports import HandleOutcome
+from .turn_decisions import can_delegate
 from .turn_decisions import legacy_session_names as legacy_session_names
 
 log = logging.getLogger("slack_cli_agent.core.pipeline")
@@ -115,11 +115,7 @@ class EngineEnvMixin:
         _plan_skills_dir: Path | None
         _steering_dir: Path | None
 
-        def _can_delegate(self, tools: ToolSelection) -> bool: ...
-
         def _advisor_model(self) -> str: ...
-
-        def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None: ...
 
     def _account_pin_env(self) -> dict[str, str]:
         """The Claude account this turn runs on, read once here so the main run and every helper process share it."""
@@ -212,7 +208,7 @@ class EngineEnvMixin:
         `routed` is the request and whether its session resumes. A continuation that resumes
         its session is never a short call.
         """
-        if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
+        if tools is None or not can_delegate(self._engine, tools) or not self._plan_flow_on(tier, config):
             return {}
         if routed is not None and routed[1] and is_continuation(routed[0]):
             return {}
@@ -235,9 +231,9 @@ class EngineEnvMixin:
         return list(dict.fromkeys([*tools.names, *(s["name"] for s in skills)]))
 
     def _delegation_env(self, tools: ToolSelection, tier: str = "") -> dict[str, str]:
-        """AGENT_DELEGATION for the guard hooks, set when _can_delegate, and
+        """AGENT_DELEGATION for the guard hooks, set when can_delegate, and
         MAIN_DIRECT_ENV on a single-loop turn."""
-        if not self._can_delegate(tools):
+        if not can_delegate(self._engine, tools):
             return {}
         agents = self._workers()
         env = {AGENT_DELEGATION_ENV: ",".join(agents) or "1"}
@@ -271,12 +267,6 @@ class EngineEnvMixin:
             log.warning("오너 이름을 찾지 못했다 : %s", exc)
             return ""
         return "" if name == self._owner_user_id else name
-
-    def _begin_turn(self, ctx: RequestContext) -> HandleOutcome | None:
-        """The done outcome of a request an earlier reply absorbed; otherwise starts the lookups the turn will need."""
-        if (skipped := self._skip_absorbed(ctx)) is None:
-            self._prefetch_people(ctx)
-        return skipped
 
     def _prefetch_people(self, ctx: RequestContext) -> None:
         """Starts the thread read the prompt will ask for, so its Slack call runs beside the turn's own setup."""

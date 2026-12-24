@@ -43,8 +43,16 @@
     "total": 3,
     "unreasoned": 0
   },
+  "src/slack_cli_agent/core/pipeline_footer.py::noqa:BLE001": {
+    "total": 4,
+    "unreasoned": 0
+  },
   "src/slack_cli_agent/core/pipeline_reply.py::noqa:BLE001": {
-    "total": 11,
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_watch.py::noqa:BLE001": {
+    "total": 6,
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/result.py::type-ignore:return-value": {
@@ -528,8 +536,8 @@
     "unreasoned": 2
   },
   "tests/unit/test_fallback_switch_context.py::type-ignore:misc": {
-    "total": 5,
-    "unreasoned": 5
+    "total": 1,
+    "unreasoned": 1
   },
   "tests/unit/test_finish_review.py::type-ignore:attr-defined": {
     "total": 1,
@@ -748,10 +756,6 @@
     "unreasoned": 1
   },
   "tests/unit/test_self_config_section.py::type-ignore:arg-type": {
-    "total": 1,
-    "unreasoned": 1
-  },
-  "tests/unit/test_session_mode_fingerprint.py::type-ignore:misc": {
     "total": 1,
     "unreasoned": 1
   },

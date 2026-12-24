@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -160,7 +161,7 @@ def _big(session_id: str = "sess-1"):
 class TestPipeline:
     def test_the_routing_selection_is_carried_on_the_request_and_kept_in_the_session(self) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response(), ok_response()])
-        pipeline._mcp_routing = ROUTING
+        swap(pipeline, mcp_routing=ROUTING)
         pipeline.handle(make_ctx(user="UOWNER", ts="1.1", thread_ts="1.1", text="노션 찾아줘"))
         pipeline.handle(make_ctx(user="UOWNER", ts="1.2", thread_ts="1.1", text="SQL 돌려줘"))
         first, second = parts["runner"].calls

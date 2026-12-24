@@ -280,7 +280,7 @@ class TestApplicationWiringJ11:
 
         profile = write_profile(tmp_path, settings={"require_recipient": True})
         app = Application(profile, FakeSlackClient())
-        assert app.pipeline()._require_recipient is True
+        assert app.pipeline()._reply._require_recipient is True
 
     def test_pipeline_is_on_without_config(self, tmp_path: Path) -> None:
         # The persona always demands a marker (RECIPIENT_RULE), so the default is on.
@@ -290,7 +290,7 @@ class TestApplicationWiringJ11:
 
         profile = write_profile(tmp_path)
         app = Application(profile, FakeSlackClient())
-        assert app.pipeline()._require_recipient is True
+        assert app.pipeline()._reply._require_recipient is True
 
     def test_can_be_turned_off_by_config(self, tmp_path: Path) -> None:
         from test_application import FakeSlackClient, write_profile
@@ -299,7 +299,7 @@ class TestApplicationWiringJ11:
 
         profile = write_profile(tmp_path, settings={"require_recipient": False})
         app = Application(profile, FakeSlackClient())
-        assert app.pipeline()._require_recipient is False
+        assert app.pipeline()._reply._require_recipient is False
 
 
 class TestOwnerTurnUnmarkedFallback:

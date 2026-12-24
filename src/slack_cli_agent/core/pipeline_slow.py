@@ -10,7 +10,7 @@ from ..observability.slow_report import SlowRequestMeta
 
 if TYPE_CHECKING:
     from .context import RequestContext
-    from .pipeline import _Turn
+    from .turn_state import _Turn
 
 
 def slow_request_meta(turn: _Turn, config: ChannelConfig | None) -> SlowRequestMeta:

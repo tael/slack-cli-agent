@@ -30,11 +30,12 @@ from .turn_decisions import is_owner_dm_turn
 from .turn_state import _Draft, _Turn
 
 if TYPE_CHECKING:
-    from ..guard.mentions import Recipient
     from ..observability.request_timing import RequestTiming
     from ..session.awaiting import AwaitingPort
     from .pipeline_ack import TurnBasis
+    from .pipeline_finish import FinishOutcomes
     from .pipeline_ports import AuditPort, ChannelLookupPort
+    from .pipeline_reply import ReplyStage
 
 FAST_PATH = "greeting"
 FALLBACK_KIND = "greeting_fallback"
@@ -61,15 +62,15 @@ class GreetingStageMixin:
     _new_request_id: Callable[[], str]
     _new_run_id: Callable[[], str]
     _now: Callable[[], float]
+    _outcomes: FinishOutcomes
+    _reply: ReplyStage
     _request_timing: Any
     _sessions: SessionManager
 
     if TYPE_CHECKING:
         def _turn_basis(self, ctx: RequestContext) -> TurnBasis: ...
         def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey: ...
-        def _resolve_recipient(self, body: str, ctx: RequestContext) -> tuple[str, bool, Recipient | None]: ...
         def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome: ...
-        def _finish_stopped(self, turn: _Turn) -> HandleOutcome: ...
         def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
         def _timing_stamp(self) -> float: ...
 
@@ -106,7 +107,7 @@ class GreetingStageMixin:
         prewarm = prewarm_audit_fields(turn.response)
         turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms, **prewarm}
         if turn_stopped():
-            return self._finish_stopped(turn)
+            return self._outcomes.stopped(turn)
         draft = self._greeting_draft(turn) if turn.response.ok else None
         if draft is None:
             self._audit.record(
@@ -157,7 +158,7 @@ class GreetingStageMixin:
 
     def _greeting_draft(self, turn: _Turn) -> _Draft | None:
         """The call has no control tags to give, so the recipient is the asker by construction."""
-        body, blocked, recipient = self._resolve_recipient(f"{turn.response.body}\n[[RECIPIENT:ASKER]]", turn.ctx)
+        body, blocked, recipient = self._reply.resolve_recipient(f"{turn.response.body}\n[[RECIPIENT:ASKER]]", turn.ctx)
         if blocked or not body.strip():
             return None
         return _Draft(
