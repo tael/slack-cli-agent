@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Report GitHub state to the owner's DM: exceptions at once, three lines a day, finished epics.
+"""Report GitHub state: blocked issues to the owner's DM; other exceptions, three lines a day and finished
+epics to the board channel.
 
     tools/owner_report.py [--dry-run] [--state FILE] [--gh-repo OWNER/NAME]
 
@@ -29,6 +30,7 @@ DEFAULT_STATE = Path("~/.local/state/sca/owner_report.json").expanduser()
 NOTIFY_TOOL = Path(__file__).resolve().parent / "notify-owner.py"
 STALE_AFTER = timedelta(hours=24)
 DAILY_HOUR = 9
+BOARD_CHANNEL = "sca-dev"
 
 # The repository is public: only these authors' titles, links, action lines and ETAs are used.
 _TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -40,8 +42,17 @@ _ISSUE = "number title url updatedAt authorAssociation labels(first: 30) { nodes
 
 Gh = Callable[[list[str]], str]
 Send = Callable[[str], None]
-Snapshot = dict[str, list[dict[str, Any]]]
+Snapshot = dict[str, Any]
 State = dict[str, Any]
+
+
+def channel_id(name: str, bot: str = BOT_NAME) -> str:
+    """Looked up in the bot's local channel map so that no channel ID is committed."""
+    data = json.loads((Path.home() / f".{bot}" / "channels.json").read_text(encoding="utf-8"))
+    found = [key for key, value in data.items() if isinstance(value, dict) and value.get("name") == name]
+    if len(found) != 1:
+        raise ValueError(f"channels.json 에서 채널 {name} 을 하나로 정하지 못했다 (일치 {len(found)}건)")
+    return str(found[0])
 
 
 def fetch(gh: Gh, repo: str, closed_since: datetime) -> Snapshot:
@@ -56,6 +67,12 @@ def fetch(gh: Gh, repo: str, closed_since: datetime) -> Snapshot:
     }
     found: Snapshot = {key: [] for key in wanted}
     cursors: dict[str, str | None] = dict.fromkeys(wanted)
+    # A search returns the total with the first few, so merged history is never paged through.
+    query_text = json.dumps(f"repo:{repo} is:pr is:merged sort:updated-desc merged:>{json.loads(since)}")
+    merged = (
+        f"merged: search(query: {query_text}, type: ISSUE, first: 3) "
+        "{ issueCount nodes { ... on PullRequest { number title url authorAssociation } } }"
+    )
     while cursors:
         parts = []
         for key, cursor in cursors.items():
@@ -65,8 +82,12 @@ def fetch(gh: Gh, repo: str, closed_since: datetime) -> Snapshot:
                 f"{key}: {connection}(first: 100, {args}{after}) "
                 f"{{ pageInfo {{ hasNextPage endCursor }} nodes {{ {fields} }} }}"
             )
-        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ {" ".join(parts)} }} }}'
-        data = json.loads(gh(["api", "graphql", "-f", f"query={query}"]))["data"]["repository"]
+        search = "" if "merged" in found else f" {merged}"
+        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ {" ".join(parts)} }}{search} }}'
+        response = json.loads(gh(["api", "graphql", "-f", f"query={query}"]))["data"]
+        if search:
+            found["merged"] = response["merged"]
+        data = response["repository"]
         for key in list(cursors):
             found[key] += data[key]["nodes"]
             page = data[key]["pageInfo"]
@@ -137,8 +158,9 @@ def is_stale(item: dict[str, Any], now: datetime) -> bool:
     return now - when(item["updatedAt"]) >= STALE_AFTER
 
 
-def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], State]:
-    """Lines not yet sent, and the state entries to record once they are."""
+def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], list[str], State]:
+    """Unsent owner DM lines and channel lines, and the state entries to record once they are."""
+    urgent: list[str] = []
     lines: list[str] = []
     blocked: dict[str, str] = {}
     stale: dict[str, str] = {}
@@ -152,7 +174,7 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
                     text = describe(issue, None, clean(action, 200))
                 else:
                     text = describe(issue, 80, "조치 문구 미기재")
-                lines.append(f"[조치 필요] {text}")
+                urgent.append(f"[조치 필요] {text}")
                 blocked[key] = action
         if "status:in-progress" not in names or "epic" in names:
             continue
@@ -172,7 +194,7 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
         if is_stale(pr, now) and state.get("stale", {}).get(key) != pr["updatedAt"]:
             lines.append(f"[정체] {describe(pr, 80, '24시간 이상 갱신 없음', head=f'PR #{key}')}")
             stale[key] = pr["updatedAt"]
-    return lines, {"blocked": blocked, "stale": stale, "eta": eta}
+    return urgent, lines, {"blocked": blocked, "stale": stale, "eta": eta}
 
 
 def unblocked_forgotten(snapshot: Snapshot, state: State) -> State:
@@ -193,13 +215,25 @@ def finished_epics(snapshot: Snapshot, known: Iterable[int], gh: Gh, repo: str) 
     return done
 
 
-def summary_line(label: str, items: list[dict[str, Any]]) -> str:
-    line = f"{label} {len(items)}건"
-    if not items:
+def link(item: dict[str, Any]) -> str:
+    """Slack link to an item; only the number for an untrusted author."""
+    if item.get("authorAssociation") not in _TRUSTED:
+        return f"#{item['number']}"
+    title = clean(item["title"], 40).replace("|", "｜")
+    return f"<{item['url']}|#{item['number']} {title}>"
+
+
+def count_line(label: str, entries: list[str], total: int) -> str:
+    line = f"{label} {total}건"
+    if not entries:
         return line
-    shown = ", ".join(describe({**i, "url": ""}, 40) for i in items[:3])
-    more = f" 외 {len(items) - 3}건" if len(items) > 3 else ""
-    return f"{line}: {shown}{more}"
+    more = f" 외 {total - len(entries)}건" if total > len(entries) else ""
+    return f"{line}: {', '.join(entries)}{more}"
+
+
+def last_eta(issue: dict[str, Any]) -> str:
+    found = etas(issue)
+    return f"ETA {found[-1]:%H:%M}" if found else "ETA 미기재"
 
 
 def daily_since(state: State, now: datetime) -> datetime:
@@ -211,12 +245,18 @@ def daily_text(snapshot: Snapshot, since: datetime) -> str:
         (i for i in snapshot["closed"] if i["stateReason"] == "COMPLETED" and when(i["closedAt"]) > since),
         key=lambda i: i["closedAt"], reverse=True,
     )
+    merged = snapshot["merged"]
     blocked = [i for i in snapshot["open"] if "status:blocked" in labels(i)]
     working = [i for i in snapshot["open"] if "status:in-progress" in labels(i)]
+    done = " · ".join([
+        count_line("이슈", [link(i) for i in closed[:3]], len(closed)),
+        count_line("PR", [link(p) for p in merged["nodes"]], merged["issueCount"]),
+    ])
+    needed = [f"{link(i)} → {clean(action_line(i), 200) or '조치 문구 미기재'}" for i in blocked]
     return "\n".join([
-        summary_line("끝난 것", closed),
-        summary_line("탤 님 필요", blocked),
-        summary_line("진행 중", working),
+        f"끝난 것 {done}",
+        count_line("진행 중", [f"{link(i)} ({last_eta(i)})" for i in working], len(working)),
+        count_line("탤 님 필요", needed, len(blocked)),
     ])
 
 
@@ -236,9 +276,13 @@ def load_state(path: Path) -> State | None:
 
 
 def run(
-    gh: Gh, send: Send, state_path: Path, now: datetime, *, repo: str = GH_REPO, dry_run: bool = False,
+    gh: Gh, send_dm: Send, send_channel: Send, state_path: Path, now: datetime, *,
+    repo: str = GH_REPO, dry_run: bool = False,
 ) -> list[str]:
-    """Sends what is due and records only what was sent. Returns the log lines."""
+    """Sends what is due and records only what was sent. Returns the log lines.
+
+    A failed destination does not stop the other; the first failure is raised at the end.
+    """
     loaded = load_state(state_path)
     state = loaded or {}
     since = daily_since(state, now)
@@ -248,34 +292,50 @@ def run(
     if loaded is None:
         known = [e["number"] for e in snapshot["epics"]]
     finished = finished_epics(snapshot, known, gh, repo)
-    lines, sent = alerts(snapshot, state, now)
+    urgent, lines, sent = alerts(snapshot, state, now)
     lines += [f"[완료] {describe(e, 80)}" for e in finished]
     state["epics"] = known
 
     if dry_run:
         return [
-            "[예행] 즉시 알림", *(lines or ["(없음)"]),
-            "[예행] 일일 보고", daily_text(snapshot, since),
+            "[예행] 즉시 알림 (소유자 DM)", *(urgent or ["(없음)"]),
+            f"[예행] 즉시 알림 (#{BOARD_CHANNEL})", *(lines or ["(없음)"]),
+            f"[예행] 일일 보고 (#{BOARD_CHANNEL})", daily_text(snapshot, since),
         ]
 
     def save() -> None:
         write_text_atomic(state_path, json.dumps(state, ensure_ascii=False))
 
-    save()
     log: list[str] = []
-    if lines:
-        send("\n".join(lines))
-        for field, entries in sent.items():
-            state[field] = {**state.get(field, {}), **entries}
+    failures: list[Exception] = []
+
+    def deliver(send: Send, text: str, label: str) -> bool:
+        try:
+            send(text)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            failures.append(exc)
+            return False
+        log.append(f"[보고] {label}")
+        return True
+
+    def record(*fields: str) -> None:
+        for field in fields:
+            state[field] = {**state.get(field, {}), **sent[field]}
+
+    save()
+    if urgent and deliver(send_dm, "\n".join(urgent), f"소유자 DM {len(urgent)}건"):
+        record("blocked")
+        save()
+    if lines and deliver(send_channel, "\n".join(lines), f"즉시 알림 {len(lines)}건"):
+        record("stale", "eta")
         state["epics"] = known + [e["number"] for e in finished]
         save()
-        log.append(f"[보고] 즉시 알림 {len(lines)}건")
-    if daily_due(state, now):
-        send(daily_text(snapshot, since))
+    if daily_due(state, now) and deliver(send_channel, daily_text(snapshot, since), "일일 보고"):
         state["daily_date"] = now.date().isoformat()
         state["daily_at"] = now.isoformat(timespec="seconds")
         save()
-        log.append("[보고] 일일 보고")
+    if failures:
+        raise failures[0]
     return log
 
 
@@ -291,9 +351,13 @@ def send_dm(text: str) -> None:
     run_command([sys.executable, str(NOTIFY_TOOL), "--dm", BOT_NAME, text])
 
 
+def send_board(text: str) -> None:
+    run_command([sys.executable, str(NOTIFY_TOOL), "--channel", BOARD_CHANNEL, BOT_NAME, text])
+
+
 def report(repo: str = GH_REPO, state_path: Path = DEFAULT_STATE, *, dry_run: bool = False) -> int:
     try:
-        lines = run(gh_command, send_dm, state_path, datetime.now(KST), repo=repo, dry_run=dry_run)
+        lines = run(gh_command, send_dm, send_board, state_path, datetime.now(KST), repo=repo, dry_run=dry_run)
     except subprocess.CalledProcessError as exc:
         # The command line holds the whole message, so only the exit code and stderr are logged.
         print(f"소유자 보고 실패: 종료 코드 {exc.returncode} {str(exc.stderr).strip()[-300:]}", file=sys.stderr)

@@ -35,22 +35,27 @@ def _issue(
 
 class FakeGh:
     def __init__(self, *open_issues: dict[str, Any], epics: tuple[dict[str, Any], ...] = (),
-                 prs: tuple[dict[str, Any], ...] = ()) -> None:
+                 prs: tuple[dict[str, Any], ...] = (), closed: tuple[dict[str, Any], ...] = (),
+                 merged: tuple[dict[str, Any], ...] = ()) -> None:
         self.open = list(open_issues)
         self.epics = list(epics)
         self.prs = list(prs)
+        self.closed = list(closed)
+        self.merged = list(merged)
         self.sub_states = ["closed"]
 
     def __call__(self, cmd: list[str]) -> str:
         if "graphql" not in cmd:
             return json.dumps([{"state": s} for s in self.sub_states])
-        nodes = {"open": self.open, "prs": self.prs, "closed": [], "epics": self.epics}
+        nodes = {"open": self.open, "prs": self.prs, "closed": self.closed, "epics": self.epics}
         page = {"hasNextPage": False, "endCursor": None}
-        return json.dumps({"data": {"repository": {k: {"nodes": v, "pageInfo": page} for k, v in nodes.items()}}})
+        repository = {k: {"nodes": v, "pageInfo": page} for k, v in nodes.items()}
+        merged = {"issueCount": len(self.merged), "nodes": self.merged[:3]}
+        return json.dumps({"data": {"repository": repository, "merged": merged}})
 
 
 def _run(gh: owner_report.Gh, state: Path, sent: list[str], now: datetime = NOW) -> None:
-    owner_report.run(gh, sent.append, state, now)
+    owner_report.run(gh, sent.append, sent.append, state, now)
 
 
 def test_blocked_is_sent_once_and_again_after_change_or_reblock(tmp_path: Path) -> None:
@@ -86,7 +91,7 @@ def test_failed_send_is_retried(tmp_path: Path) -> None:
         raise OSError("down")
 
     with pytest.raises(OSError, match="down"):
-        owner_report.run(gh, fail, state, NOW)
+        owner_report.run(gh, fail, fail, state, NOW)
     _run(gh, state, sent)
     assert len(sent) == 1
 
@@ -112,7 +117,11 @@ def test_daily_is_three_lines_once_a_day(tmp_path: Path) -> None:
     _run(gh, state, sent, NOW.replace(hour=12))
     [text] = sent
     assert text.splitlines() == [
-        "끝난 것 0건", "탤 님 필요 0건", "진행 중 5건: #1 title 1, #2 title 2, #3 title 3 외 2건",
+        "끝난 것 이슈 0건 · PR 0건",
+        "진행 중 5건: " + ", ".join(
+            f"<https://example.test/{n}|#{n} title {n}> (ETA 미기재)" for n in range(1, 6)
+        ),
+        "탤 님 필요 0건",
     ]
 
 
@@ -175,3 +184,49 @@ def test_outsider_pr_is_reported_without_its_title_or_url(tmp_path: Path) -> Non
         ("[정체] PR #8 24시간 이상 갱신 없음\n"
          "[정체] PR #9 title 9 24시간 이상 갱신 없음 https://example.test/9"),
     ]
+
+
+def test_daily_lists_done_work_eta_and_owner_action_in_the_channel(tmp_path: Path) -> None:
+    now = NOW.replace(hour=9)
+
+    def done(number: int) -> dict[str, Any]:
+        return {**_issue(number), "stateReason": "COMPLETED", "closedAt": (now - timedelta(hours=1)).isoformat()}
+
+    outsider = {**_issue(30), "authorAssociation": "NONE"}
+    gh = FakeGh(
+        _issue(1, "status:in-progress", comments=(_post("ETA 11:30"),)),
+        _issue(2, "status:blocked", body="소유자 조치: a → b"),
+        closed=tuple(done(n) for n in range(10, 14)),
+        merged=({**_issue(20), "title": "x|<!here>"}, outsider, _issue(21), _issue(22), _issue(23)),
+    )
+    dm: list[str] = []
+    channel: list[str] = []
+    owner_report.run(gh, dm.append, channel.append, tmp_path / "s.json", now)
+    assert len(dm) == 1
+    [text] = channel
+    done_line, working, needed = text.splitlines()
+    assert done_line.startswith("끝난 것 이슈 4건: <https://example.test/10|#10 title 10>")
+    assert "외 1건 · PR 5건: <https://example.test/20|#20 x｜&lt;!here&gt;>, #30, " in done_line
+    assert done_line.endswith("외 2건")
+    assert working == "진행 중 1건: <https://example.test/1|#1 title 1> (ETA 11:30)"
+    assert needed == "탤 님 필요 1건: <https://example.test/2|#2 title 2> → a → b"
+
+
+@pytest.mark.parametrize("broken", ["dm", "channel"])
+def test_one_failed_destination_is_retried_alone(tmp_path: Path, broken: str) -> None:
+    gh = FakeGh(_issue(1, "status:blocked"), _issue(2, "status:in-progress", updated=NOW - timedelta(days=2)))
+    state = tmp_path / "s.json"
+    got: dict[str, list[str]] = {"dm": [], "channel": []}
+
+    def fail(_text: str) -> None:
+        raise OSError("down")
+
+    sends = {name: texts.append for name, texts in got.items()}
+    with pytest.raises(OSError, match="down"):
+        send_dm = fail if broken == "dm" else sends["dm"]
+        owner_report.run(gh, send_dm, fail if broken == "channel" else sends["channel"], state, NOW)
+    owner_report.run(gh, sends["dm"], sends["channel"], state, NOW)
+    [urgent] = got["dm"]
+    [rest] = got["channel"]
+    assert urgent.startswith("[조치 필요] #1")
+    assert rest.startswith("[정체] #2")

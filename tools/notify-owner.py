@@ -5,8 +5,10 @@ Used outside the bot process. Same rule as the worker and supervisor: the admin 
 DM when it is unset or the post fails.
 
     tools/notify-owner.py [--dm] <bot-name> <text>
+    tools/notify-owner.py --channel <channel-name> <bot-name> <text>
 
 --dm skips the admin channel and sends to the owner DM.
+--channel posts to that channel of the bot's channels.json only, with no DM fallback.
 
 Unlike the bot's own owner-notification path there is no retry and no pending store. A send failure is
 reported only by exit code; the caller logs it.
@@ -21,6 +23,9 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from owner_report import channel_id
+
 from slack_cli_agent.config.paths import default_profile_write_dir
 from slack_cli_agent.slack.app_registry import read_bot_token
 
@@ -35,7 +40,27 @@ def call(method: str, data: dict[str, str], token: str) -> dict:
         return json.loads(res.read().decode())
 
 
+def post_to_channel(channel_name: str, bot: str, text: str) -> None:
+    try:
+        channel = channel_id(channel_name, bot)
+        token = read_bot_token(Path.home() / f".{bot}")
+        if not token:
+            raise SystemExit(f"{bot} 의 봇 토큰을 찾지 못했다")
+        sent = call("chat.postMessage", {"channel": channel, "text": text, "unfurl_links": "false"}, token)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"채널 {channel_name} 발송 실패: {exc}") from exc
+    if not sent.get("ok"):
+        raise SystemExit(f"채널 {channel_name} 발송 실패: {sent.get('error')}")
+    print("보냈다")
+
+
 def main(argv: list[str]) -> None:
+    if argv[1:2] == ["--channel"]:
+        if len(argv) < 5:
+            print(__doc__)
+            raise SystemExit(2)
+        post_to_channel(argv[2], argv[3], argv[4])
+        return
     dm_only = argv[1:2] == ["--dm"]
     if dm_only:
         argv = [argv[0], *argv[2:]]

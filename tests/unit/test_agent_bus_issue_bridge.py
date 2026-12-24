@@ -246,3 +246,44 @@ def test_pr_dry_run_sends_and_records_nothing(tmp_path: Path) -> None:
     assert _events([_pr()], state, sent, dry_run=True) == ["[예행] PR #7 머지됨 → 100.000001"]
     assert sent == []
     assert not state.exists()
+
+
+def test_sca_dev_thread_is_woken_in_that_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(owner_report, "channel_id", lambda name: f"ID-{name}")
+    sent: list[list[str]] = []
+    _events([_pr(body="스레드: sca-dev/100.000002")], tmp_path / "pr.json", sent)
+    _events([_pr(8, body="스레드: admin/100.000003")], tmp_path / "pr.json", sent)
+    [cmd] = sent
+    assert cmd[cmd.index("--channel") + 1] == "ID-sca-dev"
+    assert cmd[cmd.index("--thread") + 1] == "100.000002"
+
+
+def test_unknown_sca_dev_channel_sends_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(name: str) -> str:
+        raise ValueError("채널을 찾지 못했다")
+
+    monkeypatch.setattr(owner_report, "channel_id", missing)
+    sent: list[list[str]] = []
+    [line] = _events([_pr(body="스레드: sca-dev/100.000002")], tmp_path / "pr.json", sent)
+    assert line.startswith("[실패]")
+    assert sent == []
+
+
+def _review(ident: str, author: str = "MEMBER", age: int = 1) -> dict[str, Any]:
+    return {
+        "id": ident, "authorAssociation": author, "body": "REVIEWBODY",
+        "submittedAt": (NOW - timedelta(hours=age)).isoformat(),
+    }
+
+
+def test_new_trusted_review_wakes_once_alongside_ci(tmp_path: Path) -> None:
+    sent: list[list[str]] = []
+    reviews = [_review("R1"), _review("R2", author="NONE"), _review("R3", age=25)]
+    state = tmp_path / "pr.json"
+    _events([_open_pr(reviews=reviews)], state, sent)
+    _events([_open_pr(reviews=reviews)], state, sent)
+    texts = [c[c.index("--msg") + 1] for c in sent]
+    assert len(texts) == 2
+    assert "CI 통과" in texts[0]
+    assert "PR #7 새 리뷰." in texts[1]
+    assert "REVIEWBODY" not in " ".join(texts)

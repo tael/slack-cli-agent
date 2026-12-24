@@ -18,11 +18,12 @@ Handled message timestamps are kept in a state file, and every issue and comment
 a rerun never repeats an action. Open and closed issues are searched.
 
 Each run also reads recent PRs. A PR opened by the repository owner whose body holds exactly one
-thread line (see the PR template) gets a reply in that bus thread when it is merged (once) or when
-its all-green check succeeds (once per head commit). The reply holds fixed wording and the PR number only. A sent
+thread line (see the PR template) gets a reply in that bus or issue board thread when it is merged (once), when
+its all-green check succeeds (once per head commit) or when a trusted review arrives (once per review). The
+reply holds fixed wording and the PR number only. A sent
 event is recorded; a failed one is sent again on the next run.
 
-Outside --dry-run the run ends with owner_report, which sends the owner a Slack DM about GitHub state,
+Outside --dry-run the run ends with owner_report, which sends GitHub state to the owner DM and the board channel,
 even when the bus or the bridging failed. Bus message text is not part of it.
 """
 
@@ -59,9 +60,10 @@ PR_LIMIT = 50
 PR_SENDER = "sca-bridge"
 REQUIRED_CHECK = "all-green"
 MERGED_WINDOW = timedelta(hours=24)
+REVIEW_WINDOW = timedelta(hours=24)
 AUTH_TEST_URL = "https://slack.com/api/auth.test"
-_PR_FIELDS = "number,state,mergedAt,isDraft,author,body,headRefOid,autoMergeRequest,statusCheckRollup"
-_THREAD_LINE = re.compile(r"^스레드:[ \t]*(\d+\.\d+)[ \t\r]*$", re.MULTILINE)
+_PR_FIELDS = "number,state,mergedAt,isDraft,author,body,headRefOid,autoMergeRequest,statusCheckRollup,reviews"
+_THREAD_LINE = re.compile(r"^스레드:[ \t]*(?:(sca-dev)/)?(\d+\.\d+)[ \t\r]*$", re.MULTILINE)
 
 _LINE = re.compile(r"^(\d+\.\d+) (\S+) -> ([^:]*): (.*)$")
 _ISSUE_REF = re.compile(r"(?<![\w/&#])#(\d{1,6})\b")
@@ -196,6 +198,11 @@ class PrEvent:
     number: int
     thread: str
     what: str
+    channel: str = ""
+
+    @property
+    def target(self) -> str:
+        return f"{self.channel}/{self.thread}" if self.channel else self.thread
 
 
 def check_passed(rollup: list[dict[str, Any]]) -> bool:
@@ -211,26 +218,40 @@ def check_passed(rollup: list[dict[str, Any]]) -> bool:
     return max(runs, key=started).get("conclusion") == "SUCCESS"
 
 
-def pr_event(pr: dict[str, Any], owner: str, now: datetime) -> PrEvent | None:
+def pr_events_of(pr: dict[str, Any], owner: str, now: datetime) -> list[PrEvent]:
     # The repository is public, so an outsider's PR must not reach a thread.
     if str((pr.get("author") or {}).get("login") or "").lower() != owner.lower():
-        return None
+        return []
     threads = _THREAD_LINE.findall(str(pr.get("body") or ""))
     if len(threads) != 1:
-        return None
+        return []
+    channel, thread = threads[0]
     number = int(pr["number"])
+
+    def event(key: str, what: str) -> PrEvent:
+        return PrEvent(key, number, thread, what, channel)
+
     if pr["state"] == "MERGED":
         if now - datetime.fromisoformat(pr["mergedAt"]) > MERGED_WINDOW:
-            return None
-        return PrEvent(f"merged:{number}", number, threads[0], "머지됨")
-    if pr["state"] != "OPEN" or not check_passed(pr.get("statusCheckRollup") or []):
-        return None
-    what = "CI 통과"
-    if pr.get("isDraft"):
-        what += ", Draft 상태"
-    elif not pr.get("autoMergeRequest"):
-        what += ", auto-merge 미설정"
-    return PrEvent(f"ci:{number}:{pr['headRefOid']}", number, threads[0], what)
+            return []
+        return [event(f"merged:{number}", "머지됨")]
+    if pr["state"] != "OPEN":
+        return []
+    found: list[PrEvent] = []
+    if check_passed(pr.get("statusCheckRollup") or []):
+        what = "CI 통과"
+        if pr.get("isDraft"):
+            what += ", Draft 상태"
+        elif not pr.get("autoMergeRequest"):
+            what += ", auto-merge 미설정"
+        found.append(event(f"ci:{number}:{pr['headRefOid']}", what))
+    for review in pr.get("reviews") or []:
+        stamp = review.get("submittedAt")
+        if review.get("authorAssociation") not in owner_report._TRUSTED or not stamp:
+            continue
+        if now - datetime.fromisoformat(stamp) <= REVIEW_WINDOW:
+            found.append(event(f"review:{review['id']}", "새 리뷰"))
+    return found
 
 
 def bot_mention() -> str:
@@ -261,29 +282,30 @@ def run_pr_events(
     prs = json.loads(gh([*listing, "--limit", str(PR_LIMIT), "--json", _PR_FIELDS]))
     done = load_state(state_path)
     report: list[str] = []
-    for pr in prs:
-        event = pr_event(pr, repo.split("/", 1)[0], now)
-        if event is None or event.key in done:
+    owner = repo.split("/", 1)[0]
+    for event in [e for pr in prs for e in pr_events_of(pr, owner, now)]:
+        if event.key in done:
             continue
         label = f"PR #{event.number} {event.what}"
         if dry_run:
-            report.append(f"[예행] {label} → {event.thread}")
+            report.append(f"[예행] {label} → {event.target}")
             continue
         try:
             text = (
                 f"{mention()} {label}. 이 스레드에서 이 PR 을 기다리던 다음 단계를 이어서 진행할 것. "
                 "자동 알림이며 소유자 승인이 아님."
             )
+            elsewhere = ["--channel", owner_report.channel_id(event.channel)] if event.channel else []
             send([
                 str(AGENT_BUS), "send", "--to", owner_report.BOT_NAME, "--from", PR_SENDER,
-                "--thread", event.thread, "--msg", text,
+                *elsewhere, "--thread", event.thread, "--msg", text,
             ])
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             report.append(f"[실패] {label}: {failure(exc)}")
             continue
         done[event.key] = now.isoformat(timespec="seconds")
         write_text_atomic(state_path, json.dumps(done, ensure_ascii=False))
-        report.append(f"[알림] {label} → {event.thread}")
+        report.append(f"[알림] {label} → {event.target}")
     return report
 
 
