@@ -1328,6 +1328,8 @@ class RuntimeSettings:
 | 기계 상태 | JSON 파일 6종 + SQLite | SQLite 하나 |
 | 사람 편집 설정 | 파일 | 파일 유지 |
 | 운영 명령 | 셸 스크립트 6종 | 파이썬 CLI 하나 |
+| 학습 배치 날짜 판정 | launchd 일정. 그 시각에 프로세스가 꺼져 있으면 그날치가 빠짐 | `DailyBatchSchedule` 이 완료 표시를 보고 전날 하루까지 캐치업 |
+| 소유자 DM 채널 | `<state>/owner_dm` 파일 대비 경로 있음 | 프로필 값만 사용. 옛 봇을 옮길 때 프로필에 채운다 |
 
 ---
 
