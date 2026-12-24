@@ -26,6 +26,7 @@ try:
     from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
+    from slack_cli_agent.guard.lookup_view import lookup_view
     from slack_cli_agent.guard.posttool import parallel_nudge
     from slack_cli_agent.guard.pretool import agent_cap
 except ImportError:  # pragma: no cover - run straight from a source checkout
@@ -33,6 +34,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
+    from slack_cli_agent.guard.lookup_view import lookup_view
     from slack_cli_agent.guard.posttool import parallel_nudge
     from slack_cli_agent.guard.pretool import agent_cap
 
@@ -89,7 +91,7 @@ _WRITE_WORDS = frozenset({
 _NAME_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 #: Command lines that change something outside, on top of the lists parallel_nudge and command_writes hold.
 _COMMAND_WRITES = re.compile(
-    r"\bgh\s+(?:\S+\s+)?(?:create|edit|close|reopen|merge|comment|delete|review|ready|run|rerun|cancel|set|upload|sync"
+    r"\bgh\s+(?!run\s+(?:list|view)\b)(?:\S+\s+)?(?:create|edit|close|reopen|merge|comment|delete|review|ready|run|rerun|cancel|set|upload|sync"
     r"|enable|disable|transfer|lock|unlock|pin|unpin|develop|fork|rename|archive)\b"
     r"|\bgh\s+api\b.*(?:\s-[fFX]|\s--(?:field|raw-field|method|input)\b)"
     r"|\bcurl\b.*(?:\s-[dFTX]|\s--(?:data|form|json|upload-file|request)\b)"
@@ -144,9 +146,9 @@ def _workers(raw: str) -> str:
 
 def is_lookup(name: str, tool_input: Mapping[str, Any]) -> bool:
     if name == "Bash":
-        command = str(tool_input.get("command") or "")
+        command = lookup_view(str(tool_input.get("command") or ""))
         return (
-            parallel_nudge.is_read(name, dict(tool_input)) and not bash_writes(command)
+            parallel_nudge.is_read(name, {"command": command}) and not bash_writes(command)
             and not _COMMAND_WRITES.search(command)
         )
     if name.startswith("mcp__"):

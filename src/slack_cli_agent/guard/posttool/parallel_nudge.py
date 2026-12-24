@@ -54,13 +54,13 @@ CHANNEL_RE = re.compile(r"channel=([A-Z0-9]+)")
 
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch"})
 MCP_READ = re.compile(
-    r"(query|search|get|list|read|fetch|history|replies|permalink|status|count)", re.IGNORECASE,
+    r"(query|search|get|list|read|lookup|fetch|history|replies|permalink|status|count)", re.IGNORECASE,
 )
 BASH_WRITE = re.compile(
     r"(restart|\brm\s|\bmv\s|git (commit|push)|-X\s*(POST|PUT|DELETE|PATCH)|>\s*[^&/]"
     # Signals, copies, in-place edits and scripted writes are not lookups.
     r"|\bkill\s|\bpkill\s|\bcp\s|\bsed\s+-i|\btee\s|\bmkdir\s|\btouch\s|\bchmod\s"
-    r"|\blaunchctl\s|open\([^)]*['\"][wa]b?['\"]|\.write_text\(|\.write\("
+    r"|\blaunchctl\s(?!\s*(?:list|print)(?![\w-]))|open\([^)]*['\"][wa]b?['\"]|\.write_text\(|\.write\("
     # Installs, environment setup, worktree setup and test runs are not lookups.
     r"|\bpip3?\s+install\b|\buv\s+(pip\s+install|add|sync|venv)\b|-m\s+(pip\s+install|venv|pytest)\b"
     r"|\b(npm|pnpm|yarn)\s+(install|i|ci|add)\b|\bbrew\s+install\b|(?:^|[;&|(]\s*|bin/)pytest\b|\bgit\s+worktree\s+add\b)"

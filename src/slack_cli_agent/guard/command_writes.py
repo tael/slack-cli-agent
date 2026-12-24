@@ -47,6 +47,13 @@ def _subcommand(args: list[str]) -> tuple[str, list[str]]:
     return (rest[0], rest[1:]) if rest else ("", [])
 
 
+def _git_writes(args: list[str]) -> bool:
+    name, rest = _subcommand(args)
+    if name == "stash" and rest[:1] in (["list"], ["show"]):
+        return False
+    return name in GIT_WRITES
+
+
 def bash_writes(command: str) -> bool:
     """True when the line commits, pushes, redirects to a file, removes or moves something."""
     for segment in hookkit.split_segments(hookkit.strip_heredocs(command)):
@@ -58,7 +65,7 @@ def bash_writes(command: str) -> bool:
         head, rest = parsed
         if head in WRITE_HEADS or (head == "sed" and any(a.startswith("-i") for a in rest)):
             return True
-        if head == "git" and _subcommand(rest)[0] in GIT_WRITES:
+        if head == "git" and _git_writes(rest):
             return True
     return False
 
