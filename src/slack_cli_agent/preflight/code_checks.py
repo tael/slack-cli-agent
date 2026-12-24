@@ -56,11 +56,13 @@ def _undefined_name_lines(tree: ast.AST) -> dict[str, int]:
 #: does not import the Slack SDK at module level: `Application.from_profile`
 #: imports `slack_sdk.WebClient` and the ingress connector imports
 #: `slack_sdk.socket_mode` inside the call, so both are listed explicitly.
+#: `claude_agent_sdk` is imported by the first claude call.
 CORE_BOOT_MODULES: tuple[str, ...] = (
     "slack_cli_agent.core.application",
     "slack_sdk",
     "slack_sdk.socket_mode",
     "slack_sdk.socket_mode.response",
+    "claude_agent_sdk",
 )
 
 

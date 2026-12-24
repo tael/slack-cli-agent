@@ -119,3 +119,14 @@ def test_standard_check_catches_missing_slack_sdk_as_unable_to_start(
     ]
     assert hits, [r.detail for r in report.results]
     assert report.bootable is False
+
+
+def test_a_missing_claude_sdk_is_a_fatal_finding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Checkout updates do not touch a bot's own venv, so a new dependency can be absent there."""
+    from slack_cli_agent.preflight.code_checks import CoreImportCheck
+
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)
+
+    result = CoreImportCheck().run(PreflightContext(profile=make_profile(tmp_path)))
+
+    assert not result.ok and "claude_agent_sdk" in result.detail
