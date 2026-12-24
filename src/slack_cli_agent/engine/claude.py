@@ -75,7 +75,7 @@ from .capability import (
 from .claude_interactive.engine_mixin import InteractiveTurnMixin
 from .claude_mcp_env import claude_mcp_servers as _claude_mcp_servers
 from .claude_mcp_env import split_mcp_secrets
-from .claude_result import event_list, result_event
+from .claude_result import event_list, main_model, result_event
 from .claude_sdk import SdkTurnMixin
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
@@ -808,7 +808,7 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
             )
 
         session_id = payload.get("session_id")
-        model_actual = _actual_model(payload)
+        model_actual = main_model(stdout) or _actual_model(payload)
         turns = payload.get("num_turns")
         usage = Usage.from_native(payload.get("usage"), _USAGE_KEY_MAP)
         model_usage = _model_usage(payload)
@@ -1020,7 +1020,7 @@ def _int_or_zero(value: Any) -> int:
 
 
 def _actual_model(payload: Mapping[str, Any]) -> str | None:
-    """The model that actually spent tokens this run.
+    """The model that ran, for output that holds the result event alone (see main_model).
 
     The result event carries no `model` key, only modelUsage -- a per-model
     usage table. A resumed session that switched models brings several, so the

@@ -36,6 +36,22 @@ def event_list(stdout: str) -> list[Any]:
     return [payload]
 
 
+def main_model(stdout: str) -> str | None:
+    """The model of the last main-thread assistant message; None when the output holds no such event.
+
+    A worker's message carries its parent tool call. A name in angle brackets
+    marks text the CLI wrote itself.
+    """
+    for event in reversed(event_list(stdout)):
+        if not isinstance(event, Mapping) or event.get("type") != "assistant" or event.get("parent_tool_use_id"):
+            continue
+        message = event.get("message")
+        model = message.get("model") if isinstance(message, Mapping) else None
+        if isinstance(model, str) and model and not model.startswith("<"):
+            return model
+    return None
+
+
 def background_tasks_pending(event: Mapping[str, Any]) -> bool | None:
     """Whether a background_tasks_changed event lists unfinished tasks; None for any other event."""
     if event.get("type") != "system" or event.get("subtype") != "background_tasks_changed":
