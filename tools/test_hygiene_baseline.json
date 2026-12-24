@@ -12,7 +12,7 @@
     "sleep": 2
   },
   "tests/unit/test_autosync_script.py": {
-    "subprocess": 7
+    "subprocess": 6
   },
   "tests/unit/test_blocked_literals.py": {
     "subprocess": 3

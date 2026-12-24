@@ -100,6 +100,10 @@ def _verdicts(tmp_path: Path, by_commit: dict[str, str]) -> str:
     return f"{script}"
 
 
+def _bash(script: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=120, env=env)
+
+
 def _run(
     tmp_path: Path,
     ops: Path,
@@ -117,9 +121,7 @@ def _run(
         "LAUNCHCTL": launchctl,
         "SYSTEMCTL": launchctl,
     }
-    return subprocess.run(
-        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
-    )
+    return _bash(ops / "scripts" / "autosync.sh", env)
 
 
 def _run_real_checks(tmp_path: Path, ops: Path, path: str) -> subprocess.CompletedProcess[str]:
@@ -131,9 +133,7 @@ def _run_real_checks(tmp_path: Path, ops: Path, path: str) -> subprocess.Complet
         "SYSTEMCTL": "true",
     }
 
-    return subprocess.run(
-        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
-    )
+    return _bash(ops / "scripts" / "autosync.sh", env)
 
 
 def _boot(bot: Path, head: str) -> None:
@@ -433,9 +433,8 @@ def _register_issue_manager(tmp_path: Path, checkout: Path) -> None:
     register = tools / "register-issue-manager.sh"
     register.write_text(REGISTER_ISSUE_MANAGER.read_text(encoding="utf-8"), encoding="utf-8")
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "SCA_HOST_ALIAS": "host-1"}
-    done = subprocess.run(
-        ["bash", str(register), "--print"], env=env, capture_output=True, text=True, timeout=30, check=True
-    )
+    done = _bash(register, env, "--print")
+    assert done.returncode == 0, done.stderr
     unit = tmp_path / (
         "Library/LaunchAgents/local.sca-issue-manager.plist"
         if sys.platform == "darwin"
@@ -503,7 +502,7 @@ def test_on_linux_autosync_registers_in_the_scope_of_the_user(
     )
     env = {"HOME": str(tmp_path), "PATH": f"{bindir}:/usr/bin:/bin"}
 
-    done = subprocess.run(["bash", str(register)], env=env, capture_output=True, text=True, timeout=30)
+    done = _bash(register, env)
 
     assert done.returncode == 0, done.stdout + done.stderr
     service = (tmp_path / unit_dir if unit_dir else system_dir) / "sca-autosync.service"
