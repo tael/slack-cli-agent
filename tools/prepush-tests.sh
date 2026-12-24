@@ -193,6 +193,11 @@ if [ "${#selected[@]}" -gt 0 ]; then
     UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" \
       SCA_TEST_TIME_FACTOR="${SCA_TEST_TIME_FACTOR:-5}" run_limited "$tmp/tools/checks.sh" test-fast "${selected[@]}"
   ) || test_status=$?
+  # pytest exits 5 when it runs nothing: every selected test is marked slow, which CI runs.
+  if [ "$test_status" -eq 5 ]; then
+    echo >&2 "prepush-tests: 고른 시험이 전부 slow 라 실행한 것이 없다. CI 가 돌린다"
+    test_status=0
+  fi
 fi
 
 static_status=0

@@ -499,6 +499,32 @@ def test_the_default_push_gate_runs_static_checks_and_only_the_related_tests(tmp
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize(("pytest_status", "gate_status"), [(5, 0), (1, 1)])
+@pytest.mark.slow
+def test_the_default_push_gate_passes_a_selection_with_only_slow_tests(
+    tmp_path: Path, pytest_status: int, gate_status: int
+) -> None:
+    repo = _gate_repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _commit_change(repo, "tests/unit/test_slow_only.py", "import json\n")
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text('#!/bin/sh\nexec "$REAL_PYTHON" "$@"\n', encoding="utf-8")
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    # pytest exits 5 when the marker filter deselects every collected test.
+    uv.write_text(
+        uv.read_text(encoding="utf-8").replace(
+            "exit 0\n", f'case "$*" in *"pytest -q"*) exit {pytest_status};; esac\nexit 0\n'
+        ),
+        encoding="utf-8",
+    )
+    env = _env(bindir, log)
+    env["REAL_PYTHON"] = sys.executable
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == gate_status, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 @pytest.mark.slow
 def test_the_default_push_gate_never_rewrites_the_branch(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
