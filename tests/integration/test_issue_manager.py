@@ -304,6 +304,22 @@ def test_lost_claim_kills_the_whole_group(manager: im.Manager, repo: FakeRepo, w
     assert holds(issue) == "im-other" and not marks(issue)
 
 
+def test_a_run_that_released_its_own_claim_counts_as_a_failure(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = repo.add(1)
+    (world.fake / "hang").write_text("exec sleep 100\n")
+
+    def let_go() -> None:
+        if owner_report.WIP_LABEL in issue.labels:
+            issue.say("<!-- sca-release: im-box -->")
+            issue.labels.discard(owner_report.WIP_LABEL)
+
+    world.on_wait = let_go
+    manager.round()
+    assert len(marks(issue)) == 1
+
+
 def test_renewal_failing_for_25_minutes_stops_the_run(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     issue = repo.add(1)
     (world.fake / "hang").write_text("exec sleep 100\n")
@@ -604,7 +620,8 @@ def test_launch_agent_is_printed_without_registering(tmp_path: Path) -> None:
     assert plist["ExitTimeOut"] > im.GRACE_SEC
     env = plist["EnvironmentVariables"]
     assert f"{tmp_path}/.local/bin" in env["PATH"] and env["SCA_HOST_ALIAS"] == "box"
-    assert plist["ProgramArguments"][-1].endswith("tools/issue_manager.py")
+    # The tool imports the package, whose dependencies only the checkout's environment has.
+    assert plist["ProgramArguments"] == [f"{REPO_ROOT}/.venv/bin/python", f"{REPO_ROOT}/tools/issue_manager.py"]
     assert not (tmp_path / "Library").exists()
     if shutil.which("plutil"):
         path = tmp_path / "x.plist"
@@ -616,6 +633,7 @@ def test_systemd_unit_restarts_always(tmp_path: Path) -> None:
     done = register(tmp_path, "Linux", SCA_HOST_ALIAS="box")
     assert done.returncode == 0, done.stderr
     assert "Restart=always" in done.stdout and "SCA_HOST_ALIAS=box" in done.stdout
+    assert f"ExecStart={REPO_ROOT}/.venv/bin/python {REPO_ROOT}/tools/issue_manager.py" in done.stdout
     assert not (tmp_path / ".config").exists()
 
 

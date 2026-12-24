@@ -66,16 +66,16 @@
 
 ## 8. 이슈 매니저
 
-동작 규칙은 [WORKFLOW.md](../WORKFLOW.md) 의 "이슈 매니저" 절이다. 그 장비의 운영 체크아웃에서 돌린다. `gh` 로그인과 `claude` 로그인이 되어 있어야 한다.
+동작 규칙은 [WORKFLOW.md](../WORKFLOW.md)의 "이슈 매니저" 절을 따른다. 해당 장비의 운영 체크아웃에서 실행하며, `gh` 로그인과 `claude` 로그인이 완료되어 있어야 한다.
 
-- 예행: `python3 tools/issue_manager.py --dry-run` 은 고를 순서만 출력하고 아무것도 바꾸지 않는다. `--once` 는 1회차만 돈다
-- 설치: `SCA_HOST_ALIAS=<별칭> tools/register-issue-manager.sh`. 별칭은 `host:` 라벨로 공개되므로 컴퓨터 이름을 쓰지 않는다. `--print` 는 설정 파일만 출력한다
-- 리눅스는 systemd user 서비스다. 로그인하지 않아도 돌게 하려면 `loginctl enable-linger` 를 켠다
-- 중지(맥): `launchctl bootout gui/$(id -u)/local.sca-issue-manager` 뒤 `~/Library/LaunchAgents/local.sca-issue-manager.plist` 를 지운다
-- 중지(리눅스): `systemctl --user disable --now sca-issue-manager.service`
-- 오래 쓰지 않을 때는 `~/.local/state/sca/issue_manager/round.json` 도 지운다. 남아 있으면 소유자 보고가 `[멈춤 의심]` 을 한 번 낸다
-- 중지해도 맡은 이슈는 release 하지 않는다. 다시 띄우면 이어서 하고, 띄우지 않으면 30분 뒤 다른 장비가 맡을 수 있다
-- 상태 확인(맥): `launchctl print gui/$(id -u)/local.sca-issue-manager`, 리눅스는 `systemctl --user status sca-issue-manager`
-- 로그: 맥 `~/Library/Logs/sca-issue-manager.log`, 리눅스 `journalctl --user -u sca-issue-manager`. Claude 출력은 `~/.local/state/sca/issue_manager/logs/`, 워크트리는 같은 디렉터리의 `worktrees/` 에 남는다. 둘 다 자동으로 지우지 않는다
-- 코드 갱신: 운영 체크아웃의 HEAD 가 바뀌면 회차 경계에서 스스로 끝나고 감독이 새 코드로 띄운다
-- 연습: 연습 저장소를 clone 한 체크아웃에서 `SCA_GH_REPO=<OWNER/NAME>` 과 `--state-dir <다른 디렉터리>` 를 주고 `--once` 로 돌린다
+- 사전 확인: `.venv/bin/python tools/issue_manager.py --dry-run`은 선정 순서만 출력하고 상태를 변경하지 않는다. `--once` 옵션은 1회차만 실행한다
+- 설치: `SCA_HOST_ALIAS=<별칭> tools/register-issue-manager.sh`를 실행한다. 별칭은 `host:` 라벨로 공개되므로 컴퓨터 이름은 사용하지 않는다. `--print` 옵션은 설정 파일만 출력한다
+- 리눅스에서는 systemd user 서비스로 동작한다. 로그인하지 않은 상태에서도 실행되도록 하려면 `loginctl enable-linger`를 활성화한다
+- 중지(맥): `launchctl bootout gui/$(id -u)/local.sca-issue-manager`를 실행한 뒤 `~/Library/LaunchAgents/local.sca-issue-manager.plist`를 삭제한다
+- 중지(리눅스): `systemctl --user disable --now sca-issue-manager.service`를 실행한다
+- 장기간 사용하지 않을 때는 `~/.local/state/sca/issue_manager/round.json`도 삭제한다. 해당 파일이 남아 있으면 소유자 보고에 `[멈춤 의심]`이 1회 출력된다
+- 서비스를 중지해도 할당받은 이슈는 release하지 않는다. 다시 시작하면 이어서 처리하며, 시작하지 않으면 30분 뒤 다른 장비가 할당받을 수 있다
+- 상태 확인: 맥은 `launchctl print gui/$(id -u)/local.sca-issue-manager`, 리눅스는 `systemctl --user status sca-issue-manager`로 확인한다
+- 로그: 맥은 `~/Library/Logs/sca-issue-manager.log`, 리눅스는 `journalctl --user -u sca-issue-manager`에서 확인한다. Claude 출력은 `~/.local/state/sca/issue_manager/logs/`에, 워크트리는 같은 디렉터리의 `worktrees/`에 저장한다. 모두 자동으로 삭제하지 않는다
+- 코드 갱신: 운영 체크아웃의 HEAD가 변경되면 회차 경계에서 종료되고, 서비스 관리자가 새 코드로 다시 시작한다
+- 연습 실행: 연습 저장소를 clone한 체크아웃에서 `SCA_GH_REPO=<OWNER/NAME>`과 `--state-dir <다른 디렉터리>`를 지정해 `--once`로 실행한다

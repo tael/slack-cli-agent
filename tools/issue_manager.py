@@ -538,7 +538,7 @@ class Manager:
             self._release(number, "")
         elif BLOCKED in labels:
             self._release(number, NEXT_BLOCKED)
-        elif run.end == "lost":
+        elif run.end == "lost" and WIP_LABEL in labels:
             log.warning("이슈 #%s 는 더 이상 이 세션의 것이 아니다", number)
             self._held = None
         elif run.end == "renew_dead":
@@ -553,7 +553,8 @@ class Manager:
             log.info("이슈 #%s 는 PR 머지를 기다린다", number)
             self._release(number, NEXT_PR)
             return
-        category = {"timeout": "시간 초과"}.get(run.end, "실행 오류" if run.returncode else "미종결")
+        exited = "실행 오류" if run.returncode else "미종결"
+        category = {"timeout": "시간 초과", "lost": "스스로 해제"}.get(run.end, exited)
         self._fail(number, category)
 
     def _raise_if_interrupted(self, run: Run) -> None:

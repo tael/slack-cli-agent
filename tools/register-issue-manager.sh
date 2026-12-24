@@ -9,6 +9,8 @@
 set -euo pipefail
 CO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$CO/tools/issue_manager.py"
+# The tool imports the package, whose dependencies only this environment has.
+PYTHON="$CO/.venv/bin/python"
 ALIAS="${SCA_HOST_ALIAS:-}"
 GH_REPO_OVERRIDE="${SCA_GH_REPO:-}"
 PRINT=0
@@ -28,7 +30,7 @@ plist() {
 <dict>
   <key>Label</key><string>local.sca-issue-manager</string>
   <key>ProgramArguments</key>
-  <array><string>/usr/bin/env</string><string>python3</string><string>$SCRIPT</string></array>
+  <array><string>$PYTHON</string><string>$SCRIPT</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
@@ -61,7 +63,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=SCA_HOST_ALIAS=$ALIAS
 Environment=SCA_GH_REPO=$GH_REPO_OVERRIDE
 WorkingDirectory=$CO
-ExecStart=/usr/bin/env python3 $SCRIPT
+ExecStart=$PYTHON $SCRIPT
 Restart=always
 RestartSec=30
 # TERM goes to the daemon alone, which ends its child; leftovers are killed afterwards.
@@ -72,6 +74,11 @@ TimeoutStopSec=180
 WantedBy=default.target
 EOF
 }
+
+if [ "$PRINT" = 0 ] && ! [ -x "$PYTHON" ]; then
+  echo "$PYTHON 이 없다. 이 체크아웃에서 uv sync 를 먼저 돌린다" >&2
+  exit 1
+fi
 
 if [ "$(uname)" = "Darwin" ]; then
   if [ "$PRINT" = 1 ]; then plist; exit 0; fi
