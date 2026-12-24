@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from identity_support import fake_identity
 from job_queue_support import FakeJobQueue
-from pipeline_support import let_delegate
+from pipeline_support import let_delegate, swap
 from test_engine import FakeCompleted, RecordingEngine, claude_profile, pass_policy, request
 from test_ingress import (
     FakeWebClient,
@@ -108,7 +108,7 @@ class TestIngressStart:
 
 def _pipeline(tmp_path: Path, channels: dict[str, ChannelConfig] | None, **knobs: Any) -> Any:
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path, channels=channels)
-    pipeline._plan_gate_responses = knobs.get("gate", 3)
+    swap(pipeline, plan_gate_responses=knobs.get("gate", 3))
     pipeline._intake_ack = knobs.get("on", True)
     if knobs.get("delegates", True):
         let_delegate(pipeline)

@@ -12,7 +12,8 @@ import pytest
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.agent_definition import AgentDefinition
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.pipeline_env import EngineEnvMixin
+from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
+from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import hookkit, main_direct
 from slack_cli_agent.guard.pretool import dispatch, main_direct_guard
@@ -30,10 +31,9 @@ TOOLS = ToolSelection.from_names(
 
 
 def _env(tier: str, enabled: bool = True) -> dict[str, str]:
-    stage: Any = SimpleNamespace(
-        _main_direct_reads=enabled, _engine=SimpleNamespace(has_subagents=lambda: True), _workers=lambda: WORKERS,
-    )
-    return EngineEnvMixin._delegation_env(stage, TOOLS, tier)
+    engine: Any = SimpleNamespace(has_subagents=lambda: True, agent_table=lambda: WORKERS)
+    flow = TurnFlow(engine, ProfileFacts(default_workdir=Path()), PlanOptions(main_direct_reads=enabled), None)
+    return flow.delegation_env(TOOLS, tier)
 
 
 def _verdict(tool: str, env: dict[str, str], tool_input: dict[str, str]) -> hookkit.GuardResult | None:

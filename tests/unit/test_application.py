@@ -1060,14 +1060,14 @@ class TestFigurativeCorrectionGuardConnection:
 
         app = Application.from_profile(
             write_profile(tmp_path, settings={"figurative_check": True}), client=FakeSlackClient())
-        make_env = app.pipeline()._figurative_env
+        make_env = app.pipeline()._env._figurative_env
         assert make_env is not None
         first, second = make_env(None), make_env(None)
         assert first[MODE_ENV] == "work" and first[OUT_ENV] != second[OUT_ENV]
 
     def test_no_stop_hook_correction_when_correction_is_off(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._figurative_env is None
+        assert app.pipeline()._env._figurative_env is None
 
     def test_default_value_is_off_so_body_is_not_changed(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
@@ -1090,7 +1090,7 @@ class TestPeoplePresentTogetherConnection:
 
     def test_pipeline_receives_extractor(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._participants is not None
+        assert app.pipeline()._people._participants is not None
 
     def test_the_linked_thread_extractor_attaches_to_the_pipeline(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())

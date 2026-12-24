@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from ..slack.origin_alive import OriginAliveChecker
     from .ack_claims import AckClaims
     from .context import RequestContext
+    from .pipeline_flow import TurnFlow
     from .pipeline_ports import AccessPolicyPort, ChannelLookupPort, PublisherPort
     from .turn_state import _Turn
 
@@ -53,6 +54,7 @@ class IntakeAckStageMixin:
     _ack_claims: AckClaims | None
     _channels: ChannelLookupPort
     _engine: Engine
+    _flow: TurnFlow
     _intake_ack: bool
     _intake_ack_after_sec: float
     _intake_ack_poll_sec: float
@@ -62,19 +64,12 @@ class IntakeAckStageMixin:
     _transcript_file: Callable[[str, str, Path | None], Path | None] | None
     _publisher: PublisherPort
 
-    def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
-        raise NotImplementedError
-
     if TYPE_CHECKING:
         def _restricted_bot(self, principal: Principal, from_bot: bool) -> bool: ...
 
         def _tools(
             self, principal: Principal, prompt: str, config: ChannelConfig | None, *, from_bot: bool = False,
         ) -> ToolSelection: ...
-
-        def _short_call_kind(self, ctx: RequestContext) -> str: ...
-
-        def _ack_sources(self, tools: ToolSelection) -> list[str]: ...
 
     def _turn_basis(self, ctx: RequestContext) -> TurnBasis:
         """Who asks, the tier, the tools and whether the turn can delegate.
@@ -102,7 +97,7 @@ class IntakeAckStageMixin:
         Reads and posts nothing, so it can run in a process that only receives events.
         """
         basis = self._turn_basis(ctx)
-        if self._short_call_kind(ctx) or not self._intake_ack_applies(basis.tier, basis.config, basis.delegation):
+        if self._flow.short_call_kind(ctx) or not self._intake_ack_applies(basis.tier, basis.config, basis.delegation):
             return None
         rich = channel_is_rich(basis.config)
         flat = reply_is_flat(basis.config, ctx.ts, ctx.thread_ts)
@@ -126,7 +121,7 @@ class IntakeAckStageMixin:
             transcript=transcript, read_main=self._main_ack_applies(tier, config, delegation),
             post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
             start=turn.start, now=self._now, poll_sec=self._intake_ack_poll_sec,
-            sources=self._ack_sources(turn.tools),
+            sources=self._flow.ack_sources(turn.tools),
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
             claims=self._ack_claims.for_request(ctx.channel, ctx.ts) if self._ack_claims is not None else None,
             origin_at=_slack_ts(ctx.ts),
@@ -140,7 +135,7 @@ class IntakeAckStageMixin:
         """Whether a turn opens an ack: a delegating turn on the work flow, where the channel allows it."""
         return bool(
             self._intake_ack and (config is None or config.intake_ack)
-            and delegation and self._plan_flow_on(tier, config)
+            and delegation and self._flow.applies(tier, config)
         )
 
     def _main_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:

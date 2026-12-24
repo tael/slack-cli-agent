@@ -16,7 +16,7 @@ from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.config.channel import trusted_delegate_checker
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.core.context import RequestContext, queue_absorbed_targets
-from slack_cli_agent.core.pipeline_env import EngineEnvMixin
+from slack_cli_agent.core.pipeline_env import EngineEnv
 from slack_cli_agent.core.ports import HandleOutcome
 from slack_cli_agent.core.steering import SteeringIntake, SteeringPorts
 from slack_cli_agent.guard import steering
@@ -312,24 +312,26 @@ class TestHook:
 
 
 class TestTierIsNotRaised:
-    class _Env(EngineEnvMixin):
-        def __init__(self, steer_dir: Path | None) -> None:
-            self._steering_dir = steer_dir
+    @staticmethod
+    def _env(steer_dir: Path | None) -> EngineEnv:
+        env = EngineEnv.__new__(EngineEnv)
+        env._steering_dir = steer_dir
+        return env
 
     def test_env_names_the_inbox_only_for_steerable_tiers_inside_a_claim(self, tmp_path: Path) -> None:
-        pipeline = self._Env(tmp_path)
+        env = self._env(tmp_path)
         job = Job(id=9, context=msg("1.0"), attempts=1, created_at=0.0, lease="l")
 
-        assert pipeline._steering_env("owner") == {}
+        assert env._steering_env("owner") == {}
         with holding_claim(job):
-            assert pipeline._steering_env("owner") == {
+            assert env._steering_env("owner") == {
                 "SCA_STEERING_INBOX": str(steering.inbox_file(tmp_path, 9)),
             }
-            assert pipeline._steering_env("owner_trusted")
-            assert pipeline._steering_env("delegated")
-            assert pipeline._steering_env("read") == {}
-            assert pipeline._steering_env("operator") == {}
-            assert self._Env(None)._steering_env("owner") == {}
+            assert env._steering_env("owner_trusted")
+            assert env._steering_env("delegated")
+            assert env._steering_env("read") == {}
+            assert env._steering_env("operator") == {}
+            assert self._env(None)._steering_env("owner") == {}
         assert current_fence() is None
 
     def test_recording_a_message_leaves_the_running_turns_tier_unchanged(self, database, tmp_path: Path) -> None:

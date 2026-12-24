@@ -193,7 +193,7 @@ class TestPipeline:
             calls.append((engine, session, workdir))
             return transcript
 
-        pipeline._plan_gate_responses = 3
+        swap(pipeline, plan_gate_responses=3)
         if delegates:
             let_delegate(pipeline)
         pipeline._intake_ack = on

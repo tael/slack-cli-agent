@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.engine.transcript import (
@@ -524,7 +525,7 @@ class Test_pipeline_stage_spans:
             responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
             request_timing=RequestTimingCalculator(lambda engine: reader),
         )
-        pipeline._stage_spans = _Publisher()
+        swap(pipeline, stage_spans=_Publisher())
         pipeline.handle(make_ctx())
         assert len(calls) == 1
         assert calls[0][2] == deps["audit"].records[-1]["stage_sec"]

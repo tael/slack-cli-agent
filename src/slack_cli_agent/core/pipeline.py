@@ -50,7 +50,6 @@ from ..prompt.sections import (
     is_silent,
     silent_reason,
 )
-from ..reliability.restart import OWNER_TURN_ENV
 from ..routing.workflow_router import ThreadContext, route
 from ..session.manager import (
     SYSTEM_PROMPT_RESET_REASON,
@@ -64,7 +63,7 @@ from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import AutoResume, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
 from .context import RequestContext
-from .errors import ConfigError, PartialPostError
+from .errors import PartialPostError
 from .failure_notice import failure_notice
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
@@ -86,14 +85,14 @@ from .pipeline_deps import (
     TurnPolicy,
     WatchPorts,
 )
-from .pipeline_env import EngineEnvMixin
+from .pipeline_env import EngineEnv, EnvShared, advisor_model
 from .pipeline_finish import FinishOutcomes, shows_failure
 from .pipeline_finish_review import FinishReview
+from .pipeline_flow import TurnFlow, workers_of
 from .pipeline_footer import TurnInspector
 from .pipeline_greeting import GreetingStageMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_ports import (
-    AdvisorEngine,
     AuditPort,
     ElapsedFooterPublisher,
     FingerprintComposer,
@@ -115,6 +114,7 @@ from .pipeline_slow import first_reaction_sec, queue_wait_sec, slow_request_meta
 from .pipeline_warm import WarmStageMixin
 from .pipeline_watch import WatchFollowUp
 from .ports import HandleOutcome
+from .present_people import PresentPeople
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .timeout_retry import RetryPolicy
@@ -166,7 +166,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
 
 
 class RequestPipeline(
-    EngineEnvMixin, IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
+    IntakeAckStageMixin, WarmStageMixin, GreetingStageMixin,
 ):
     def __init__(
         self,
@@ -190,8 +190,6 @@ class RequestPipeline(
         self._session_turns = SessionTurnLocks()
         self._greeting, self._greeting_replies = policy.greeting, {}
         self._post_corrector = policy.post_corrector
-        self._figurative_env = policy.figurative_env
-        self._pending_ledger, self._payment_guard_env = policy.pending_ledger, policy.payment_guard_env
         self._auto_resume = policy.auto_resume or AutoResume.disabled()
         self._retry = RetryPolicy(policy.request_timeout_sec, core.session_manager)
         self._spawn = seams.spawn or _spawn_daemon
@@ -218,9 +216,7 @@ class RequestPipeline(
         self._name_resolver = people.name_resolver
         self._asker_is_bot = people.asker_is_bot
         self._owner_elapsed_footer = facts.owner_elapsed_footer
-        self._plan_gate_responses = plan.plan_gate_responses
         self._main_direct_reads = plan.main_direct_reads
-        self._plan_skills_dir = plan.plan_skills_dir
         self._transcript_file = plan.transcript_file
         self._intake_ack = ack.intake_ack
         self._intake_ack_after_sec = ack.intake_ack_after_sec
@@ -234,7 +230,6 @@ class RequestPipeline(
         self._other_bot_names = tuple(facts.other_bot_names)
         self._blocked_selfheal = inspect.blocked_selfheal
         self._command_fail_notify = inspect.command_fail_notify
-        self._participants = people.participants
         self._linked_threads = people.linked_threads
         self._origin_alive = delivery.origin_alive
         self._tool_post_merger = delivery.tool_post_merger
@@ -248,9 +243,13 @@ class RequestPipeline(
         self._now = seams.now
         self._monotonic = seams.monotonic
         self._awaiting = delivery.awaiting
-        self._restart_env = dict(facts.restart_env or {})
-        self._steering_dir = facts.steering_dir
         self._transcriber = delivery.transcriber
+        self._people = PresentPeople(people.participants, seams.monotonic)
+        self._flow = TurnFlow(core.engine, facts, plan, delivery.awaiting)
+        self._env = EngineEnv(
+            core=core, facts=facts, policy=policy,
+            shared=EnvShared(flow=self._flow, name_resolver=people.name_resolver, stage_spans=records.stage_spans),
+        )
         self._origin = OriginCheck(delivery.origin_alive, seams.monotonic)
         self._reply = ReplyStage(
             core=core, facts=facts, people=people, delivery=delivery,
@@ -370,7 +369,7 @@ class RequestPipeline(
         _answer_posted.set(False)
         if (skipped := self._reply.skip_absorbed(ctx)) is not None:
             return skipped
-        self._prefetch_people(ctx)
+        self._people.prefetch(ctx)
         if (greeted := self._greet(ctx)) is not None:
             return greeted
         turn = self._prepare(ctx)
@@ -405,7 +404,8 @@ class RequestPipeline(
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
-        principal, config, tier, tools, delegation = self._turn_basis(ctx)
+        basis = self._turn_basis(ctx)
+        principal, config, tier, tools, delegation = basis
         model = self._access.model_for(principal)
         effort = self._access.effort_for(principal, ctx.text)
         stages.mark("turn_basis")
@@ -498,26 +498,10 @@ class RequestPipeline(
             # turn_env names a `channel` key gets this turn's channel as env,
             # and one naming `turn_id` gets this turn's key for its audit row.
             turn_context={"channel": ctx.channel, "turn_id": f"{ctx.channel}:{ctx.ts}"},
-            engine_env={
-                # Owner turns only: knowing the marker path is what lets a
-                # turn ask for a restart, so another grade or a delegated turn
-                # never gets it.
-                **(
-                    {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
-                    if principal.trust is TrustLevel.OWNER and not principal.delegated
-                    else {}
-                ),
-                **self._engine_env(
-                    ctx.channel, config, tier,
-                    advisor_active=self._advisor_active(ctx, principal, config, delegation),
-                ),
-                **self._flow_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools, tier),
-                **self._verify_cap_env(tier), **self._steering_env(tier),
-                **(self._figurative_env(config) if self._figurative_env is not None else {}),
-                # The marker's second line, so the worker can tell the turn
-                # that asked for a restart (reliability/restart.py).
-                **self._request_env(ctx, start),
-            },
+            engine_env=self._env.for_turn(
+                ctx, basis._replace(tools=tools), resume=decision.resume, start=start,
+                advisor_active=self._advisor_active(ctx, principal, config, delegation),
+            ),
         )
         # Counted rather than derived: the reset is the only trace a broken
         # resume leaves, and without it nothing can say how often context is
@@ -1237,7 +1221,7 @@ class RequestPipeline(
                 self._light_workdir_for(config, principal) is None
                 and _domain_applies(config.workdir if config else None, Path.home())
             ),
-            people=() if stable else self._present_people(ctx),
+            people=() if stable else self._people.present(ctx),
             files=ctx.files,
             missed_files=ctx.missed_files,
             watch_run_id=run_id,
@@ -1250,24 +1234,13 @@ class RequestPipeline(
             turn_reads_only=reach[0],
             turn_acting_tools=reach[1],
             delegation=delegation,
-            workers=self._worker_names() if delegation else (),
+            workers=tuple(workers_of(self._engine)) if delegation else (),
             main_ack=self._main_ack_applies(tier, config, delegation),
             owner_top_level=self._reply.owner_top_level(ctx, principal),
             request_header=request_header,
             session_header=session_header,
             request_excerpts=excerpts,
         )
-
-    def _advisor_model(self) -> str:
-        """The advisor model of the engine this turn runs on; "" when it has
-        none or the engine is a test double without the method."""
-        engine = self._engine
-        if not isinstance(engine, AdvisorEngine):
-            return ""
-        try:
-            return str(engine.advisor_model() or "")
-        except (AttributeError, ConfigError):
-            return ""
 
     def _advisor_active(
         self, ctx: RequestContext, principal: Principal, config: ChannelConfig | None,
@@ -1278,7 +1251,7 @@ class RequestPipeline(
         the speaker is the owner or a channel operator. AdvisorSection and the
         Stop hook's ADVISOR_ACTIVE both read this one judgment, so the prompt
         never asks for a call the hook does not check, or the reverse."""
-        if not (delegation and advisor_enabled(config) and self._advisor_model()):
+        if not (delegation and advisor_enabled(config) and advisor_model(self._engine)):
             return False
         if principal.trust is TrustLevel.OWNER or principal.delegated:
             return True

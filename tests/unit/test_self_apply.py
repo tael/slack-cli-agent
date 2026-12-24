@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pipeline_support import swap
 from test_supervisor import fake_env
 
 from slack_cli_agent.reliability.restart import ApplyRequest
@@ -107,7 +108,7 @@ def test_pipeline_merges_guard_environment_into_engine_environment(tmp_path: Pat
     from test_pipeline import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-    pipeline._restart_env = {"RESTART_GUARD_MARKER": "/s/apply-request"}
+    swap(pipeline, restart_env={"RESTART_GUARD_MARKER": "/s/apply-request"})
     pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
     env = deps["runner"].calls[0].engine_env
     assert env["RESTART_GUARD_MARKER"] == "/s/apply-request"
@@ -120,7 +121,7 @@ def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
     from test_pipeline import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-    pipeline._restart_env = {"RESTART_GUARD_MARKER": "/s/apply-request"}
+    swap(pipeline, restart_env={"RESTART_GUARD_MARKER": "/s/apply-request"})
     pipeline.handle(make_ctx(channel="C1", user="U1"))
     env = deps["runner"].calls[0].engine_env
     assert "RESTART_GUARD_MARKER" not in env

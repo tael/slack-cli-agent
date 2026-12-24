@@ -6,13 +6,19 @@ from typing import Any
 
 from slack_cli_agent.core.origin_probe import OriginCheck
 from slack_cli_agent.core.pipeline import RequestPipeline
+from slack_cli_agent.core.pipeline_env import EngineEnv
 from slack_cli_agent.core.pipeline_finish import FinishOutcomes
 from slack_cli_agent.core.pipeline_finish_review import FinishReview
+from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.core.pipeline_footer import TurnInspector
 from slack_cli_agent.core.pipeline_reply import ReplyStage
 from slack_cli_agent.core.pipeline_watch import WatchFollowUp
+from slack_cli_agent.core.present_people import PresentPeople
 
-STAGES = (FinishOutcomes, FinishReview, OriginCheck, ReplyStage, TurnInspector, WatchFollowUp)
+STAGES = (
+    EngineEnv, FinishOutcomes, FinishReview, OriginCheck, PresentPeople, ReplyStage, TurnFlow, TurnInspector,
+    WatchFollowUp,
+)
 
 
 def swap(pipeline: RequestPipeline, **parts: Any) -> None:

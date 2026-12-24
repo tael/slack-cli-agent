@@ -22,16 +22,16 @@ def test_the_same_turn_reads_the_thread_once(tmp_path: Any) -> None:
     calls: list[tuple[str, str]] = []
     pipeline = _pipeline(tmp_path, calls, [100.0])
     ctx = make_ctx()
-    assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
-    assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+    assert pipeline._people.present(ctx) == (("갑", "<@U1>"),)
+    assert pipeline._people.present(ctx) == (("갑", "<@U1>"),)
     assert len(calls) == 1
 
 
 def test_another_message_of_the_same_thread_reads_again(tmp_path: Any) -> None:
     calls: list[tuple[str, str]] = []
     pipeline = _pipeline(tmp_path, calls, [100.0])
-    pipeline._present_people(make_ctx(ts="1700000001.000100"))
-    pipeline._present_people(make_ctx(ts="1700000002.000100", thread_ts="1700000001.000100"))
+    pipeline._people.present(make_ctx(ts="1700000001.000100"))
+    pipeline._people.present(make_ctx(ts="1700000002.000100", thread_ts="1700000001.000100"))
     assert len(calls) == 2
 
 
@@ -40,9 +40,9 @@ def test_the_same_message_reads_again_once_the_turn_is_long_over(tmp_path: Any) 
     clock = [100.0]
     pipeline = _pipeline(tmp_path, calls, clock)
     ctx = make_ctx()
-    pipeline._present_people(ctx)
+    pipeline._people.present(ctx)
     clock[0] += 60.0
-    pipeline._present_people(ctx)
+    pipeline._people.present(ctx)
     assert len(calls) == 2
 
 
@@ -57,8 +57,8 @@ def test_a_failed_lookup_is_not_remembered(tmp_path: Any) -> None:
 
     pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
     ctx = make_ctx()
-    assert pipeline._present_people(ctx) == ()
-    assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+    assert pipeline._people.present(ctx) == ()
+    assert pipeline._people.present(ctx) == (("갑", "<@U1>"),)
 
 
 class TestPrefetchAtTurnStart:
@@ -75,9 +75,9 @@ class TestPrefetchAtTurnStart:
 
         pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
         ctx = make_ctx()
-        pipeline._prefetch_people(ctx)
+        pipeline._people.prefetch(ctx)
         threading.Timer(0.2, gate.set).start()
-        assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+        assert pipeline._people.present(ctx) == (("갑", "<@U1>"),)
         assert len(calls) == 1
         assert calls[0] != threading.main_thread().name
 
@@ -92,9 +92,9 @@ class TestPrefetchAtTurnStart:
 
         pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
         ctx = make_ctx()
-        pipeline._prefetch_people(ctx)
-        assert pipeline._present_people(ctx) == ()
-        assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+        pipeline._people.prefetch(ctx)
+        assert pipeline._people.present(ctx) == ()
+        assert pipeline._people.present(ctx) == (("갑", "<@U1>"),)
 
     def test_a_turn_reads_the_thread_once_from_start_to_prompt(self, tmp_path: Any) -> None:
         calls: list[str] = []

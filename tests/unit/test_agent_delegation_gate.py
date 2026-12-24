@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_support import swap
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel, TurnTier
 from slack_cli_agent.auth.tools import ToolPolicy
@@ -138,7 +139,7 @@ def _run_owner_turn(
     pipeline, deps = build_pipeline(
         responses=[ok_response()], tmp_path=tmp_path, tool_policy=policy, composer=composer,
     )
-    pipeline._plan_gate_responses = 3
+    swap(pipeline, plan_gate_responses=3)
     pipeline._engine.subagents = subagents
     pipeline.handle(make_ctx(channel="C1", user="UOWNER", ts="1700000001.000100",
                              thread_ts="1700000001.000100"))

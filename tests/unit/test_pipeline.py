@@ -3166,10 +3166,10 @@ class TestRequestValueHeaderBlock:
 
 
 def test_owner_turn_bundles_review_block_into_one() -> None:
-    from slack_cli_agent.core.pipeline import RequestPipeline
+    from slack_cli_agent.core.pipeline_env import EngineEnv
     from slack_cli_agent.guard.finish_review import VERIFY_MAX_BLOCKS_ENV
 
-    env = RequestPipeline.__new__(RequestPipeline)._verify_cap_env
+    env = EngineEnv.__new__(EngineEnv)._verify_cap_env
     assert env( "owner_trusted") == {VERIFY_MAX_BLOCKS_ENV: "1"}
     assert env("owner") == {VERIFY_MAX_BLOCKS_ENV: "1"}
     assert env("read") == {} and env("delegated") == {}

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from slack_cli_agent.core.pipeline_env import EngineEnvMixin
+from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
+from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook, pending_ledger, prompt_start, short_call
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
@@ -73,10 +75,10 @@ def test_hook_tells_only_a_complaint_to_answer_directly(
     assert (short_call.FEEDBACK_CONTEXT[:8] in capsys.readouterr().out) is has_context
 
 
-def _pipeline(awaiting: bool) -> Any:
-    fake: Any = SimpleNamespace(_call_names=NAMES, _awaiting=SimpleNamespace(is_awaiting=lambda *_: awaiting))
-    fake._short_call_kind = lambda ctx: EngineEnvMixin._short_call_kind(fake, ctx)
-    return fake
+def _flow(awaiting: bool) -> TurnFlow:
+    engine: Any = SimpleNamespace()
+    port: Any = SimpleNamespace(is_awaiting=lambda *_: awaiting)
+    return TurnFlow(engine, ProfileFacts(default_workdir=Path(), call_names=NAMES), PlanOptions(), port)
 
 
 @pytest.mark.parametrize(("text", "awaiting", "files", "expected"), [
@@ -88,7 +90,7 @@ def _pipeline(awaiting: bool) -> Any:
 ])
 def test_pipeline_short_call_env(text: str, awaiting: bool, files: tuple[str, ...], expected: dict[str, str]) -> None:
     ctx: Any = SimpleNamespace(text=text, files=files, channel="D1", thread_ts="1.0")
-    assert EngineEnvMixin._short_call_env(_pipeline(awaiting), (ctx, False)) == expected
+    assert _flow(awaiting)._short_call_env((ctx, False)) == expected
 
 
 def test_the_flag_reaches_the_hooks_through_the_engine_environment() -> None:

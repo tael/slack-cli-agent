@@ -1,63 +1,42 @@
-"""Engine env, flow env and participant lookups of RequestPipeline, split out of pipeline.py."""
+"""The per-turn env the engine hooks read."""
 
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable, Mapping
-from concurrent.futures import Future
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+from ..auth.principal import Principal, TrustLevel
 from ..config.channel import (
     ChannelConfig,
     advisor_enabled,
 )
-from ..engine.base import (
-    Engine,
-)
+from ..engine.base import Engine
 from ..engine.environment import ACCOUNT_PIN_ENV
-from ..engine.invokers import EngineInvoker
-from ..engine.tool_selection import ToolSelection
-from ..guard import main_direct
 from ..guard import pending_ledger as _ledger
-from ..guard.delegation import AGENT_DELEGATION_ENV
 from ..guard.finish_env_diff import VERIFY_ONE_BLOCK_TIERS
 from ..guard.finish_review import VERIFY_MAX_BLOCKS_ENV
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
 from ..guard.pretool.main_direct_guard import ATTACHED_IMAGES_ENV, attached_images_value
-from ..guard.short_call import SHORT_CALL_ENV
-from ..guard.short_call import kind as short_kind
-from ..guard.skill_scan import scan_skills
 from ..guard.steering import ELIGIBLE_TIERS as STEERING_TIERS
 from ..guard.steering import INBOX_ENV as STEERING_INBOX_ENV
 from ..guard.steering import inbox_file
 from ..jobs.claim import current_fence
 from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
-from ..prompt.sections import (
-    flow_applies,
-)
-from ..reliability.restart import REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
 from ..routing.workflow_router import gemini_shadow
-from ..session.awaiting import AwaitingPort
-from .context import RequestContext, is_continuation
+from .context import RequestContext
 from .errors import ConfigError
-from .pipeline_ports import (
-    AgentTableEngine,
-    ChannelListing,
-    ChannelLookupPort,
-)
-from .turn_decisions import can_delegate
-from .turn_decisions import legacy_session_names as legacy_session_names
+from .pipeline_flow import TurnFlow
+from .pipeline_ports import AdvisorEngine, ChannelListing
 
+if TYPE_CHECKING:
+    from .pipeline_ack import TurnBasis
+    from .pipeline_deps import PipelineCore, ProfileFacts, TurnPolicy
+
+# Same name as the pipeline module so log lines keep their %(name)s.
 log = logging.getLogger("slack_cli_agent.core.pipeline")
-
-# The thread read for who is present starts with the turn and is shared by the two composes of its prompt (the early
-# engine start, then the user prompt). A later turn on the same message (auto resume) reads again.
-_PEOPLE_MEMO_SEC = 10.0
-
-_People = tuple[tuple[str, str], ...]
-_PeopleKey = tuple[str, str, str]
 
 
 def _gemini_shadow_env(text: str) -> dict[str, str]:
@@ -66,56 +45,63 @@ def _gemini_shadow_env(text: str) -> dict[str, str]:
     return {"SCA_GEMINI_SHADOW": "hit" if kind else "miss", "SCA_WORK_KIND": kind or "other"}
 
 
-class _PeopleMemo:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._items: dict[_PeopleKey, tuple[float, Future[_People]]] = {}
-
-    def future(self, key: _PeopleKey, now: float, read: Callable[[], _People]) -> Future[_People]:
-        with self._lock:
-            self._items = {k: v for k, v in self._items.items() if now - v[0] < _PEOPLE_MEMO_SEC}
-            if (hit := self._items.get(key)) is not None:
-                return hit[1]
-            future: Future[_People] = Future()
-            self._items[key] = (now, future)
-        threading.Thread(target=self._read, args=(future, read), name="people-read", daemon=True).start()
-        return future
-
-    @staticmethod
-    def _read(future: Future[_People], read: Callable[[], _People]) -> None:
-        try:
-            future.set_result(read())
-        except BaseException as exc:  # noqa: BLE001 - handed to the waiting caller
-            future.set_exception(exc)
-
-    def forget(self, key: _PeopleKey, future: Future[_People]) -> None:
-        with self._lock:
-            if (hit := self._items.get(key)) is not None and hit[1] is future:
-                del self._items[key]
+def advisor_model(engine: Engine) -> str:
+    """The advisor model of the engine this turn runs on; "" when it has
+    none or the engine is a test double without the method."""
+    if not isinstance(engine, AdvisorEngine):
+        return ""
+    try:
+        return str(engine.advisor_model() or "")
+    except (AttributeError, ConfigError):
+        return ""
 
 
-class EngineEnvMixin:
-    """Mixin for RequestPipeline: the per-turn env the engine hooks read, and who is present."""
+@dataclass(frozen=True, kw_only=True)
+class EnvShared:
+    flow: TurnFlow
+    name_resolver: Callable[[str], str]
+    stage_spans: StageSpanPublisher | None
 
-    if TYPE_CHECKING:
-        _engine: Engine
-        _call_names: tuple[str, ...]
-        _awaiting: AwaitingPort | None
-        _invoker: EngineInvoker
-        _stage_spans: StageSpanPublisher | None
-        _channels: ChannelLookupPort
-        _pending_ledger: bool
-        _payment_guard_env: str
-        _owner_user_id: str
-        _name_resolver: Callable[[str], str]
-        _participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None
-        _monotonic: Callable[[], float]
-        _plan_gate_responses: int
-        _main_direct_reads: bool
-        _plan_skills_dir: Path | None
-        _steering_dir: Path | None
 
-        def _advisor_model(self) -> str: ...
+class EngineEnv:
+    def __init__(self, *, core: PipelineCore, facts: ProfileFacts, policy: TurnPolicy, shared: EnvShared) -> None:
+        self._engine = core.engine
+        self._invoker = core.invoker
+        self._channels = core.channels
+        self._owner_user_id = facts.owner_user_id
+        self._restart_env = dict(facts.restart_env or {})
+        self._steering_dir = facts.steering_dir
+        self._pending_ledger = policy.pending_ledger
+        self._payment_guard_env = policy.payment_guard_env
+        self._figurative_env = policy.figurative_env
+        self._flow = shared.flow
+        self._name_resolver = shared.name_resolver
+        self._stage_spans = shared.stage_spans
+
+    def for_turn(
+        self, ctx: RequestContext, basis: TurnBasis, *, resume: bool, start: float, advisor_active: bool,
+    ) -> dict[str, str]:
+        """The whole env of one turn. A later part wins a shared key, so the order is fixed."""
+        config, tier, tools = basis.config, basis.tier, basis.tools
+        return {
+            **self._owner_restart_env(ctx, basis.principal),
+            **self._hook_env(ctx.channel, config, tier, advisor_active=advisor_active),
+            **self._flow.env(tier, config, tools, (ctx, resume)),
+            **self._flow.delegation_env(tools, tier),
+            **self._verify_cap_env(tier),
+            **self._steering_env(tier),
+            **(self._figurative_env(config) if self._figurative_env is not None else {}),
+            # The marker's second line, so the worker can tell the turn
+            # that asked for a restart (reliability/restart.py).
+            **self._request_env(ctx, start),
+        }
+
+    def _owner_restart_env(self, ctx: RequestContext, principal: Principal) -> dict[str, str]:
+        """Owner turns only: knowing the marker path is what lets a turn ask for a restart,
+        so another grade or a delegated turn never gets it."""
+        if principal.trust is not TrustLevel.OWNER or principal.delegated:
+            return {}
+        return {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
 
     def _account_pin_env(self) -> dict[str, str]:
         """The Claude account this turn runs on, read once here so the main run and every helper process share it."""
@@ -135,7 +121,7 @@ class EngineEnvMixin:
         env.update(_gemini_shadow_env(ctx.text))
         return env
 
-    def _engine_env(
+    def _hook_env(
         self,
         channel: str,
         config: ChannelConfig | None,
@@ -162,10 +148,10 @@ class EngineEnvMixin:
             "TURN_TIER": tier,
             "POST_CHANNEL": channel,
             "ADVISOR_ACTIVE": "1" if advisor_active else "0",
-            "ADVISOR_MODEL": self._advisor_model() if advisor_active else "",
+            "ADVISOR_MODEL": advisor_model(self._engine) if advisor_active else "",
             "ADVISOR_CHANNELS": ",".join(sorted(cid for cid, c in configs.items() if advisor_enabled(c))),
             "CODE_FIRST_CHANNELS": ",".join(sorted(cid for cid, c in configs.items() if c.code_first)),
-            # # finish_review.named_turn also blocks an owner-name turn reference written without the honorific.
+            # finish_review.named_turn also blocks an owner-name turn reference written without the honorific.
             "OWNER_NAME": self._owner_name(),
             # guard/pending_ledger: "0" drops the cross-turn ledger chain.
             _ledger.OFF_ENV: "1" if self._pending_ledger else "0",
@@ -173,13 +159,10 @@ class EngineEnvMixin:
             PAYMENT_GUARD_ENV: self._payment_guard_env,
         }
 
-    #: Tiers whose turn the Stop hook's model verify blocks at most once.
-    VERIFY_ONE_BLOCK_TIERS: frozenset[str] = VERIFY_ONE_BLOCK_TIERS
-
     def _verify_cap_env(self, tier: str) -> dict[str, str]:
         """SCA_FINISH_VERIFY_MAX_BLOCKS for guard/finish_review
         (resolve_rule_caps): 1 on an owner turn, unset otherwise."""
-        if tier in self.VERIFY_ONE_BLOCK_TIERS:
+        if tier in VERIFY_ONE_BLOCK_TIERS:
             return {VERIFY_MAX_BLOCKS_ENV: "1"}
         return {}
 
@@ -191,73 +174,6 @@ class EngineEnvMixin:
             return {}
         return {STEERING_INBOX_ENV: str(inbox_file(self._steering_dir, fence.job_id))}
 
-    def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
-        """The flow is on for the profile and FlowSection applies (same flow_applies)."""
-        chat = config is not None and (config.chat == "active" or config.mode == "chat")
-        return self._plan_gate_responses > 0 and flow_applies(tier, chat=chat)
-
-    def _flow_env(
-        self,
-        tier: str,
-        config: ChannelConfig | None,
-        tools: ToolSelection | None = None,
-        routed: tuple[RequestContext, bool] | None = None,
-    ) -> dict[str, str]:
-        """What the hooks read on a delegating turn of the plan flow: whether it is a short call.
-
-        `routed` is the request and whether its session resumes. A continuation that resumes
-        its session is never a short call.
-        """
-        if tools is None or not can_delegate(self._engine, tools) or not self._plan_flow_on(tier, config):
-            return {}
-        if routed is not None and routed[1] and is_continuation(routed[0]):
-            return {}
-        return self._short_call_env(routed)
-
-    def _short_call_env(self, routed: tuple[RequestContext, bool] | None) -> dict[str, str]:
-        kind = self._short_call_kind(routed[0]) if routed is not None else ""
-        return {SHORT_CALL_ENV: kind} if kind else {}
-
-    def _short_call_kind(self, ctx: RequestContext) -> str:
-        """"" is an ordinary request, as is a message that may answer the bot's pending question or carries files."""
-        kind = "" if ctx.files else short_kind(ctx.text, self._call_names)
-        if not kind or self._awaiting is None:
-            return kind
-        return "" if self._awaiting.is_awaiting(ctx.channel, ctx.thread_ts) else kind
-
-    def _ack_sources(self, tools: ToolSelection) -> list[str]:
-        """Tool names then skill names, without repeats: the systems an ack may name."""
-        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
-        return list(dict.fromkeys([*tools.names, *(s["name"] for s in skills)]))
-
-    def _delegation_env(self, tools: ToolSelection, tier: str = "") -> dict[str, str]:
-        """AGENT_DELEGATION for the guard hooks, set when can_delegate, and
-        MAIN_DIRECT_ENV on a single-loop turn."""
-        if not can_delegate(self._engine, tools):
-            return {}
-        agents = self._workers()
-        env = {AGENT_DELEGATION_ENV: ",".join(agents) or "1"}
-        if main_direct.applies(self._main_direct_reads, tier, True):
-            env[main_direct.MAIN_DIRECT_ENV] = main_direct.env_value(
-                agents, with_skill=main_direct.SKILL_TOOL in tools.names,
-                mcp=tuple(name for name in tools.names if name.startswith("mcp__")),
-            )
-        return env
-
-    def _worker_names(self) -> tuple[str, ...]:
-        """The subagent names of the engine's profile; () on a test double."""
-        return tuple(self._workers())
-
-    def _workers(self) -> Mapping[str, Any]:
-        engine = self._engine
-        if not isinstance(engine, AgentTableEngine):
-            return {}
-        try:
-            agents = engine.agent_table()
-        except (AttributeError, ConfigError):
-            return {}
-        return agents if isinstance(agents, Mapping) else {}
-
     def _owner_name(self) -> str:
         if not self._owner_user_id:
             return ""
@@ -267,27 +183,3 @@ class EngineEnvMixin:
             log.warning("오너 이름을 찾지 못했다 : %s", exc)
             return ""
         return "" if name == self._owner_user_id else name
-
-    def _prefetch_people(self, ctx: RequestContext) -> None:
-        """Starts the thread read the prompt will ask for, so its Slack call runs beside the turn's own setup."""
-        if self._participants is not None:
-            self._people_future(ctx)
-
-    def _people_future(self, ctx: RequestContext) -> tuple[_PeopleMemo, _PeopleKey, Future[_People]]:
-        participants = self._participants
-        assert participants is not None
-        memo: _PeopleMemo = self.__dict__.setdefault("_people_memo", _PeopleMemo())
-        key = (ctx.channel, ctx.thread_ts, ctx.ts)
-        return memo, key, memo.future(key, self._monotonic(), lambda: participants(ctx.channel, ctx.thread_ts))
-
-    def _present_people(self, ctx: RequestContext) -> _People:
-        # A lookup failure just omits this from the prompt; it must not block the reply.
-        if self._participants is None:
-            return ()
-        memo, key, future = self._people_future(ctx)
-        try:
-            return future.result()
-        except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
-            memo.forget(key, future)
-            log.warning("함께 있는 사람을 세지 못했다 : %s", exc)
-            return ()

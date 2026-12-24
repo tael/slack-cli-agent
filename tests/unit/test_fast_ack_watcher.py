@@ -163,7 +163,7 @@ def test_outcome_fields_of_a_non_haiku_source_keep_both_latencies() -> None:
 
 class TestWorkerPipeline:
     def _run(self, tmp_path: Path, *, haiku_posted: bool, after_sec: float = 0.0) -> Any:
-        from pipeline_support import let_delegate
+        from pipeline_support import let_delegate, swap
         from test_pipeline import build_pipeline, make_ctx, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -173,7 +173,7 @@ class TestWorkerPipeline:
         )
         if haiku_posted:
             _haiku_posted(claims.for_request(ctx.channel, ctx.ts), ts="150.2")
-        pipeline._plan_gate_responses = 3
+        swap(pipeline, plan_gate_responses=3)
         let_delegate(pipeline)
         pipeline._intake_ack = True
         pipeline._intake_ack_after_sec = after_sec

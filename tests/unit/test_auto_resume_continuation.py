@@ -2,39 +2,38 @@
 
 from __future__ import annotations
 
-from types import MethodType, SimpleNamespace
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext, is_continuation
 from slack_cli_agent.core.pipeline_compose import continued
-from slack_cli_agent.core.pipeline_env import EngineEnvMixin
+from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
+from slack_cli_agent.core.pipeline_flow import TurnFlow
 from slack_cli_agent.core.pipeline_warm import WarmStageMixin
-from slack_cli_agent.guard.short_call import SHORT_CALL_ENV
+from slack_cli_agent.guard.short_call import CALL, SHORT_CALL_ENV
 from slack_cli_agent.prompt.flow_sections import CONTINUATION_NOTE, ContinuationSection, FlowSection
 from slack_cli_agent.prompt.sections import CompositionContext
 
-SHORT = {SHORT_CALL_ENV: "1"}
+SHORT = {SHORT_CALL_ENV: CALL}
 STEP = {"n": 1, "origin_ts": "1.0", "origin_start": 1.0}
 
 
 def _ctx(extra: dict[str, Any] | None = None) -> RequestContext:
-    return RequestContext(channel="C1", user="U1", ts="1.000001", thread_ts="1.0", text="이어서", extra=extra or {})
+    return RequestContext(channel="C1", user="U1", ts="1.000001", thread_ts="1.0", text="신지", extra=extra or {})
 
 
-def _pipeline() -> Any:
-    fake = SimpleNamespace(
-        _engine=SimpleNamespace(has_subagents=lambda: True), _plan_flow_on=lambda tier, config: True,
-        _short_call_env=lambda routed: dict(SHORT),
-    )
-    fake._flow_env = MethodType(EngineEnvMixin._flow_env, fake)
-    return fake
+def _flow() -> TurnFlow:
+    engine: Any = SimpleNamespace(has_subagents=lambda: True)
+    facts = ProfileFacts(default_workdir=Path(), call_names=("신지",))
+    return TurnFlow(engine, facts, PlanOptions(plan_gate_responses=3), None)
 
 
 def _flow_env(ctx: RequestContext, *, resumed: bool = True) -> dict[str, str]:
     tools: Any = SimpleNamespace(names=(), can_delegate=True)
-    return _pipeline()._flow_env("owner", None, tools, (ctx, resumed))
+    return _flow().env("owner", None, tools, (ctx, resumed))
 
 
 def _composition(**fields: Any) -> CompositionContext:
@@ -67,8 +66,7 @@ def test_note_only_on_a_resumed_continuation_and_the_delegation_lines_stay() -> 
 
 @pytest.mark.parametrize("resume", [False, True])
 def test_retry_on_a_new_session_gets_the_flow_env_back(resume: bool) -> None:
-    pipeline = _pipeline()
-    pipeline._composer = SimpleNamespace()
+    pipeline: Any = SimpleNamespace(_flow=_flow(), _composer=SimpleNamespace())
     turn: Any = SimpleNamespace(
         request=SimpleNamespace(engine_env={}), decision=SimpleNamespace(resume=resume),
         ctx=_ctx({AUTO_RESUME_KEY: STEP}), tier="owner", config=None,

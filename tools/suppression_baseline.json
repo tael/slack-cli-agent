@@ -40,7 +40,7 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline_env.py::noqa:BLE001": {
-    "total": 3,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline_footer.py::noqa:BLE001": {
@@ -53,6 +53,10 @@
   },
   "src/slack_cli_agent/core/pipeline_watch.py::noqa:BLE001": {
     "total": 6,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/present_people.py::noqa:BLE001": {
+    "total": 2,
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/result.py::type-ignore:return-value": {

@@ -14,6 +14,7 @@ from ..engine.warm import MISS_START_FAILED, WARM_TURNS, engine_can_warm, warm_b
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from .context import is_continuation
 from .meta_turn import META_TURN_NOTE, meta_turn_for
+from .pipeline_flow import TurnFlow
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 
 if TYPE_CHECKING:
@@ -28,13 +29,13 @@ class WarmStageMixin:
     _retrieval_config: Callable[[], RetrievalConfig] | None
     _retrieval_index: IndexCache
     _composer: Any
+    _flow: TurnFlow
     _main_direct_reads: bool
 
     if TYPE_CHECKING:
         def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
 
         def _composition_context(self, *args: Any, **kwargs: Any) -> Any: ...
-        def _flow_env(self, *args: Any, **kwargs: Any) -> dict[str, str]: ...
 
         def _excerpts_for(self, *args: Any) -> tuple[str, tuple[str, ...], dict[str, Any]]: ...
 
@@ -69,7 +70,7 @@ class WarmStageMixin:
         env = dict(turn.request.engine_env)
         if not turn.decision.resume and is_continuation(turn.ctx):
             # The retry opened a new session, which holds none of the earlier turns.
-            env.update(self._flow_env(turn.tier, turn.config, turn.tools, (turn.ctx, False)))
+            env.update(self._flow.env(turn.tier, turn.config, turn.tools, (turn.ctx, False)))
         return env
 
     def _compose_request(self, turn: _Turn, prompt: str | None = None) -> EngineRequest:
