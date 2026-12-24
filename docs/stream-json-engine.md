@@ -35,8 +35,8 @@
 - 우선순위: 대화형(`dm_session`) > sdk > stream_json
 - `prewarm` 도 켜져 있으면 사전기동 프로세스가 SDK 세션이다. 프롬프트를 만드는 동안 연결까지 마치고 `query()` 만 남긴다. 사전기동을 못 쓴 턴은 같은 `SdkRun` 을 새로 만든다
 - 연결에 실패하면: 사전기동은 `write_failed` 로 새로 띄우고, 새로 띄운 턴은 프로세스의 종료코드와 stderr 를 그대로 돌려준다
-- 보조 호출(빠른 응답, 계획, 완료 검사, 표현 교정, 패치노트)도 같은 기본값을 따른다. 1차 엔진이 codex 등 다른 엔진이어도 같다. `cli_base` 가 프로필을 읽을 때 `SCA_CLAUDE_SDK=1` 을 환경에 넣고, `guard/claude_call.py` 가 그 값으로 SDK 세션과 `claude -p` 중 하나를 고른다
-- 보조 호출의 인자는 `claude -p` 형태로 쓴다. `engine/claude_sdk_call.py` 의 `SdkProcess` 가 SDK 인자로 바꿔 실행하고, 출력은 그 명령이 냈을 형식(text, json, stream-json)으로 돌려준다
-- 설치: 필수 의존성이라 패키지 설치에 포함된다. 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 경로로 턴을 돌린다
+- 보조 호출(빠른 응답, 인사 답변, 재계획, 완료 검사, 표현 교정, 패치노트)은 항상 SDK 세션으로 실행한다. 1차 엔진이 codex 등 다른 엔진이어도 같고, `options.sdk` 의 영향을 받지 않는다. 시작 지점은 `guard/claude_call.py`
+- 보조 호출의 `--output-format` 은 받을 형식(text, json, stream-json)을 정한다. `engine/claude_sdk_call.py` 의 `SdkProcess` 가 SDK 인자로 바꿔 실행하고 출력을 그 형식으로 돌려준다
+- 설치: 필수 의존성이라 패키지 설치에 포함된다. import 에 실패하면 기동 전 점검이 기동을 막는다. 기동 뒤 실패하면 턴은 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 경로로 실행하고, 보조 호출은 실행 파일이 없을 때와 같은 오류로 처리한다
 - 확인: 세션 transcript 의 `entrypoint` 가 `sdk-py`(`claude -p` 는 `sdk-cli`), audit request 행의 `warm_hit`
 - 되돌리기: 프로필 엔진 `options` 에 `"sdk": false` 를 넣고 재기동

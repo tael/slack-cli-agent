@@ -91,7 +91,7 @@ class AskedJudge:
         started = time.monotonic()
         try:
             proc = self._runner(
-                [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
+                [exe, "--model", self.model, "--tools", "", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
                  "--output-format", "json", "--json-schema", json.dumps(_SCHEMA)],
                 input=f"{_PROMPT}[질문]\n{request}\n\n[문장]\n{listed}",

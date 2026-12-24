@@ -36,17 +36,7 @@ def test_answer_verify_call() -> None:
 
 
 def test_replan_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-
-    class _Popen:
-        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
-            seen.update(kwargs)
-            self.pid = 0
-            self.returncode = 0
-
-        def communicate(self, input: str | None = None, timeout: float | None = None) -> tuple[str, str]:  # noqa: A002
-            return "{}", ""
-
-    monkeypatch.setattr(subprocess, "Popen", _Popen)
+    capture = _Capture()
+    monkeypatch.setattr(plan_steps, "run_claude", capture)
     plan_steps._call_replanner("p")
-    _assert_env(seen.get("env"))
+    _assert_env(capture.env)

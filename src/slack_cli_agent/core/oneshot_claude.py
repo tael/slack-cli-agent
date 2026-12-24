@@ -15,7 +15,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,15 +61,13 @@ class OneShotClaude:
         self, prompt: str, *, model: str, env: Mapping[str, str], timeout_sec: float,
         json_schema: Mapping[str, Any] | None = None, executable: str = "claude",
         cwd: Path | None = None,
-        popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen,
     ) -> None:
         self._prompt = prompt
         self._env = {**env, **ONE_SHOT_ENV}
         self._timeout = timeout_sec
         self._cwd = cwd
-        self._popen = popen
         self._command = [
-            executable, "-p", "--model", model, "--tools", "", "--strict-mcp-config",
+            executable, "--model", model, "--tools", "", "--strict-mcp-config",
             "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--output-format", "json",
             *(["--json-schema", json.dumps(json_schema)] if json_schema is not None else []),
         ]
@@ -101,7 +99,7 @@ class OneShotClaude:
                 return OneShotResult(cancelled=True)
             try:
                 self._proc = start_claude(
-                    self._command, env=self._env, timeout=self._timeout, cwd=self._cwd, popen=self._popen,
+                    self._command, env=self._env, timeout=self._timeout, cwd=self._cwd,
                 )
             except OSError as exc:
                 return OneShotResult(error=type(exc).__name__, elapsed_sec=time.monotonic() - started)

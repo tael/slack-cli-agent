@@ -1,16 +1,4 @@
 {
-  "PLC0415": {
-    "src/slack_cli_agent/cli.py": 7,
-    "src/slack_cli_agent/core/application.py": 1,
-    "src/slack_cli_agent/core/auto_resume.py": 1,
-    "src/slack_cli_agent/engine/claude_interactive/engine_mixin.py": 1,
-    "src/slack_cli_agent/engine/registry.py": 4,
-    "src/slack_cli_agent/engine/transcript.py": 2,
-    "src/slack_cli_agent/preflight/code_checks.py": 1,
-    "src/slack_cli_agent/sim/runner.py": 1,
-    "src/slack_cli_agent/slack/gateway.py": 3,
-    "src/slack_cli_agent/supervise_cli.py": 9
-  },
   "PLR0913": {
     "src/slack_cli_agent/admin/admission.py::AdminAdmission.__init__": 7,
     "src/slack_cli_agent/assets/skills/slack-read/scripts/slackread.py::wait_replies": 6,
@@ -28,7 +16,7 @@
     "src/slack_cli_agent/core/ingress.py::IngressService.__init__": 23,
     "src/slack_cli_agent/core/intake_ack.py::IntakeAck.__init__": 11,
     "src/slack_cli_agent/core/lifecycle.py::GracefulShutdown.__init__": 10,
-    "src/slack_cli_agent/core/oneshot_claude.py::OneShotClaude.__init__": 8,
+    "src/slack_cli_agent/core/oneshot_claude.py::OneShotClaude.__init__": 7,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline.__init__": 11,
     "src/slack_cli_agent/core/pipeline_ports.py::AuditPort.record_request": 14,
     "src/slack_cli_agent/core/pipeline_ports.py::StatsFooterPublisher.apply_stats_footer": 10,
@@ -130,5 +118,17 @@
     "src/slack_cli_agent/web/api.py::ApiRouter.__init__": 7,
     "src/slack_cli_agent/web/server.py::WebServer.__init__": 6,
     "src/slack_cli_agent/welcome/service.py::WelcomeService.__init__": 8
+  },
+  "PLC0415": {
+    "src/slack_cli_agent/cli.py": 7,
+    "src/slack_cli_agent/core/application.py": 1,
+    "src/slack_cli_agent/core/auto_resume.py": 1,
+    "src/slack_cli_agent/engine/claude_interactive/engine_mixin.py": 1,
+    "src/slack_cli_agent/engine/registry.py": 4,
+    "src/slack_cli_agent/engine/transcript.py": 2,
+    "src/slack_cli_agent/preflight/code_checks.py": 1,
+    "src/slack_cli_agent/sim/runner.py": 1,
+    "src/slack_cli_agent/slack/gateway.py": 3,
+    "src/slack_cli_agent/supervise_cli.py": 9
   }
 }

@@ -56,10 +56,8 @@ def sdk_argv(cmd: list[str]) -> list[str]:
 
 
 def call_argv(cmd: Sequence[str]) -> tuple[list[str], str]:
-    """The `<binary> -p ...` command as the SDK starts it, and the output format it asked for."""
-    if len(cmd) < 2 or cmd[1] != PRINT_FLAG:
-        raise ValueError("보조 호출의 명령은 `<실행 파일> -p ...` 형태여야 한다")
-    flags = [flag for flag in cmd[2:] if flag != "--verbose"]
+    """A helper command as the SDK starts it, and the output format it asked for."""
+    flags = [flag for flag in cmd[1:] if flag != "--verbose"]
     wanted = "text"
     if FORMAT_FLAG in flags:
         at = flags.index(FORMAT_FLAG)

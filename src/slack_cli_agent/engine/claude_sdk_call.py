@@ -1,4 +1,4 @@
-"""A helper `claude -p` command run as one SDK session, with the output that command would have printed.
+"""A helper `claude` command run as one SDK session, with its output in the format the command asked for.
 
 Imported only through guard/claude_call: importing claude-agent-sdk is slow.
 """
@@ -21,7 +21,7 @@ TEXT, JSON = "text", "json"
 
 
 def as_printed(stdout: str, wanted: str) -> tuple[str, bool]:
-    """What the print mode writes for this stream in the `wanted` format, and whether the call failed."""
+    """The stream in the `wanted` format, and whether the call failed."""
     event = result_event(stdout)
     if event is not None and event.get("type") != "result":
         event = None

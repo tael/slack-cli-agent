@@ -1,4 +1,4 @@
-"""One tool-less `claude -p` call: its command, environment, time limit and process cleanup."""
+"""One tool-less claude call: its command, environment, time limit and process cleanup."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_exec import SDK_CONNECT
 
+from slack_cli_agent.core import oneshot_claude
 from slack_cli_agent.core.oneshot_claude import OneShotClaude, OneShotResult, claude_executable
 
 
@@ -46,28 +48,26 @@ class TestOneShotClaude:
             "p", model="haiku", env={}, timeout_sec=5, json_schema={"type": "object"}, executable="/x/claude",
         )
         cmd = run.command
-        assert cmd[:3] == ["/x/claude", "-p", "--model"] and cmd[3] == "haiku"
+        assert cmd[:3] == ["/x/claude", "--model", "haiku"]
         assert cmd[cmd.index("--tools") + 1] == "" and cmd[cmd.index("--setting-sources") + 1] == ""
         assert json.loads(cmd[cmd.index("--json-schema") + 1]) == {"type": "object"}
         assert "--json-schema" not in OneShotClaude("p", model="m", env={}, timeout_sec=5).command
 
-    def test_runs_the_process_with_the_given_env_and_prompt_on_stdin(self, tmp_path: Path) -> None:
-        exe = _script(tmp_path, 'cat > "$OUT_DIR/stdin"; echo "$MARKER" > "$OUT_DIR/marker"; echo \'{"a":1}\'\n')
+    def test_runs_the_process_with_the_given_and_the_one_shot_env_and_the_prompt(self, tmp_path: Path) -> None:
+        exe = _script(tmp_path, SDK_CONNECT + r"""
+read -r prompt; echo "$prompt" > "$OUT_DIR/prompt"
+printf '{"type": "result", "is_error": false, "result": "%s %s"}\n' "$MARKER" "$DISABLE_PROMPT_CACHING"
+""")
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path), "MARKER": "yes"}
         result = OneShotClaude("hello", model="haiku", env=env, timeout_sec=10, executable=exe).run()
-        assert result.returncode == 0 and json.loads(result.stdout) == {"a": 1}
-        assert (tmp_path / "stdin").read_text() == "hello" and (tmp_path / "marker").read_text() == "yes\n"
+        assert result.returncode == 0 and json.loads(result.stdout)["result"] == "yes 1"
+        assert json.loads((tmp_path / "prompt").read_text())["message"]["content"] == "hello"
 
-    def test_one_shot_env_is_added(self, tmp_path: Path) -> None:
-        exe = _script(tmp_path, 'echo "$DISABLE_PROMPT_CACHING"\n')
-        result = OneShotClaude("p", model="m", env={"PATH": os.environ["PATH"]}, timeout_sec=10, executable=exe).run()
-        assert result.stdout.strip() == "1"
-
-    def test_a_read_failure_still_reaps_the_child(self, tmp_path: Path) -> None:
+    def test_a_read_failure_still_reaps_the_child(self, monkeypatch: pytest.MonkeyPatch) -> None:
         children: list[subprocess.Popen[str]] = []
 
-        def failing_popen(*args: Any, **kwargs: Any) -> subprocess.Popen[str]:
-            child = subprocess.Popen(["sleep", "30"], **kwargs)
+        def start_unreadable(*_args: Any, **_kwargs: Any) -> subprocess.Popen[str]:
+            child = subprocess.Popen(["sleep", "30"], text=True, start_new_session=True)
             children.append(child)
 
             def broken(*_a: Any, **_k: Any) -> tuple[str, str]:
@@ -76,30 +76,15 @@ class TestOneShotClaude:
             child.communicate = broken  # type: ignore[method-assign]  # - stands in for a failed read
             return child
 
-        result = OneShotClaude(
-            "p", model="m", env={"PATH": os.environ["PATH"]}, timeout_sec=10, popen=failing_popen,
-        ).run()
-
-        assert result.error == "BrokenPipeError"
+        monkeypatch.setattr(oneshot_claude, "start_claude", start_unreadable)
+        assert OneShotClaude("p", model="m", env={}, timeout_sec=10).run().error == "BrokenPipeError"
         assert children[0].returncode is not None
-        for pipe in (children[0].stdin, children[0].stdout, children[0].stderr):
-            if pipe is not None:
-                pipe.close()
 
     @pytest.mark.slow
-    def test_timeout_kills_the_process_group(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_timeout_kills_the_process_group(self, tmp_path: Path) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
-        real_communicate = subprocess.Popen.communicate
-
-        def communicate_after_child_is_recorded(self: Any, *args: Any, **kwargs: Any) -> Any:
-            if kwargs.get("timeout") is not None:
-                _wait_for(lambda: (tmp_path / "child").exists() and (tmp_path / "child").stat().st_size > 0, 15)
-                kwargs["timeout"] = 0.05
-            return real_communicate(self, *args, **kwargs)
-
-        monkeypatch.setattr(subprocess.Popen, "communicate", communicate_after_child_is_recorded)
-        result = OneShotClaude("p", model="m", env=env, timeout_sec=30, executable=exe).run()
+        result = OneShotClaude("p", model="m", env=env, timeout_sec=2, executable=exe).run()
         assert result.timed_out and result.returncode is None
         child = int((tmp_path / "child").read_text())
         _wait_for(lambda: not _alive(child))

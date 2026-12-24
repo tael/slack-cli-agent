@@ -49,3 +49,11 @@ def write_fake(path: Path, body: str) -> Path:
         path.unlink()
     path.symlink_to(_shared_launcher())
     return path
+
+
+#: Shell lines a fake claude starts with to accept an SDK connection. It leaves when none comes.
+SDK_CONNECT = r"""
+read -r line || exit 0
+id=${line#*'"request_id": "'}; id=${id%%'"'*}
+printf '{"type": "control_response", "response": {"subtype": "success", "request_id": "%s", "response": {}}}\n' "$id"
+"""

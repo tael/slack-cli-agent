@@ -676,7 +676,7 @@ class TestModelVerify:
         assert "제가 낸 검증 코드" in decision.findings[0].detail
         assert verifier.status == "ok"
         call = runner.calls[0]
-        assert call["cmd"][:4] == ["claude", "-p", "--model", "sonnet"]
+        assert call["cmd"][:3] == ["claude", "--model", "sonnet"]
         assert "검증 실패 3건" in call["input"] and call["env"][finish_review.VERIFY_NESTED_ENV] == "1"
 
     def test_model_failure_passes_and_records_status(self):

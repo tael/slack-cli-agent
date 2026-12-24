@@ -1,16 +1,11 @@
-"""The shared helpers that replaced copies: block text, JSON state files and the
-process-group run."""
+"""The shared helpers that replaced copies: block text and JSON state files."""
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from slack_cli_agent.guard import plan_steps
-from slack_cli_agent.guard.process_group import run_in_group
 from slack_cli_agent.sim.workspace import visible_text
 from slack_cli_agent.slack.blocks import blocks_text, event_body
 from slack_cli_agent.storage.json_file import read_json_mapping
@@ -58,23 +53,3 @@ class TestReadJsonMapping:
         path = tmp_path / "b.json"
         path.write_bytes(b"\xff\xfe\x00")
         assert read_json_mapping(path) == {}
-
-
-class TestRunInGroup:
-    def test_captures_output_and_feeds_stdin(self) -> None:
-        done = run_in_group(["cat"], input_text="hello", timeout=10)
-        assert (done.returncode, done.stdout) == (0, "hello")
-
-    def test_timeout_kills_a_lingering_grandchild_and_raises(self) -> None:
-        with pytest.raises(subprocess.TimeoutExpired):
-            run_in_group(["sh", "-c", "sleep 30 & sleep 30"], input_text="", timeout=0.5)
-
-    def test_replan_call_uses_the_same_group_kill(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        fake = tmp_path / "claude"
-        fake.write_text("#!/bin/sh\nsleep 30 &\nsleep 30\n", encoding="utf-8")
-        fake.chmod(0o755)
-        monkeypatch.setattr(shutil, "which", lambda _name: str(fake))
-        monkeypatch.setattr(plan_steps, "REPLAN_TIMEOUT_SEC", 0.5)
-        with pytest.raises(subprocess.TimeoutExpired) as raised:
-            plan_steps._call_replanner("p")
-        assert raised.value.timeout == 0.5

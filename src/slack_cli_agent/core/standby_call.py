@@ -14,11 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from ..engine.claude_sdk import PRINT_FLAG, Launch, call_argv, load_bridge, sdk_env
-from ..engine.stream_json import StreamJsonRun
+from ..engine.claude_sdk import Launch, call_argv, load_bridge, sdk_env
 from ..engine.turn_cancel import register_kill
 from ..engine.warm import WarmProcess
-from ..guard.claude_call import SDK_CALLS_ENV
 from .errors import ConfigError
 from .oneshot_claude import OneShotResult
 from .spawn import TaskSpawner, ThreadTaskSpawner
@@ -55,18 +53,17 @@ class CallSpec:
 
 
 def start_waiting(spec: CallSpec, lifetime_sec: float) -> WaitingProcess:
-    """Starts the `<binary> -p ...` command so that it waits for its prompt on stdin."""
+    """Starts the command so that it is connected and waits for its prompt."""
     argv, _ = call_argv(spec.command)
-    deadline = lifetime_sec + DEADLINE_MARGIN_SEC
-    bridge = load_bridge() if spec.env.get(SDK_CALLS_ENV) == "1" else None
-    if bridge is not None:
-        session: WaitingProcess = bridge.SdkRun(
-            Launch(argv, str(spec.cwd), deadline, sdk_env(spec.env), lambda _stdout: True),
-        )
-        return session
-    return StreamJsonRun(
-        [argv[0], PRINT_FLAG, *argv[1:]], str(spec.cwd), deadline, spec.env, lambda _stdout: True, stdin_input=True,
+    bridge = load_bridge()
+    if bridge is None:
+        raise OSError("claude-agent-sdk 를 불러오지 못해 대기 호출을 실행할 수 없다")
+    session: WaitingProcess = bridge.SdkRun(
+        Launch(
+            argv, str(spec.cwd), lifetime_sec + DEADLINE_MARGIN_SEC, sdk_env(spec.env), lambda _stdout: True,
+        ),
     )
+    return session
 
 
 def _end_now(run: WaitingProcess) -> None:

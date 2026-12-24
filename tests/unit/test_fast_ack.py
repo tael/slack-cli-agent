@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
-import sys
-import textwrap
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -18,7 +14,6 @@ import pytest
 from slack_cli_agent.core.ack_claims import WORKER_OWNER, AckClaims
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.fast_ack import (
-    CliHaikuProcess,
     FastAck,
     HaikuResult,
     build_prompt,
@@ -111,7 +106,7 @@ class _Client:
 class TestCommand:
     def test_no_tools_mcp_setting_sources_hooks_or_session_file(self) -> None:
         cmd = haiku_command("claude")
-        assert cmd[:2] == ["claude", "-p"] and cmd[cmd.index("--model") + 1] == "haiku"
+        assert cmd[0] == "claude" and "-p" not in cmd and cmd[cmd.index("--model") + 1] == "haiku"
         assert cmd[cmd.index("--tools") + 1] == ""
         assert "--strict-mcp-config" in cmd and cmd[cmd.index("--mcp-config") + 1] == '{"mcpServers":{}}'
         assert cmd[cmd.index("--setting-sources") + 1] == ""
@@ -331,56 +326,3 @@ class TestPriorMessages:
         rig.run(_ctx(thread_ts="1700000000.000100"))
         assert time.monotonic() - began < 0.5
         assert "늦은 글" not in rig.process.prompt and rig.result == "posted"
-
-
-FAKE_CLAUDE = textwrap.dedent("""
-    import json, sys, time
-    mode = sys.argv[1]
-    sys.stdin.read()
-    if mode == "hang":
-        time.sleep(60)
-    print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
-    if mode == "ok":
-        print(json.dumps({"type": "result", "is_error": False, "result": "확인할게요"}), flush=True)
-        time.sleep(30)
-    if mode == "error":
-        print(json.dumps({"type": "result", "is_error": True, "result": "usage limit"}), flush=True)
-    if mode == "empty":
-        print(json.dumps({"type": "result", "is_error": False, "result": "  "}), flush=True)
-""")
-
-
-class TestCliProcess:
-    def _start(self, tmp_path: Path, mode: str, timeout: float = 5.0) -> CliHaikuProcess:
-        script = tmp_path / "fake.py"
-        script.write_text(FAKE_CLAUDE, encoding="utf-8")
-        return CliHaikuProcess([sys.executable, str(script), mode], os.environ, tmp_path, timeout)
-
-    def test_it_returns_at_the_result_line_without_waiting_for_the_exit(self, tmp_path: Path) -> None:
-        process = self._start(tmp_path, "ok")
-        began = time.monotonic()
-        process.send("질문")
-        assert process.result() == HaikuResult("ok", "확인할게요")
-        assert time.monotonic() - began < 5.0
-        process.close()
-
-    @pytest.mark.parametrize("mode", ["error", "empty"])
-    def test_an_error_or_blank_result_is_an_error(self, tmp_path: Path, mode: str) -> None:
-        process = self._start(tmp_path, mode)
-        process.send("질문")
-        assert process.result().kind == "error"
-        process.close()
-
-    def test_a_timeout_kills_the_whole_process_group(self, tmp_path: Path) -> None:
-        process = self._start(tmp_path, "hang", timeout=0.3)
-        pid = process._proc.pid
-        process.send("질문")
-        assert process.result().kind == "timeout"
-        process.close()
-        with pytest.raises(ProcessLookupError):
-            os.killpg(pid, signal.SIG_DFL)
-
-    def test_the_child_is_in_its_own_session(self, tmp_path: Path) -> None:
-        process = self._start(tmp_path, "ok")
-        assert os.getpgid(process._proc.pid) == process._proc.pid != os.getpgid(0)
-        process.close()

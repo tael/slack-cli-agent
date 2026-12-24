@@ -1,4 +1,4 @@
-"""The helper claude calls: which way they run, and that the SDK way gives the callers what `claude -p` did."""
+"""The helper claude calls run as SDK sessions and give the callers the output format they asked for."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from slack_cli_agent.core.oneshot_claude import OneShotClaude
 from slack_cli_agent.engine.claude_sdk import call_argv
 from slack_cli_agent.engine.claude_sdk_call import as_printed
 from slack_cli_agent.guard import asked_check, claude_call, finish_review, plan_steps
-from slack_cli_agent.guard.claude_call import SDK_CALLS_ENV, export_sdk_calls, run_claude, sdk_process, start_claude
+from slack_cli_agent.guard.claude_call import run_claude, start_claude
 from slack_cli_agent.guard.figurative import ModelFigurativeCorrector
 from slack_cli_agent.reliability import patch_notes
 
@@ -64,44 +64,26 @@ def claude(tmp_path: Path) -> str:
 
 @pytest.fixture
 def env(tmp_path: Path, claude: str) -> dict[str, str]:
-    return {"PATH": f"{tmp_path}:/usr/bin:/bin", SDK_CALLS_ENV: "1", "READY": str(tmp_path / "ready")}
+    return {"PATH": f"{tmp_path}:/usr/bin:/bin", "READY": str(tmp_path / "ready")}
 
 
-def test_the_switch_is_set_and_an_inherited_one_removed() -> None:
-    env = {"A": "b"}
-    export_sdk_calls(True, env)
-    assert env == {"A": "b", SDK_CALLS_ENV: "1"} and sdk_process(env) is not None
-    export_sdk_calls(False, env)
-    assert env == {"A": "b"} and sdk_process(env) is None
-
-
-def test_without_the_switch_the_print_command_runs_as_given(tmp_path: Path) -> None:
-    exe = str(write_fake(tmp_path / "claude", 'echo "$@"; cat\n'))
-    done = run_claude([exe, "-p", "--model", "haiku"], input_text="hi", timeout=10, env={"PATH": "/usr/bin:/bin"})
-    assert (done.returncode, done.stdout) == (0, "-p --model haiku\nhi")
-
-
-def test_without_the_package_the_print_command_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str],
-) -> None:
+def test_without_the_package_a_call_fails_like_a_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(name: str) -> object:
         raise ImportError(name)
 
     monkeypatch.setattr(importlib, "import_module", refuse)
-    exe = str(write_fake(tmp_path / "plain", 'echo "$1"\n'))
-    assert run_claude([exe, "-p"], input_text="", timeout=10, env=env).stdout == "-p\n"
+    with pytest.raises(OSError, match="claude-agent-sdk"):
+        run_claude(["claude"], input_text="", timeout=10, env={})
 
 
-def test_the_argv_loses_the_print_flag_and_keeps_every_other_value() -> None:
-    argv, wanted = call_argv(["/x/claude", "-p", "--tools", "", "--output-format", "json", "--json-schema", "{}"])
+def test_the_argv_streams_and_keeps_every_other_value() -> None:
+    argv, wanted = call_argv(["/x/claude", "--tools", "", "--output-format", "json", "--json-schema", "{}"])
     assert wanted == "json" and argv == [
         "/x/claude", "--tools", "", "--json-schema", "{}",
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
     ]
-    assert call_argv(["claude", "-p"])[1] == "text"
-    assert call_argv(["claude", "-p", "--output-format", "stream-json", "--verbose"])[0].count("--verbose") == 1
-    with pytest.raises(ValueError, match="보조 호출"):
-        call_argv(["claude", "--model", "haiku"])
+    assert call_argv(["claude"])[1] == "text"
+    assert call_argv(["claude", "--output-format", "stream-json", "--verbose"])[0].count("--verbose") == 1
 
 
 def test_a_stream_without_a_result_is_a_failed_empty_call() -> None:
@@ -111,8 +93,8 @@ def test_a_stream_without_a_result_is_a_failed_empty_call() -> None:
 
 
 @pytest.mark.parametrize("wanted", ["text", "json", "stream-json"])
-def test_each_format_is_what_the_print_mode_writes(claude: str, env: dict[str, str], wanted: str) -> None:
-    done = run_claude([claude, "-p", "--output-format", wanted], input_text="질문", timeout=10, env=env)
+def test_each_format_is_written_as_asked(claude: str, env: dict[str, str], wanted: str) -> None:
+    done = run_claude([claude, "--output-format", wanted], input_text="질문", timeout=10, env=env)
     assert done.returncode == 0
     if wanted == "text":
         assert done.stdout == "echo:질문\n"
@@ -121,7 +103,7 @@ def test_each_format_is_what_the_print_mode_writes(claude: str, env: dict[str, s
 
 
 def test_an_error_result_exits_nonzero(claude: str, env: dict[str, str]) -> None:
-    done = run_claude([claude, "-p"], input_text="x", timeout=10, env={**env, "ANSWER_MODE": "error"})
+    done = run_claude([claude], input_text="x", timeout=10, env={**env, "ANSWER_MODE": "error"})
     assert done.returncode == 1 and done.stdout == "echo:x\n"
 
 
@@ -134,7 +116,7 @@ def _gone(pid: int) -> bool:
 
 
 def test_a_call_past_its_limit_raises_with_the_process_gone(claude: str, env: dict[str, str]) -> None:
-    process = start_claude([claude, "-p"], env={**env, "ANSWER_MODE": "hang"}, timeout=0.4)
+    process = start_claude([claude], env={**env, "ANSWER_MODE": "hang"}, timeout=0.4)
     with pytest.raises(Exception, match="timed out") as raised:
         process.communicate("x")
     assert type(raised.value).__name__ == "TimeoutExpired"
@@ -200,7 +182,7 @@ def test_the_corrector_reads_the_sdk_answer(claude: str, env: dict[str, str]) ->
     assert corrector("문장", work=True) == {"fixes": []}
 
 
-def test_replanner_and_patch_notes_take_the_switch_from_their_own_environment(
+def test_replanner_and_patch_notes_read_the_sdk_answer(
     env: dict[str, str], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for key, value in {**env, "ANSWER": '{"steps": [{"do": "a"}]}'}.items():

@@ -312,7 +312,7 @@ def _call_replanner(prompt: str) -> list[dict[str, Any]]:
     schema = {"type": "object", "properties": {"steps": STEP_SCHEMA}, "required": ["steps"]}
     cmd = [
         shutil.which("claude") or os.path.expanduser("~/.local/bin/claude"),
-        "-p", "--model", os.environ.get(REPLAN_MODEL_ENV) or DEFAULT_REPLAN_MODEL, "--tools", "",
+        "--model", os.environ.get(REPLAN_MODEL_ENV) or DEFAULT_REPLAN_MODEL, "--tools", "",
         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
         "--output-format", "json", "--json-schema", json.dumps(schema),
     ]

@@ -431,7 +431,7 @@ class ModelClaimVerifier:
         started = time.monotonic()
         try:
             proc = self._runner(
-                [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
+                [exe, "--model", self.model, "--tools", "", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", ""],
                 input=prompt, capture_output=True, text=True, timeout=self.timeout,
                 env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},

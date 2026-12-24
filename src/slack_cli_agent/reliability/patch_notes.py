@@ -127,7 +127,6 @@ def run_model(prompt: str, timeout: float) -> str:
     exe = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     cmd = [
         exe,
-        "-p",
         "--model",
         MODEL_NAME,
         "--tools",

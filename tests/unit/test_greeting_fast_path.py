@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fake_exec import write_fake
+from fake_exec import SDK_CONNECT, write_fake
 from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_outbound_redaction import SLACK_BOT, FakeClient, _publisher, _sent_text
 
@@ -109,8 +109,8 @@ def test_the_prompt_stays_within_its_limit_and_keeps_the_turn_rules() -> None:
     assert prompt.startswith("# 정체") and prompt.endswith(RULES)
 
 
-#: Answers one prompt with its own process id, as `claude -p` prints a stream-json result.
-FAKE_CLAUDE = r"""
+#: Answers one prompt with its own process id.
+FAKE_CLAUDE = SDK_CONNECT + r"""
 read -r line || exit 0
 printf '{"type": "result", "is_error": false, "result": "pid %s"}\n' "$$"
 """

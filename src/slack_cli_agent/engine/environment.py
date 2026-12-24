@@ -445,7 +445,6 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # finish_review.named_turn: the owner's display name. A name, not a credential.
         "OWNER_NAME",
         # guard/claude_call: "1" runs the helper claude calls as SDK sessions.
-        "SCA_CLAUDE_SDK",
         # guard/pending_ledger: "0" turns the cross-turn ledger chain off.
         "SCA_PENDING_LEDGER",
         # guard/payment_config: JSON of settings.payment_guard, the names the payment guards protect.

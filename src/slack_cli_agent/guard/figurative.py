@@ -252,7 +252,7 @@ class ModelFigurativeCorrector:
         system = FIGURATIVE_CHECK_SYSTEM_WORK if work else FIGURATIVE_CHECK_SYSTEM
         try:
             out = self._run(
-                [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
+                [exe, "--model", self.model, "--tools", "", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
                  "--no-session-persistence", "--system-prompt", system],
                 "<reply>\n" + text + "\n</reply>",

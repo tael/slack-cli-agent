@@ -14,7 +14,6 @@ import logging
 import os
 import re
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -127,7 +126,7 @@ def haiku_command(executable: str | None = None) -> list[str]:
     """Argv of the call: no tools, MCP servers, settings sources, hooks or session file."""
     exe = executable or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     return [
-        exe, "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config",
+        exe, "--model", MODEL, "--tools", "", "--strict-mcp-config",
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
         "--settings", '{"disableAllHooks":true}', "--disable-slash-commands",
         "--no-session-persistence", "--system-prompt", SYSTEM_PROMPT,
@@ -221,56 +220,8 @@ class SdkHaikuProcess:
             self._process.discard()
 
 
-class CliHaikuProcess:
-    """One `claude -p` child in its own process group, read until its `result` event."""
-
-    def __init__(self, cmd: list[str], env: Mapping[str, str], cwd: Path, timeout_sec: float) -> None:
-        self._proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            start_new_session=True, env=dict(env), cwd=cwd,
-        )
-        self._timed_out = threading.Event()
-        self._timer = threading.Timer(timeout_sec, self._expire)
-        self._timer.daemon = True
-        self._timer.start()
-
-    def _expire(self) -> None:
-        self._timed_out.set()
-        self._kill()
-
-    def _kill(self) -> None:
-        with contextlib.suppress(OSError):
-            os.killpg(self._proc.pid, signal.SIGKILL)
-
-    def send(self, prompt: str) -> None:
-        stdin = self._proc.stdin
-        assert stdin is not None
-        with contextlib.suppress(OSError):
-            stdin.write(prompt)
-            stdin.close()
-
-    def result(self) -> HaikuResult:
-        stdout = self._proc.stdout
-        assert stdout is not None
-        # The process exits a moment after its result event, so reading stops there.
-        return answer_of(stdout) or HaikuResult("timeout" if self._timed_out.is_set() else "error")
-
-    def close(self) -> None:
-        self._timer.cancel()
-        self._kill()
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            self._proc.wait(timeout=2.0)
-        for pipe in (self._proc.stdin, self._proc.stdout):
-            if pipe is not None:
-                with contextlib.suppress(OSError):
-                    pipe.close()
-
-
 def start_haiku(cmd: list[str], env: Mapping[str, str], cwd: Path, timeout_sec: float) -> HaikuProcess:
-    sdk = sdk_process(env)
-    if sdk is None:
-        return CliHaikuProcess(cmd, env, cwd, timeout_sec)
-    return SdkHaikuProcess(sdk(cmd, env=env, timeout=timeout_sec, cwd=cwd, until_exit=False))
+    return SdkHaikuProcess(sdk_process()(cmd, env=env, timeout=timeout_sec, cwd=cwd, until_exit=False))
 
 
 def _json_object(line: str) -> dict[str, Any]:
