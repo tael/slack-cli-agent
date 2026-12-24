@@ -77,7 +77,7 @@ from .signal_ledger import exit_cause
 from .stream import StreamedProcess, run_streaming, timeout_raw
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
-from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
+from .turn_files import PER_TURN_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 from .turn_id import with_default_turn_id
 from .warm import MISS_ENGINE_SWITCHED, claim_warm, engine_can_warm, warm_block_reason, warm_executor, with_warm_outcome
 
@@ -295,7 +295,7 @@ class EngineRunner(WarmUpMixin):
         # code-first channel sets) go on the same way; the policy still decides
         # which names pass.
         source = {
-            **{name: value for name, value in base_source.items() if name not in PROMPT_ENV_NAMES},
+            **{name: value for name, value in base_source.items() if name not in PER_TURN_ENV_NAMES},
             **request.engine_env, **tcc_exempt_env(self._settings.tcc_exempt_paths),
             **oauth_token_env(self._settings.claude_oauth_token_file, base_source),
             **turn_budget_env(timeout, now_wall=time.time(), now_monotonic=time.monotonic()),

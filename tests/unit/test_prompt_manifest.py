@@ -123,6 +123,11 @@ class TestRunnerManifest:
         )
         assert PROMPT_MANIFEST_ENV not in env
 
+    def test_plan_gate_comes_from_the_turn_not_from_an_enclosing_bot_turn(self, tmp_path: Path) -> None:
+        outer = {"PLAN_GATE": "3"}
+        assert "PLAN_GATE" not in _run(tmp_path, None, source_env=outer, resume=False)
+        assert _run(tmp_path, None, source_env=outer, resume=False, engine_env={"PLAN_GATE": "5"})["PLAN_GATE"] == "5"
+
     def test_no_directory_means_no_manifest(self, tmp_path: Path) -> None:
         from slack_cli_agent.engine.turn_files import PROMPT_MANIFEST_ENV
 

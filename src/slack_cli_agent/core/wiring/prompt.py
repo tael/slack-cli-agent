@@ -106,7 +106,8 @@ class PromptWiring:
             AdvisorSection(),
             AskSection(),
             WorkStyleSection(),
-            ParallelToolCallsSection(),
+            # Only the flow note replaces it, so a profile without that note keeps it.
+            ParallelToolCallsSection(app._settings.main_direct_reads and app._settings.plan_flow),
             FlowSection(enabled=app._settings.plan_flow, main_direct=app._settings.main_direct_reads),
             MainAckSection(enabled=app._settings.main_ack),
             WatchSection(),

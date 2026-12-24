@@ -865,18 +865,18 @@ class WorkStyleSection(PromptSection):
         return ctx._library_or_raise().text("WORK_STYLE_NOTE") + "\n\n" + CODE_TERM_NOTE
 
 
-class ParallelToolCallsSection(PromptSection):
+class ParallelToolCallsSection(SingleLoopAware, PromptSection):
     """PARALLEL_TOOL_CALLS_NOTE: batch independent tool calls in one response.
 
     This is the only place the main prompt states the rule; the work-style
     note no longer repeats it. It stands alone because every extra
     response costs a model round trip, which measured several seconds while
     a turn averaged barely more than one call per round trip. Its closing
-    line keeps calls that need an earlier result out of the batch.
-    """
+    line keeps calls that need an earlier result out of the batch. A lean turn
+    leaves it out: FlowSection says it."""
 
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return not ctx.aside and not ctx.is_chat
+        return not ctx.aside and not ctx.is_chat and (ctx.watch_check or not self.lean(ctx))
 
     def render(self, ctx: CompositionContext) -> str:
         return ctx._library_or_raise().text("PARALLEL_TOOL_CALLS_NOTE")
