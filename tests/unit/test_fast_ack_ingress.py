@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from identity_support import fake_identity
 from job_queue_support import FakeJobQueue
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import let_delegate, swap
 from test_engine import FakeCompleted, RecordingEngine, claude_profile, pass_policy, request
 from test_ingress import (
@@ -19,7 +20,6 @@ from test_ingress import (
     make_ingress,
     mention_event,
 )
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.admin.router import AdminRouter
 from slack_cli_agent.config.channel import ChannelConfig, ChannelRegistry

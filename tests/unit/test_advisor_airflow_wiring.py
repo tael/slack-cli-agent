@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_pipeline import build_pipeline as _build_pipeline
-from test_pipeline import make_ctx, ok_response
+from pipeline_builders import build_pipeline as _build_pipeline
+from pipeline_builders import make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.auth.tools import ToolPolicy

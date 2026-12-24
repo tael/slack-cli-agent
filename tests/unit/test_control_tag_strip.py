@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_slack import (  # noqa: F401 - pytest fixtures
     FakeWebClient,
     block_builder,

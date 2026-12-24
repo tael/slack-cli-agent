@@ -681,7 +681,7 @@ def test_the_shutdown_standby_counts_excluding_the_requesting_turn() -> None:
 class TestRestartRequestWiring:
 
     def test_pipeline_carries_turn_identifier_in_engine_environment(self, tmp_path: Path) -> None:
-        from test_pipeline import build_pipeline, make_ctx, ok_response
+        from pipeline_builders import build_pipeline, make_ctx, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         context = make_ctx(channel="C1")
@@ -691,7 +691,7 @@ class TestRestartRequestWiring:
         assert env["TURN_ID"] == f"C1:{context.ts}"
 
     def test_pipeline_carries_request_received_time_in_engine_environment(self, tmp_path: Path) -> None:
-        from test_pipeline import build_pipeline, make_ctx, ok_response
+        from pipeline_builders import build_pipeline, make_ctx, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path, now=lambda: 1234.5678)
         pipeline.handle(make_ctx(channel="C1"))

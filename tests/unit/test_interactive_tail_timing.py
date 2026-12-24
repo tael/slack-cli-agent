@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_claude_interactive_transport import (
     Harness,
     ScriptedBackend,
     hook,
 )
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.audit_execution_path import engine_tail_sec
 from slack_cli_agent.engine.claude_interactive import transport as transport_mod

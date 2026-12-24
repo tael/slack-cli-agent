@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_builders import FakeComposer, build_pipeline, make_ctx, ok_response
 from test_application import FakeSlackClient, write_profile
-from test_pipeline import FakeComposer, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.settings import RuntimeSettings

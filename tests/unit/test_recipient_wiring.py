@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
+from pipeline_builders import build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.core.markers import missing_recipient_prompt
 from slack_cli_agent.engine.tool_selection import ToolAccess

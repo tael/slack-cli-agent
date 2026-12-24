@@ -6,8 +6,8 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+from pipeline_builders import build_pipeline, fail_response, make_ctx, ok_response
 from test_auto_resume import owner_ctx, pipeline_with
-from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.core.context import AUTO_RESUME_KEY
 from slack_cli_agent.core.timeout_retry import RETRY_TOTAL_RATIO, retry_budget

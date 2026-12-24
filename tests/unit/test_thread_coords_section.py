@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.prompt.sections import CompositionContext, ThreadCoordsSection

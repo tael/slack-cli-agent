@@ -99,7 +99,7 @@ class TestMcpTurnKey:
 
 
 def test_pipeline_carries_turn_identifier_in_mcp_context(tmp_path: Path) -> None:
-    from test_pipeline import build_pipeline, make_ctx, ok_response
+    from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
     context = make_ctx(channel="C1")

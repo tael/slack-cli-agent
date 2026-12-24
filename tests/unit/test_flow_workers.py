@@ -21,7 +21,7 @@ OWNER_TOOLS = ("Bash", "Agent", "mcp__snowflake__run_snowflake_query")
 
 
 def _requests(tmp_path: Path) -> tuple[EngineRequest, EngineRequest]:
-    from test_pipeline import build_pipeline, make_ctx, ok_response
+    from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     policy = ToolPolicy(base_tools=("Read", "Grep", "Glob"), owner_tools=OWNER_TOOLS)
     pipeline, deps = build_pipeline(

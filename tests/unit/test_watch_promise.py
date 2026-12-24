@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
+from pipeline_builders import build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.guard.base import GuardContext
 from slack_cli_agent.guard.watch import (

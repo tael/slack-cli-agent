@@ -6,7 +6,7 @@
   "src/slack_cli_agent/reliability/catchup.py::_scan": 25,
   "src/slack_cli_agent/render/splitter.py::fit_chunk": 17,
   "src/slack_cli_agent/slack/publisher.py::post_receipt": 20,
-  "tests/unit/test_pipeline.py::build_pipeline": 28,
+  "tests/unit/pipeline_builders.py::build_pipeline": 28,
   "tools/check_identifiers.py::_names": 16,
   "tools/orchestration_replay.py::parse_session": 17,
   "tools/slack-app.py::main": 22

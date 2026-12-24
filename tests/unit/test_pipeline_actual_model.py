@@ -4,8 +4,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
 def test_missing_model_actual_is_read_from_the_transcript(tmp_path: Path) -> None:

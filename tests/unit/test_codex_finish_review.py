@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.pipeline_finish_review import CodexReviewSource
 from slack_cli_agent.engine.codex_rollout import rollout_items

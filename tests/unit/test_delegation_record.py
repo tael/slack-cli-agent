@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.delegation import TTL_SEC, DelegationLedger, DelegationRecorder
 from slack_cli_agent.config.profile import Profile

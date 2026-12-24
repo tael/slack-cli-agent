@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.tools import ToolPolicy
 from slack_cli_agent.core.meta_turn import DEFAULT_MODE, META_TURN_NOTE, MODE_ENV, is_meta_turn, meta_turn_mode

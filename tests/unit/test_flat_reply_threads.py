@@ -7,7 +7,7 @@ conversation already in a thread is not cut off from its answers.
 from __future__ import annotations
 
 import pytest
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_watchrunner import (
     checker,
     clocked_queue,

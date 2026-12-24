@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 import test_engine as engine_fixtures
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.auth.principal import TrustLevel

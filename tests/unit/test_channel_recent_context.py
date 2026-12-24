@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 from identity_support import fake_identity
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
 from slack_sdk.errors import SlackApiError
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.mcp.slack_readonly import TOOLS, handle_channel_history

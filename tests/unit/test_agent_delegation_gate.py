@@ -132,7 +132,7 @@ OWNER_TOOLS_WITHOUT_AGENT = ("Bash", "Read")
 def _run_owner_turn(
     tmp_path: Path, owner_tools: tuple[str, ...], *, subagents: bool = True,
 ) -> tuple[Any, Any]:
-    from test_pipeline import FakeComposer, build_pipeline, make_ctx, ok_response
+    from pipeline_builders import FakeComposer, build_pipeline, make_ctx, ok_response
 
     composer = FakeComposer()
     policy = ToolPolicy(base_tools=("Read",), owner_tools=owner_tools)
@@ -163,7 +163,7 @@ class TestPipelineDelegation:
         assert composer.contexts[-1].delegation is False
 
     def test_delegation_section_remains_in_new_session_retry_prompt(self, tmp_path: Path) -> None:
-        from test_pipeline import (
+        from pipeline_builders import (
             FakeComposer,
             build_pipeline,
             fail_response,

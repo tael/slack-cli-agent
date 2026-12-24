@@ -9,8 +9,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from slack_sdk.errors import SlackClientError
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.engine.base import EngineResponse
 from slack_cli_agent.observability.audit import IncidentKind

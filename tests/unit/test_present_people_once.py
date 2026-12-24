@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
 def _pipeline(tmp_path: Any, calls: list[tuple[str, str]], clock: list[float]) -> Any:

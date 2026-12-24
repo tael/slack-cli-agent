@@ -9,10 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_fakes import FakeTranscriptBuilder
 from pipeline_support import swap
 from test_engine import SETTINGS, claude_profile, codex_profile
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.turn_decisions import legacy_session_names
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse

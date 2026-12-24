@@ -4,8 +4,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import FakeToolPostMerge, build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import FakeToolPostMerge, build_pipeline, make_ctx, ok_response
 
 
 def _claude(body: str = "답") -> Any:

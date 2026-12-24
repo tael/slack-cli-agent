@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
+from pipeline_builders import build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.core.pipeline_finish import shows_failure
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse

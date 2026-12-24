@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.auth.tools import ToolPolicy
 from slack_cli_agent.config.channel import ChannelConfig
@@ -92,7 +92,7 @@ def test_application_wires_per_channel_user_tools_into_policy(tmp_path) -> None:
 
 
 def test_delegation_verdict_passes_request_message_ts_into_engine_request() -> None:
-    from test_pipeline import FakeAccessPolicy
+    from pipeline_builders import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 
@@ -123,7 +123,7 @@ def test_delegation_verdict_passes_request_message_ts_into_engine_request() -> N
 
 def test_delegation_turn_assembles_guideline_as_bot_speaker_and_operator() -> None:
     """The controller is a bot account, so it counts as a bot speaker even if the bots_info check fails."""
-    from test_pipeline import FakeAccessPolicy
+    from pipeline_builders import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 
@@ -144,7 +144,7 @@ def test_delegation_turn_assembles_guideline_as_bot_speaker_and_operator() -> No
 
 
 def _controller_access(delegated: bool = False):
-    from test_pipeline import FakeAccessPolicy
+    from pipeline_builders import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 

@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import let_delegate, swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings

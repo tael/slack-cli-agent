@@ -7,7 +7,7 @@ it posts the same answer to the thread a second time.
 
 from __future__ import annotations
 
-from test_pipeline import FakeLateAddendum, build_pipeline, make_ctx, ok_response
+from pipeline_builders import FakeLateAddendum, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.slack.late_addendum import ThreadConsumption
 

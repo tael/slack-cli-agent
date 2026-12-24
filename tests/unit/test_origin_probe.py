@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
 class Liveness:

@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import FakeComposer, build_pipeline, fail_response, make_ctx, ok_response
 from test_application import FakeSlackClient, write_profile
-from test_pipeline import FakeComposer, build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.core.application import Application

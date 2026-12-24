@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.unposted_render import (
     NOTICE_UNPOSTED_RENDER,
@@ -94,7 +94,7 @@ class TestPipeline:
         assert _incidents(parts)[0]["recovered"] is False
 
     def test_adds_fact_even_if_rerun_fails(self) -> None:
-        from test_pipeline import fail_response
+        from pipeline_builders import fail_response
 
         pipeline, parts = build_pipeline(responses=[
             tooled("도식을 그렸습니다", ["mermaid.mermaid_render"]),
@@ -167,7 +167,7 @@ class TestFailedCall:
 class TestJudgedTogetherWithRerun:
 
     def test_does_not_rerun_if_addendum_rerun_posted(self) -> None:
-        from test_pipeline import FakeLateAddendum
+        from pipeline_builders import FakeLateAddendum
 
         pipeline, parts = build_pipeline(
             responses=[
@@ -182,7 +182,7 @@ class TestJudgedTogetherWithRerun:
         assert not _incidents(parts)
 
     def test_reclaims_if_addendum_rerun_only_rendered(self) -> None:
-        from test_pipeline import FakeLateAddendum
+        from pipeline_builders import FakeLateAddendum
 
         pipeline, parts = build_pipeline(
             responses=[
@@ -228,7 +228,7 @@ class TestFallbackEngineTurn:
 
 class TestQuestionDeletion:
     def test_if_the_question_was_erased_it_is_not_rerun_and_posted(self) -> None:
-        from test_pipeline import FakeQuestionLiveness
+        from pipeline_builders import FakeQuestionLiveness
 
         pipeline, parts = build_pipeline(
             responses=[

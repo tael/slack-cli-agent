@@ -10,7 +10,7 @@ import traceback
 from pathlib import Path
 
 import pytest
-from test_pipeline import build_pipeline, make_ctx
+from pipeline_builders import build_pipeline, make_ctx
 
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.jsonsafe import dump_json, json_safe

@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pipeline_builders import fail_response
 from test_auto_resume import NOW, TAG, audit, clock, jobs, make, queued_contexts, turn
-from test_pipeline import fail_response
 
 from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.core.auto_resume import CONTINUE_TEXT, UNFINISHED_TEXT, ResumeSignal, take_resume_signal

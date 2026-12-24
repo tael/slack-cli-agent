@@ -8,9 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
 from test_engine import SETTINGS, claude_profile
-from test_pipeline import build_pipeline, make_ctx, ok_response
 from test_session_prompt_fingerprint import _FingerprintComposer
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel

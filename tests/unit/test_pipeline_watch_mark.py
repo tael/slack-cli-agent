@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pipeline_builders import FakeWatchQueue, build_pipeline, make_ctx, ok_response
 from pipeline_fakes import FakeReactions
-from test_pipeline import FakeWatchQueue, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.guard.watch import WatchPromiseGuard
 

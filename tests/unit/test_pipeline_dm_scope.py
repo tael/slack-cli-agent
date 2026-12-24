@@ -7,7 +7,7 @@ session in channel scope whether or not any scope is configured.
 
 from __future__ import annotations
 
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.session.ports import SessionKey
 

@@ -9,9 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from pipeline_support import swap
-from test_late_addendum import make_checker
-from test_pipeline import (
+from pipeline_builders import (
     FakeAuditLog,
     FakePublisher,
     FakeWatchQueue,
@@ -20,6 +18,8 @@ from test_pipeline import (
     make_ctx,
     ok_response,
 )
+from pipeline_support import swap
+from test_late_addendum import make_checker
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.core.auto_resume import (

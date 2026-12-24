@@ -163,8 +163,8 @@ def test_outcome_fields_of_a_non_haiku_source_keep_both_latencies() -> None:
 
 class TestWorkerPipeline:
     def _run(self, tmp_path: Path, *, haiku_posted: bool, after_sec: float = 0.0) -> Any:
+        from pipeline_builders import build_pipeline, make_ctx, ok_response
         from pipeline_support import let_delegate, swap
-        from test_pipeline import build_pipeline, make_ctx, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         claims = AckClaims(tmp_path / "claims")

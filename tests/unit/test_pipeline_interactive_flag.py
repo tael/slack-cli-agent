@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_pipeline import (
+from pipeline_builders import (
     FakeLateAddendum,
     _RequestsRerunOnce,
     build_pipeline,

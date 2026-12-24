@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 from fake_exec import write_fake
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_outbound_redaction import SLACK_BOT, FakeClient, _publisher, _sent_text
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.greeting import (
     MAX_PROMPT_BYTES,

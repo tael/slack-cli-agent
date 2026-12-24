@@ -219,7 +219,7 @@ class TestPipelineWiring:
             return inner(engine, req)
 
         runner.run = writes_ack
-        from test_pipeline import make_ctx
+        from pipeline_builders import make_ctx
 
         pipeline.handle(make_ctx(user="UOWNER", text="다음 주 일정을 정리해줘"))
         texts = [p["text"] for p in deps["publisher"].posted]
@@ -228,7 +228,7 @@ class TestPipelineWiring:
         assert pipeline._composition._composer.contexts[-1].main_ack is True
 
     def test_off_gives_no_rule(self, tmp_path: Path) -> None:
-        from test_pipeline import make_ctx
+        from pipeline_builders import make_ctx
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=False)
         pipeline.handle(make_ctx(user="UOWNER", text="다음 주 일정을 정리해줘"))

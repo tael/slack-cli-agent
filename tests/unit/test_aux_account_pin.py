@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 from test_claude_account_rotation import _request, _setup
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.fast_ack_wiring import fast_ack_environment
 from slack_cli_agent.engine.environment import ACCOUNT_PIN_ENV, ClaudeEnvironmentPolicy

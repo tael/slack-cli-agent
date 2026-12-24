@@ -651,7 +651,7 @@
     "total": 2,
     "unreasoned": 2
   },
-  "tests/unit/test_pipeline.py::type-ignore:no-untyped-def": {
+  "tests/unit/test_pipeline_publish.py::type-ignore:no-untyped-def": {
     "total": 1,
     "unreasoned": 1
   },

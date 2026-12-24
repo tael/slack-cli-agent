@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from test_pipeline import FakePublisher, build_pipeline, make_ctx, ok_response
+from pipeline_builders import FakePublisher, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.profile import Profile

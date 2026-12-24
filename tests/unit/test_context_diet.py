@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from pipeline_builders import InMemorySessionStore, build_pipeline, make_ctx, ok_response
 from pipeline_support import swap
-from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.mcp_routing import (
@@ -179,7 +179,7 @@ class TestPipeline:
     def test_large_context_makes_next_request_a_new_session(self) -> None:
         ids = iter(f"session-{i}" for i in range(1, 10))
         store_mgr = SessionManager(
-            __import__("test_pipeline").InMemorySessionStore(),
+            InMemorySessionStore(),
             RuntimeSettings(context_reset_tokens=150000),
             now=lambda: 1000.0, new_session_id=lambda: next(ids),
         )

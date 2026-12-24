@@ -280,7 +280,7 @@ ROUTING = {
 
 class TestLateWordMcpReselection:
     def _run(self, routing, addendum="그리고 캘린더 스샷"):
-        from test_pipeline import FakeLateAddendum, build_pipeline, make_ctx, ok_response
+        from pipeline_builders import FakeLateAddendum, build_pipeline, make_ctx, ok_response
 
         pipeline, parts = build_pipeline(
             responses=[ok_response("첫 답"), ok_response("반영한 답")],

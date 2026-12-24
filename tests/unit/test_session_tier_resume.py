@@ -7,7 +7,7 @@ context. So resuming an owner session from a lower tier would leak owner instruc
 
 from __future__ import annotations
 
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from pipeline_builders import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.session.manager import SessionManager

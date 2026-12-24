@@ -105,7 +105,7 @@ def test_pipeline_carries_marker_path_on_turn(tmp_path: Path) -> None:
 
 
 def test_pipeline_merges_guard_environment_into_engine_environment(tmp_path: Path) -> None:
-    from test_pipeline import build_pipeline, make_ctx, ok_response
+    from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
     swap(pipeline, restart_env={"RESTART_GUARD_MARKER": "/s/apply-request"})
@@ -118,7 +118,7 @@ def test_pipeline_merges_guard_environment_into_engine_environment(tmp_path: Pat
 def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
     # Knowing the marker path would let a non-owner turn request a restart. Self-apply is a path open only to owner
     # turns.
-    from test_pipeline import build_pipeline, make_ctx, ok_response
+    from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
     swap(pipeline, restart_env={"RESTART_GUARD_MARKER": "/s/apply-request"})
@@ -194,7 +194,7 @@ def test_bundled_role_notes_follow_the_pr_merge_deploy_policy() -> None:
 
 
 def test_owner_turn_marker_equals_turn_id_on_owner_turn_only(tmp_path: Path) -> None:
-    from test_pipeline import build_pipeline, make_ctx, ok_response
+    from pipeline_builders import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
     pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
