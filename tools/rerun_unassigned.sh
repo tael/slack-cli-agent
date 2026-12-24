@@ -26,14 +26,27 @@ if [ "$conclusion" != cancelled ] && [ "$conclusion" != failure ]; then
 fi
 if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
   say "run $run_id 가 이미 $attempt 번째 시도라 다시 돌리지 않는다"
-  # Distinguish runner starvation from actual test failure in the run summary.
+  # Distinguish runner starvation from other cancellations and actual test failures.
   jobs_final="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100")"
-  unassigned="$(jq -er '[.jobs[] | select(.conclusion == "cancelled")] | map(.name) | join(", ")' <<<"$jobs_final")"
+  unassigned_list=()
+  other_cancelled_list=()
+  while IFS=$'\t' read -r jid jname; do
+    [ -z "$jid" ] && continue
+    msgs="$(gh api "repos/{owner}/{repo}/check-runs/$jid/annotations" | jq -er '[.[].message] | join("\n")')"
+    if grep -qF "$NO_RUNNER" <<<"$msgs"; then
+      unassigned_list+=("$jname")
+    else
+      other_cancelled_list+=("$jname")
+    fi
+  done < <(jq -r '.jobs[] | select(.conclusion == "cancelled") | "\(.id)\t\(.name)"' <<<"$jobs_final")
+  unassigned="$(IFS=', '; echo "${unassigned_list[*]:-}")"
+  other_cancelled="$(IFS=', '; echo "${other_cancelled_list[*]:-}")"
   failed="$(jq -er '[.jobs[] | select(.conclusion == "failure")] | map(.name) | join(", ")' <<<"$jobs_final")"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-      echo "### macOS / 취소 잡 원인 구분 (run $run_id, attempt $attempt)"
-      echo "- 러너 미배정·취소(코드 결함 아님): ${unassigned:-없음}"
+      echo "### 취소 잡 원인 구분 (run $run_id, attempt $attempt)"
+      echo "- 러너 미배정(코드 결함 아님): ${unassigned:-없음}"
+      echo "- 기타 취소(새 run 대체·수동 취소 등): ${other_cancelled:-없음}"
       echo "- 실제 테스트 실패: ${failed:-없음}"
     } >> "$GITHUB_STEP_SUMMARY"
   fi

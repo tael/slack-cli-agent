@@ -206,6 +206,39 @@ def test_the_third_attempt_is_not_rerun(tmp_path: Path) -> None:
     result, calls = run_script(tmp_path, **starved(run_attempt=3))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "run rerun" not in calls
+    assert "::warning title=러너 미배정 취소::" in result.stdout
+
+
+def test_the_third_attempt_separates_non_starvation_cancellation_and_failure(tmp_path: Path) -> None:
+    fake = starved(run_attempt=3)
+    fake["jobs"] = [
+        job(1, "cancelled", "macos"),
+        job(2, "cancelled", "superseded-job"),
+        job(3, "failure", "unit (3.11)"),
+    ]
+    fake["annotations"] = {
+        1: [NO_RUNNER],
+        2: ["Canceling since a higher priority waiting request exists"],
+    }
+    write_fake_gh(tmp_path, **fake)  # type: ignore[arg-type]
+    summary = tmp_path / "summary.md"
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(RUN_ID)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+            "HOME": str(tmp_path),
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = summary.read_text(encoding="utf-8")
+    assert "러너 미배정(코드 결함 아님): macos" in text
+    assert "기타 취소(새 run 대체·수동 취소 등): superseded-job" in text
+    assert "실제 테스트 실패: unit (3.11)" in text
+    assert "::warning title=러너 미배정 취소::" not in result.stdout
 
 
 def test_a_successful_run_is_not_rerun(tmp_path: Path) -> None:
