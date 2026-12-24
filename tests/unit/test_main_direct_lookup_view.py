@@ -81,6 +81,11 @@ WRITES = [
     "find . -exec cat {} \\; -exec rm {} \\;",
     "cat <<'E' > f\nx\nE",
     "echo 'rm -rf x' | sh",
+    *(f"grep 'rm -rf x' a | {runner}" for runner in (
+        "X=1 sh", "exec sh", "builtin eval", "(sh)", "{ sh; }", "python3", "perl", "node", "ruby", "fish",
+        "stdbuf sh", "docker exec -i c sh", "crontab -", "at now", "sed e", "awk '{system($0)}'", "./run",
+        "sqlite3 a.db", "curl -K -", "curl -sK- u", "curl --conf - u", "git apply",
+    )),
 ]
 
 

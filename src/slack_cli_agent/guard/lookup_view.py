@@ -3,12 +3,12 @@
 The patterns that spot a write match raw text, so ``grep '>' f`` or
 ``cat restart.py`` looked like one. In commands that cannot run or write what
 their arguments say, those arguments are blanked before the patterns run.
-Redirects stay. Anything not recognised is left as written.
+Redirects stay. One command that is not a known lookup leaves the whole line as
+written, since it may run the text the others print.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import shlex
 
@@ -38,11 +38,9 @@ _FIND_TESTS = frozenset({
 })
 _FIND_EXEC_HEADS = frozenset({"cat", "head", "tail", "wc", "grep", "ls"})
 
-#: A command line naming one of these may run text another command prints.
-_RUNS_TEXT = frozenset({
-    "sh", "bash", "zsh", "dash", "ksh", "eval", "xargs", "source", ".", "ssh", "parallel", "sudo", "env",
-    "command", "nohup", "nice", "timeout",
-})
+#: Kept as written, but never run the text another command prints.
+_INERT = frozenset({"cd", "echo", "printf", "sort", "uniq", "plutil", "for", "done", "fi", "read", "true"})
+_CURL_FLAGS = re.compile(r"-[sSfLIk]+")
 _KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"})
 _QUOTED = re.compile(r"""(\\.)|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
 _SUBSTITUTION_IN_QUOTES = re.compile(r"\$\(|`")
@@ -114,20 +112,30 @@ def _find_reads(args: list[str]) -> bool:
     return True
 
 
-def _view(segment: str) -> str:
-    """`segment` as the write patterns should read it."""
+def _inert(head: str, args: list[str]) -> bool:
+    if head == "curl":
+        return all(_CURL_FLAGS.fullmatch(arg) for arg in args if arg.startswith("-"))
+    if head == "launchctl":
+        return args[:1] in (["list"], ["print"])
+    if head == "git":
+        return args[:2] in (["stash", "list"], ["stash", "show"])
+    return head in _INERT
+
+
+def _view(segment: str) -> str | None:
+    """`segment` as the write patterns should read it; None when it is not a known lookup."""
     lead, words = _words(segment)
     if not words:
-        return segment
+        return segment if lead or not segment.strip() else None
     head, args = words[0], words[1:]
     blanked = _blank_quotes(segment)
     redirects = [word for word in blanked.split() if ">" in word]
     bare = " ".join([*lead, head, *redirects])
     # A redirect with its target as the next word cannot be rebuilt from the words alone.
     if any(word.endswith((">", ">&")) for word in redirects):
-        return segment
+        return None
     if head == "rg" and any(arg.startswith(_RG_RUNS) for arg in args):
-        return segment
+        return None
     if head in _READERS:
         return bare
     if head == "sed" and _sed_reads(args):
@@ -140,7 +148,7 @@ def _view(segment: str) -> str:
         return blanked
     if head == "git" and _git_reads(args):
         return blanked
-    return segment
+    return segment if _inert(head, args) else None
 
 
 def lookup_view(command: str) -> str:
@@ -150,16 +158,14 @@ def lookup_view(command: str) -> str:
     quoted = (m.group(0) for m in _QUOTED.finditer(command) if m.group(0).startswith('"'))
     if any(_SUBSTITUTION_IN_QUOTES.search(text) for text in quoted):
         return command
-    segments = hookkit.split_segments(command)
-    for segment in segments:
-        _, words = _words(segment)
-        if words and (words[0].startswith("$") or os.path.basename(words[0]) in _RUNS_TEXT):
-            return command
     out: list[str] = []
     position = 0
-    for segment in segments:
+    for segment in hookkit.split_segments(command):
+        view = _view(segment)
+        if view is None:
+            return command
         start = command.index(segment, position)
-        out += [command[position:start], _view(segment)]
+        out += [command[position:start], view]
         position = start + len(segment)
     out.append(command[position:])
     return "".join(out)
