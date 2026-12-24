@@ -65,7 +65,7 @@ class TestAllowlist:
             assert accepts(getattr(defaults, name)), name
 
     @pytest.mark.parametrize(("name", "value"), [
-        ("plan_effort", "low"), ("plan_steps", True), ("plan_prestart", False),
+        ("fast_ack_min_chars", 12), ("intake_ack", True), ("plan_flow", False),
     ])
     def test_listed_key_is_read_from_the_profile(self, tmp_path: Path, name: str, value: Any) -> None:
         _profile(tmp_path, {name: value})
@@ -79,7 +79,7 @@ class TestAllowlist:
     def test_absent_key_reports_the_default(self, tmp_path: Path) -> None:
         _profile(tmp_path, {})
 
-        code, out = _run(tmp_path, "get", "settings.plan_steps")
+        code, out = _run(tmp_path, "get", "settings.intake_ack")
 
         assert code == 0
         assert out.splitlines()[0] == "false"
@@ -87,9 +87,9 @@ class TestAllowlist:
 
     @pytest.mark.parametrize("key", [
         "settings",
-        "settings.plan_effort.extra",
-        "settings.PLAN_EFFORT",
-        "settings. plan_effort",
+        "settings.intake_ack_after_sec.extra",
+        "settings.INTAKE_ACK_AFTER_SEC",
+        "settings. intake_ack_after_sec",
         "settings.secure_input",
         "settings.action_hooks",
         "settings.payment_guard",
@@ -118,8 +118,8 @@ class TestAllowlist:
             assert code == 2, name
 
     @pytest.mark.parametrize(("name", "value"), [
-        ("plan_effort", "/private/thing"), ("plan_steps", "text"), ("fast_ack_min_chars", True),
-        ("plan_refine", {"inner": 1}), ("intake_ack_after_sec", "5"),
+        ("fast_ack_timeout_sec", "/private/thing"), ("intake_ack", "text"), ("fast_ack_min_chars", True),
+        ("plan_flow", {"inner": 1}), ("intake_ack_after_sec", "5"),
     ])
     def test_value_of_an_unexpected_shape_is_not_printed(
         self, tmp_path: Path, name: str, value: Any,
@@ -134,11 +134,11 @@ class TestAllowlist:
 
 class TestAppliedState:
     def test_file_saved_before_boot(self, tmp_path: Path) -> None:
-        _profile(tmp_path, {"plan_effort": "low"})
+        _profile(tmp_path, {"intake_ack_after_sec": 7.25})
         _boot(tmp_path, "worker", _LATER)
         _boot(tmp_path, "ingress", _LATER)
 
-        _, out = _run(tmp_path, "get", "settings.plan_effort")
+        _, out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
 
         assert "프로필 파일 수정 시각 : 2026-01-02 10:00:00" in out
         assert "worker 기동 시각 : 2026-01-02 11:00:00" in out
@@ -146,18 +146,18 @@ class TestAppliedState:
         assert "기동 전에 저장" in out
 
     def test_file_changed_after_one_process_booted(self, tmp_path: Path) -> None:
-        _profile(tmp_path, {"plan_effort": "low"})
+        _profile(tmp_path, {"intake_ack_after_sec": 7.25})
         _boot(tmp_path, "worker", _LATER)
         _boot(tmp_path, "ingress", _EARLIER)
 
-        _, out = _run(tmp_path, "get", "settings.plan_effort")
+        _, out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
 
         assert "기동 뒤에 바뀌" in out
 
     def test_missing_boot_record_is_stated(self, tmp_path: Path) -> None:
-        _profile(tmp_path, {"plan_effort": "low"})
+        _profile(tmp_path, {"intake_ack_after_sec": 7.25})
 
-        _, out = _run(tmp_path, "get", "settings.plan_effort")
+        _, out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
 
         assert "worker 기동 시각 : 기록 없음" in out
         assert "확인 못 함" in out
@@ -179,13 +179,13 @@ class TestStillRestricted:
         _profile(tmp_path, {})
 
         with pytest.raises(SystemExit):
-            _run(tmp_path, "unset", "settings.plan_effort")
+            _run(tmp_path, "unset", "settings.intake_ack_after_sec")
 
     def test_non_owner_turn_is_refused(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        _profile(tmp_path, {"plan_effort": "low"})
+        _profile(tmp_path, {"intake_ack_after_sec": 7.25})
         monkeypatch.setenv("TURN_ID", "turn-1")
 
-        code, out = _run(tmp_path, "get", "settings.plan_effort")
+        code, out = _run(tmp_path, "get", "settings.intake_ack_after_sec")
 
         assert code == 2
-        assert "low" not in out
+        assert "7.25" not in out

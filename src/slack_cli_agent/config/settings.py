@@ -377,63 +377,20 @@ class RuntimeSettings:
     # It never truncates the answer.
     turn_token_warn: int = 0
 
-    # When on, work turns of tiers that can use Agent (owner, operator, delegate) get
-    # FLOW_NOTE and the plan_gate hook. Off removes the guidance and the hook together.
+    # When on, work turns of tiers that can use Agent (owner, operator, delegate) get FLOW_NOTE.
     plan_flow: bool = True
-    # Above 0 turns on the planner subagent flow (guard/plan_start, plan_gate) on turns
-    # that can delegate; other turns run without a plan. 0 or less turns off only
-    # those hooks. Passed as PLAN_GATE.
+    # With plan_flow, above 0 turns on delegation to workers for those turns. 0 or less
+    # leaves the main to run every call itself.
     plan_gate_responses: int = 3
-    # When on, the plan call also writes the request reading, assumed inputs, ack and
-    # checks to the plan file and the request row. Record only; model input is
-    # unchanged. Passed as SCA_PLAN_INTAKE.
-    plan_intake: bool = False
-    # Input refinement before planning. "" is off (so is any value but "combined");
-    # "combined" has the planner refine first. Passed as SCA_PLAN_REFINE.
-    plan_refine: str = ""
-    # With plan_intake, plan injection also carries expected result, assumptions and
-    # checks (short plans included). This changes model input. Passed as
-    # SCA_PLAN_INTAKE_INJECT.
-    plan_intake_inject: bool = False
-    # When on, the Stop hook compares the plan's checks with the turn result. Needs
-    # plan_intake. Passed as SCA_PLAN_INTAKE_CHECK.
-    plan_intake_check: bool = False
-    # 2 makes the plan call write inputs (kind classification) and output (shape and
-    # items) instead of assumed/missing/expected_output/checks. Needs plan_intake.
-    # Passed as SCA_PLAN_INTAKE_SCHEMA=2; 1 passes nothing.
-    plan_intake_schema: int = 1
-    # The Stop hook compares a v2 plan's expected output with the answer. "" is off,
-    # "record" judges in a separate process and only records, "block" judges inline
-    # and blocks once. Needs plan_intake. Passed as SCA_PLAN_OUTPUT_CHECK.
-    plan_output_check: str = ""
-    # When on, the plan call receives the skill and tool lists, builds small ordered
-    # steps and writes them to the step ledger (guard/plan_steps). A step needing
-    # approval stays blocked until the next owner turn approves. Passed as
-    # SCA_PLAN_STEPS and SCA_PLAN_SKILLS.
-    plan_steps: bool = False
-    # When on, a delegating turn on the plan flow gets one ack in the thread while the engine runs.
-    # The plan's own ack needs plan_intake too; its trigger is elapsed time since the request began,
-    # and 0 seconds posts as soon as the plan arrives.
+    # When on, a delegating turn gets one ack in the thread while the engine runs, once
+    # intake_ack_after_sec has passed since the request began.
     intake_ack: bool = False
     intake_ack_after_sec: float = 0
     # When on, a turn that posts an intake ack asks the claude main model for an `ACK:` line
-    # before its first tool call and posts that line, ahead of the plan's ack. Needs intake_ack.
+    # before its first tool call and posts that line. Needs intake_ack.
     main_ack: bool = False
-    # When on, the bot starts the planner (a one-shot haiku call) as soon as a delegating claude turn
-    # begins, and the hooks hand the finished plan to the main instead of a serial planner call.
-    # Needs plan_flow. Passed as SCA_PLAN_PRESTART.
-    plan_prestart: bool = False
-    # Off: a worker call does not wait for a running prestarted planner, and the plan reaches the
-    # main with a worker result instead. Passed as SCA_PLAN_NOWAIT=1.
-    plan_prestart_wait: bool = True
-    # --effort of the planner call, prestart and serial alike. "" leaves the CLI default, as does
-    # any value outside auth/policy.EFFORT_LEVELS. Passed as SCA_PLAN_EFFORT.
-    plan_effort: str = ""
-    # Opens the planner's lite type to the real path. Off keeps the judgment as a shadow record
-    # only (guard/lite). Passed as SCA_LITE_OPEN.
-    lite_open: bool = False
     # An owner DM that is only a greeting is answered by one short tool-less haiku call, without the
-    # engine session, planner, retrieval or model review (core/greeting). A failed call takes the usual path.
+    # engine session, retrieval or model review (core/greeting). A failed call takes the usual path.
     greeting_fast_path: bool = True
     # On an owner or delegated turn that has workers, the main runs lookups itself, several in one response,
     # and keeps workers for long or wide work (guard/main_direct). Off sends every call to a worker.

@@ -204,7 +204,7 @@ class TestHookTags:
         assert spec
         source = HOOK.read_text(encoding="utf-8")
         start = source.index("def _short(")
-        end = source.index("def _plan_applies_to_turn")
+        end = source.index("def collect_ack_sidecar")
         start2 = source.index("def collect_gemini_shadow")
         end2 = source.index("def read_prompt_manifest")
         namespace: dict[str, Any] = {"os": __import__("os")}

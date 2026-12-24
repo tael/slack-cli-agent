@@ -7,7 +7,7 @@ Copyright (c) 2026 Langfuse GmbH. The license text is reproduced below and appli
 to the copied parts of the asset.
 
 The file is the plugin hook plus operational additions this project depends on:
-skill link, plan sidecar tags, prompt manifest metadata, turn start from
+skill link, ack sidecar tags, prompt manifest metadata, turn start from
 SCA_REQUEST_RECEIVED_AT, and trace id adoption from SCA_LANGFUSE_TRACE_ID with
 bot_trace_claims. The file stays byte-identical to the installed copy, so the origin
 is recorded here and not in a header comment.

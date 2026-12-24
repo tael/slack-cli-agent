@@ -166,7 +166,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 함수 인자는 5개 이하(`PLR0913`), 함수 안 import(`PLC0415`)는 줄이는 방향이다. `tools/check_args_and_imports.py` 와 `tests/unit/test_signature_import_ratchet.py` 가 `src/` 를 재고, 기준선은 `tools/args_and_imports_baseline.json` (인자는 함수별, import 는 파일별)이다. 줄이면 `python3 tools/check_args_and_imports.py --update` 로 낮춘다
 - import 순환은 0 건. `tools/check_import_cycles.py` 와 `tests/unit/test_import_cycles.py` 가 함수 안 import 까지 포함한 모듈 그래프에서 두 모듈 이상 묶인 순환을 찾는다. `TYPE_CHECKING` 아래 import 와 `importlib.import_module` 호출은 간선이 아니다
 - 한국 시간대는 `slack_cli_agent.core.timezones.KST` 하나만 쓴다. `tools/check_kst.py` 와 `tests/unit/test_kst_single_source.py` 가 다른 곳의 고정 오프셋·`Asia/Seoul` 정의를 찾는다. 예외는 표준 라이브러리만 쓰는 훅과 패키지 없이 도는 도구이고 `ALLOWED` 에 이유와 함께 둔다
-- 파일 전체 교체 쓰기는 `slack_cli_agent.storage.atomic_file.write_text_atomic` 하나만 쓴다. `tools/check_atomic_write.py` 와 `tests/unit/test_atomic_write_single_source.py` 가 임시 파일에 쓴 뒤 `os.replace`·`rename`·`shutil.move` 로 바꾸는 손수 짠 코드를 찾는다. 예외는 구현 자체와 표준 라이브러리만 쓰는 훅(`guard/plan_start.py`)이고 `ALLOWED` 에 이유와 함께 둔다
+- 파일 전체 교체 쓰기는 `slack_cli_agent.storage.atomic_file.write_text_atomic` 하나만 쓴다. `tools/check_atomic_write.py` 와 `tests/unit/test_atomic_write_single_source.py` 가 임시 파일에 쓴 뒤 `os.replace`·`rename`·`shutil.move` 로 바꾸는 손수 짠 코드를 찾는다. 예외는 구현 자체이고 `ALLOWED` 에 이유와 함께 둔다
 
 배포·브랜치·이슈 추적 규약은 [docs/dev-workflow.md](/docs/dev-workflow.md), 시험 규칙은 [tests/AGENTS.md](/tests/AGENTS.md) 에 있다.
 

@@ -41,7 +41,6 @@ PART_KEYS = (
     "model_api_sec",
     "tool_sec",
     "subagent_sec",
-    "plan_sec",
     "mcp_sec",
     "hook_sec",
     "finish_review_sec",
@@ -71,8 +70,7 @@ class RequestTiming:
       MCP server start, session load.
     - session_gate_sec: the wait, inside startup, for the session's previous process to finish exiting.
     - model_api_sec: waiting on the model with no tool call open.
-    - tool_sec / subagent_sec / plan_sec / mcp_sec: a tool call open. plan_sec is
-      the planner subagent call, kept out of subagent_sec. Parallel calls are
+    - tool_sec / subagent_sec / mcp_sec: a tool call open. Parallel calls are
       booked once, to the slowest kind open (subagent, then MCP, then tool).
     - hook_sec: hook run time as the engine reported it.
     - finish_review_sec: everything after the finish review's Stop hook sent
@@ -95,7 +93,6 @@ class RequestTiming:
     model_api_sec: float = 0.0
     tool_sec: float = 0.0
     subagent_sec: float = 0.0
-    plan_sec: float = 0.0
     mcp_sec: float = 0.0
     hook_sec: float = 0.0
     finish_review_sec: float = 0.0
@@ -288,7 +285,7 @@ def _bucket_for(open_calls: dict[str, str], in_review: bool) -> str:
     if not open_calls:
         return "model_api_sec"
     kinds = set(open_calls.values())
-    for key in ("subagent_sec", "mcp_sec", "plan_sec"):
+    for key in ("subagent_sec", "mcp_sec"):
         if key in kinds:
             return key
     return "tool_sec"

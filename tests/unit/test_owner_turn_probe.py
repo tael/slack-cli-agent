@@ -47,14 +47,14 @@ class Test_SetParsing:
 
 class Test_OverrideApplication:
     def test_overrides_existing_key_and_adds_new_key(self) -> None:
-        out = probe.apply_setting_overrides(_profile(), {"plan_intake": True, "intake_ack_after_sec": 12})
-        assert out.settings_override["plan_intake"] is True
+        out = probe.apply_setting_overrides(_profile(), {"intake_ack": True, "intake_ack_after_sec": 12})
+        assert out.settings_override["intake_ack"] is True
         assert out.settings_override["intake_ack_after_sec"] == 12
 
     def test_source_profile_is_unchanged(self) -> None:
         base = _profile()
         before = dict(base.settings_override)
-        probe.apply_setting_overrides(base, {"plan_intake": True})
+        probe.apply_setting_overrides(base, {"intake_ack": True})
         assert dict(base.settings_override) == before
 
     def test_empty_override_returns_same_profile(self) -> None:

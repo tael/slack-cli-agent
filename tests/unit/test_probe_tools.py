@@ -78,7 +78,7 @@ class TestProfileLookup:
 
 class TestAssignment:
     def test_value_keeps_its_json_type(self) -> None:
-        assert canary.parse_assignment("plan_prestart=true") == ("plan_prestart", True)
+        assert canary.parse_assignment("greeting_fast_path=true") == ("greeting_fast_path", True)
         assert canary.parse_assignment('k={"a": 1}') == ("k", {"a": 1})
 
     @pytest.mark.parametrize("bad", ["novalue", "=1", "k=notjson"])
@@ -88,8 +88,8 @@ class TestAssignment:
 
     def test_setting_is_added_beside_the_others_and_indent_is_kept(self) -> None:
         text = json.dumps({"a": 1, "settings": {"x": 1}}, indent=4)
-        out = json.loads(canary.with_setting(text, "plan_prestart", True))
-        assert out == {"a": 1, "settings": {"x": 1, "plan_prestart": True}}
+        out = json.loads(canary.with_setting(text, "greeting_fast_path", True))
+        assert out == {"a": 1, "settings": {"x": 1, "greeting_fast_path": True}}
         assert canary.with_setting(text, "k", 1).splitlines()[1].startswith("    \"")
 
     def test_missing_settings_object_is_created(self) -> None:
@@ -125,7 +125,7 @@ def _run(tmp_path: Path, restarts: list[bool], probes: list[Any]) -> tuple[int, 
     steps = _Steps(path, restarts, probes)
     lines: list[str] = []
     code = canary.run_canary(
-        profile_file=path, key="plan_prestart", value=True, restart=steps.restart, probe=steps.probe,
+        profile_file=path, key="greeting_fast_path", value=True, restart=steps.restart, probe=steps.probe,
         stamp="T", out=lines.append,
     )
     return code, steps, original, lines
@@ -135,7 +135,7 @@ class TestCanaryFlow:
     def test_success_keeps_the_new_setting_and_a_backup(self, tmp_path: Path) -> None:
         code, steps, original, _ = _run(tmp_path, [True], [True])
         assert code == 0
-        assert json.loads((tmp_path / "bot.json").read_text())["settings"] == {"plan_prestart": True}
+        assert json.loads((tmp_path / "bot.json").read_text())["settings"] == {"greeting_fast_path": True}
         assert (tmp_path / "bot.json.bak-T").read_text() == original
         assert steps.probe_calls == 1
 
@@ -144,7 +144,7 @@ class TestCanaryFlow:
         assert code == canary.EXIT_FAILED
         assert (tmp_path / "bot.json").read_text() == original
         assert len(steps.profile_at_restart) == 2
-        assert json.loads(steps.profile_at_restart[0])["settings"] == {"plan_prestart": True}
+        assert json.loads(steps.profile_at_restart[0])["settings"] == {"greeting_fast_path": True}
         assert steps.profile_at_restart[1] == original
         assert any("오너 턴 실패" in line for line in lines)
 
@@ -228,7 +228,7 @@ class TestDryRun:
         path = _write(tmp_path, "zzbot", data)
         before = path.read_text(encoding="utf-8")
         monkeypatch.setenv("SLACK_CLI_AGENT_PROFILE_DIR", str(tmp_path))
-        assert canary.main(["zzbot", "plan_prestart=true", "--dry-run"]) == 0
+        assert canary.main(["zzbot", "greeting_fast_path=true", "--dry-run"]) == 0
         assert path.read_text(encoding="utf-8") == before
         assert list(tmp_path.glob("*.bak-*")) == []
         assert "[dry-run]" in capsys.readouterr().out

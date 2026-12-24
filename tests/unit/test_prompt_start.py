@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import io
 import json
-import runpy
 from pathlib import Path
 
 import pytest
 
 from slack_cli_agent.guard import pending_ledger, prompt_start, short_call
-
-OLD_PATH = prompt_start.HOOK_SCRIPT.with_name("plan_start.py")
 
 
 @pytest.fixture
@@ -52,11 +49,3 @@ def test_broken_input_is_silent(capsys: pytest.CaptureFixture[str], monkeypatch:
     monkeypatch.setattr("sys.stdin", io.StringIO("{"))
     assert prompt_start.main([]) == 0
     assert capsys.readouterr().out == ""
-
-
-@pytest.mark.usefixtures("payload")
-def test_the_old_path_runs_the_same_hook(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as done:
-        runpy.run_path(str(OLD_PATH), run_name="__main__")
-    assert done.value.code == 0
-    assert "링크 정리" in _context(capsys)

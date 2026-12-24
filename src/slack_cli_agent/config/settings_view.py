@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..auth.policy import EFFORT_LEVELS
 from ..core.errors import ConfigError
 from .profile_edit import load_data
 from .settings import RuntimeSettings
@@ -28,24 +27,9 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _one_of(*allowed: str) -> Callable[[Any], bool]:
-    return lambda value: isinstance(value, str) and value in ("", *allowed)
-
-
 READABLE_SETTINGS: Mapping[str, Callable[[Any], bool]] = {
     "plan_flow": _flag,
     "plan_gate_responses": _number,
-    "plan_intake": _flag,
-    "plan_intake_inject": _flag,
-    "plan_intake_check": _flag,
-    "plan_intake_schema": _number,
-    "plan_output_check": _one_of("record", "block", "block_form"),
-    "plan_refine": _one_of("combined"),
-    "plan_steps": _flag,
-    "plan_prestart": _flag,
-    "plan_prestart_wait": _flag,
-    "plan_effort": _one_of(*EFFORT_LEVELS),
-    "lite_open": _flag,
     "intake_ack": _flag,
     "intake_ack_after_sec": _number,
     "main_ack": _flag,

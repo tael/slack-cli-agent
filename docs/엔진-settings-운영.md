@@ -53,17 +53,15 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 도구 호출마다 가드 수만큼 파이썬 프로세스를 띄우던 것을 하나로 줄였다.
 
     Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard, glob_nomatch_guard
-    모든 도구   credential_read_guard, grep_syntax_guard, commit_bypass_guard, serial_read_guard, plan_gate, delegation_guard, plan_steps(승인 관문),
+    모든 도구   credential_read_guard, grep_syntax_guard, commit_bypass_guard, serial_read_guard, delegation_guard, plan_steps(승인 관문),
                 repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard, fetch_repeat_guard
 
 규칙은 `guard/hookkit.run_guards` 에 있다.
 
-- 첫 거부에서 멈춘다. 뒤 가드는 돌지 않는다. 앞 가드가 거부한 호출에 install_guard 표지나 plan_gate 주입 표지가
+- 첫 거부에서 멈춘다. 뒤 가드는 돌지 않는다. 앞 가드가 거부한 호출에 install_guard 표지가
   남지 않는다
 - 거부 사유 끝에 `[가드: <이름>]` 을 붙인다. 가드는 자기 거부를 사유 첫머리 표식으로 알아보므로 앞에 붙이지 않는다
-- plan_gate 의 주입 맥락은 뒤 가드가 거부해도 거부 응답의 `additionalContext` 로 함께 낸다. plan_gate 는 요청당 한 번만
-  주입하고 표지를 남기므로, 버리면 그 요청은 계획을 다시 받지 못한다. 예전처럼 훅이 따로 돌 때도 거부와 맥락이 한
-  사건에 함께 실렸다
+- 앞 가드가 낸 맥락은 뒤 가드가 거부해도 거부 응답의 `additionalContext` 로 함께 낸다
 - scan_guard 의 find 재작성(`updatedInput`)과 그 안내는 뒤 가드가 거부하면 버린다. 뒤 가드는 재작성 전 입력을 본다
 - 예외를 낸 가드, 불러오지 못한 가드는 기록하고 건너뛴다. 예전 가드마다의 "실패해도 도구를 막지 않는다" 와 같다
 - 기록은 `$SCA_STATE_DIR/pretool-guards.jsonl` 한 파일이다. 거부(`deny`), 맥락 주입(`context`), 재작성(`rewrite`),
@@ -71,8 +69,7 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
   sleep_poll_guard 가 따로 쓰던 선택 기록(`TURN_BUDGET_LOG`, `SCAN_GUARD_LOG`, `SLEEP_POLL_GUARD_LOG`)은 읽는 코드가 시험뿐이라
   이 기록으로 옮겼다
 - 트랜스크립트는 한 번 읽어 가드끼리 나눠 쓴다. 기다린 가드(serial_read_guard 의 형제 호출 대기)는 다시 읽어 뒤 가드에
-  넘긴다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다. 계획 대기는 없앴다 — 계획은 planner 서브에이전트의
-  호출 결과로 들어온다
+  넘긴다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다.
 - scan_guard 는 혼자 돌리면 Grep, Glob, 파일 도구도 보지만 디스패처에서는 예전 등록대로 Bash 에만 건다
 
 가드마다 `check(call)` 이 있고, 각 모듈의 `HOOK_SCRIPT` 는 그 가드 하나만 같은 응답 모양과 기록으로 돌린다.

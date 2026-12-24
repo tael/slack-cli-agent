@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,8 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+from slack_cli_agent.core.intake_ack import HAIKU_SOURCE, AckOutcome, ack_record_path
 
 _HOOK_ASSET = (
     Path(__file__).resolve().parents[2]
@@ -87,3 +90,26 @@ class TestWithBotEnv:
         assert hook.get_turn_start_time(_turn()).timestamp() == pytest.approx(received)
         assert hook.get_bot_trace_id(_turn()) == _TRACE_ID
         assert hook.get_bot_trace_id(_turn()) is None
+
+
+class TestAckSidecar:
+    @staticmethod
+    def _collect(hook: ModuleType, tmp_path: Path, posted: bool, offset: float) -> tuple[list[str], dict[str, object]]:
+        transcript = tmp_path / "s.jsonl"
+        at = _transcript_start().timestamp() + offset
+        record = AckOutcome(posted, at if posted else None, 1.5, source=HAIKU_SOURCE).record()
+        ack_record_path(transcript).write_text(json.dumps(record), encoding="utf-8")
+        tags, meta = hook.collect_ack_sidecar(transcript, _turn())
+        return tags, meta
+
+    @pytest.mark.parametrize("offset", [-5.0, 3.0])
+    def test_an_ack_of_this_turn_is_tagged(self, hook: ModuleType, tmp_path: Path, offset: float) -> None:
+        tags, meta = self._collect(hook, tmp_path, True, offset)
+        assert tags == ["ack:posted"]
+        assert meta == {"posted": True, "latency_sec": 1.5, "source": HAIKU_SOURCE}
+
+    @pytest.mark.parametrize(("posted", "offset"), [(True, -600.0), (False, 3.0)])
+    def test_an_older_or_skipped_ack_adds_nothing(
+        self, hook: ModuleType, tmp_path: Path, posted: bool, offset: float,
+    ) -> None:
+        assert self._collect(hook, tmp_path, posted, offset) == ([], {})

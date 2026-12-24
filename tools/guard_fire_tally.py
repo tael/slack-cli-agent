@@ -90,7 +90,6 @@ SUPPORT: tuple[str, ...] = (
     "payment_config.py",
     "order_match.py",
     "pending_ledger.py",
-    "plan_start.py",
     "prompt_start.py",
     "request_text.py",
     "short_call.py",
