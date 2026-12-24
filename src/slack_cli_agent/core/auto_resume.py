@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from typing import Any, NamedTuple, Protocol
 from ..auth.principal import TrustLevel
 from ..config.settings import RuntimeSettings
 from ..engine.turn_progress import TurnProgress
+from ..guard.pending_ledger import left_hit
 from ..jobs.claim import current_fence
 from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
@@ -34,15 +36,23 @@ MODE_ON = "on"
 
 TRIGGER_CONTINUE_TAG = "continue_tag"
 TRIGGER_DEFERRAL = "deferral"
+TRIGGER_UNFINISHED = "unfinished"
 TRIGGER_TIMEOUT = "timeout"
 TRIGGER_BUDGET_LEDGER = "budget_ledger"
 TRIGGER_INTERACTIVE_INCOMPLETE = "interactive_incomplete"
 
 CONTINUE_TEXT = "직전 턴이 남긴 일을 이어서 끝낸다. 새 지시가 스레드에 있으면 그것을 따른다."
+UNFINISHED_TEXT = (
+    "직전 답이 끝나지 않은 일을 남겼다. 그 일을 이어서 끝낸다. 새 지시가 스레드에 있으면 그것을 따른다. "
+    "이미 한 일은 다시 하지 않는다. 승인이나 사람의 입력이 있어야 진행되면 무엇이 필요한지 적고 "
+    "맨 끝 줄에 [[ASK]] 를 붙인다. 시간이 지나야 확인되는 일은 [[WATCH]] 로 등록한다."
+)
 TIMEOUT_TEXT = (
     "직전 턴이 시간 상한으로 끊겼다. 어디까지 됐는지 먼저 확인하고 남은 것만 한다. "
     "이미 한 일은 다시 하지 않는다."
 )
+
+TRIGGER_TEXTS = {TRIGGER_TIMEOUT: TIMEOUT_TEXT, TRIGGER_UNFINISHED: UNFINISHED_TEXT}
 
 DECISION_QUEUED = "queued"
 
@@ -52,11 +62,21 @@ BUDGET_PRESSURE_RULES = frozenset({"timeout_clamp", "timeout_over_budget"})
 GUARD_LOG_TAIL_BYTES = 262144
 
 
+#: An answer that opens by reporting itself still in progress.
+_IN_PROGRESS_RE = re.compile(r"(?:\s|<@\w+>|[*_>#])*(?:아직\s*)?진행\s*중임")
+
+
+def reports_unfinished(text: str) -> bool:
+    """Whether the reply says its own work is not done, by its opening or by a list of what is left."""
+    return _IN_PROGRESS_RE.match(text) is not None or left_hit(text) is not None
+
+
 @dataclass(frozen=True)
 class ResumeSignal:
     continue_tag: bool = False
     asked: bool = False
     deferred: bool = False
+    unfinished: bool = False
 
 
 def take_resume_signal(body: str) -> tuple[str, ResumeSignal]:
@@ -64,6 +84,7 @@ def take_resume_signal(body: str) -> tuple[str, ResumeSignal]:
     clean, had_tag = take_continue_tag(body)
     return clean, ResumeSignal(
         continue_tag=had_tag, asked=take_ask_tag(clean)[1], deferred=is_deferral_reply(clean),
+        unfinished=reports_unfinished(clean),
     )
 
 
@@ -218,6 +239,15 @@ class _Verdict:
     text: str
 
 
+def _trigger(principal: Any, signal: ResumeSignal) -> str:
+    if signal.continue_tag:
+        return TRIGGER_CONTINUE_TAG
+    if signal.deferred:
+        return TRIGGER_DEFERRAL
+    # The Stop hook holds an owner turn to its open items; a delegated turn has only this.
+    return TRIGGER_UNFINISHED if signal.unfinished and principal.standing_delegate else ""
+
+
 class ResumePlan:
     """What a turn decided before posting; `commit` acts on it once the answer is up."""
 
@@ -266,7 +296,7 @@ class AutoResume:
     def _plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watch_tagged: bool) -> ResumePlan:
         if self._mode == MODE_OFF:
             return ResumePlan()
-        trigger = TRIGGER_CONTINUE_TAG if signal.continue_tag else TRIGGER_DEFERRAL if signal.deferred else ""
+        trigger = _trigger(turn.principal, signal)
         verdict = self._judge(turn, trigger, asked=signal.asked, closing=closing) if trigger else None
         # A tagged watch may still fail to register, so the resume is decided at commit; the notice
         # promises nothing until then.
@@ -489,7 +519,7 @@ class AutoResume:
         origin_ts = str(step.get("origin_ts") or ctx.ts)
         since = self._since_origin(ctx, turn.start)
         reason = self._skip_reason(turn, since, asked=asked, closing=closing)
-        text = TIMEOUT_TEXT if trigger == TRIGGER_TIMEOUT else CONTINUE_TEXT
+        text = TRIGGER_TEXTS.get(trigger, CONTINUE_TEXT)
         return _Verdict(trigger, reason, done + 1, origin_ts, since, text)
 
     def _skip_reason(self, turn: ResumeTurn, since: float, *, asked: bool, closing: bool) -> str:

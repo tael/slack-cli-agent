@@ -9,7 +9,7 @@ from test_auto_resume import NOW, TAG, audit, clock, jobs, make, queued_contexts
 from test_pipeline import fail_response
 
 from slack_cli_agent.auth.principal import TrustLevel
-from slack_cli_agent.core.auto_resume import CONTINUE_TEXT, ResumeSignal
+from slack_cli_agent.core.auto_resume import CONTINUE_TEXT, UNFINISHED_TEXT, ResumeSignal, take_resume_signal
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY
 from slack_cli_agent.engine.base import FailureDetail
 
@@ -44,6 +44,52 @@ class TestTrustedDelegateBot:
         response = fail_response("timeout", FailureDetail(timeout_sec=900))
         assert make(audit, jobs, clock).on_timeout(trusted_bot_turn(response=response), lambda _t: "ts").resumed
         assert [c.user for c in queued_contexts(database)] == ["UPEER"]
+
+
+class TestUnfinishedAnswerWithoutTheTag:
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "진행 중임. PR 은 만들었고 머지 확인이 남음",
+            "<@UPEER> **진행 중임. 18:45까지 끝낼 예정**\n\n- 구현 끝남",
+            "아직 진행 중임. 2번은 시작 전",
+            "#1 은 머지함\n\n**남은 일**\n- #2 커밋과 푸시",
+        ],
+    )
+    def test_it_resumes_for_a_trusted_delegate(self, audit, jobs, clock, database, answer) -> None:
+        plan = make(audit, jobs, clock).plan(trusted_bot_turn(), take_resume_signal(answer)[1], closing=False)
+        assert plan.commit(posted=True, watching=False)
+        (queued,) = queued_contexts(database)
+        assert queued.text == UNFINISHED_TEXT and "(1/2)" in plan.notice
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "요청한 3건을 모두 끝냄. 남은 일 없음",
+            "완료함. 다른 세션이 #3 을 진행 중임",
+            "진행 중임. 결제 승인이 필요함\n[[ASK]]",
+        ],
+    )
+    def test_a_finished_or_waiting_answer_does_not(self, audit, jobs, clock, database, answer) -> None:
+        plan = make(audit, jobs, clock).plan(trusted_bot_turn(), take_resume_signal(answer)[1], closing=False)
+        assert not plan.commit(posted=True, watching=False)
+        assert queued_contexts(database) == [] and plan.notice == ""
+
+    def test_a_registered_watch_follows_up_instead(self, audit, jobs, clock, database) -> None:
+        signal = take_resume_signal("진행 중임. CI 대기")[1]
+        plan = make(audit, jobs, clock).plan(trusted_bot_turn(), signal, closing=False, watch_tagged=True)
+        assert not plan.commit(posted=True, watching=True)
+        assert queued_contexts(database) == []
+
+    def test_an_owner_turn_is_left_to_its_own_finish_checks(self, audit, jobs, clock, database) -> None:
+        plan = make(audit, jobs, clock).plan(turn(), take_resume_signal("진행 중임. 2번 남음")[1], closing=False)
+        assert not plan.commit(posted=True, watching=False)
+
+    def test_it_stops_at_the_cap_with_a_notice(self, audit, jobs, clock, database) -> None:
+        t = trusted_bot_turn(extra={AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}})
+        plan = make(audit, jobs, clock).plan(t, take_resume_signal("진행 중임. 2번 남음")[1], closing=False)
+        assert not plan.commit(posted=True, watching=False)
+        assert "모두 사용함" in plan.notice
 
 
 class TestRefusalNotice:
