@@ -669,7 +669,7 @@ class Test_owner_session_link_read_assembly:
     def test_pipeline_does_not_use_user_session_on_non_owner_turn(self, profile: Profile) -> None:
         owner = _owner_session()
         app = Application(profile, _private_blocked(), owner_client=owner)
-        hook = app.pipeline()._linked_threads
+        hook = app.pipeline()._prompt._linked_threads
         assert hook is not None
         assert "비공개 할증 요청" not in hook(self.LINK, "C099", (), False, "")
         assert owner.calls == []
@@ -869,7 +869,7 @@ class TestOwnerSessionSettingMissing:
         assert owner.token == "xoxc-1"
         assert owner.headers["Cookie"] == "d=xoxd-2"
         app._owner_client = _owner_session()
-        hook = app.pipeline()._linked_threads
+        hook = app.pipeline()._prompt._linked_threads
         assert hook is not None
         assert "비공개 할증 요청" not in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), False, "")
         assert app._owner_client.calls == []

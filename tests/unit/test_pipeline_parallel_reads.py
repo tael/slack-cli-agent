@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline_fakes import FakeTranscriptBuilder
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.session.manager import SessionDecision
@@ -41,7 +42,7 @@ class TestRepliesAndHistoryRunTogether:
     def test_a_turn_needing_both_reads_runs_them_at_the_same_time(self, tmp_path: Path) -> None:
         pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         transcript = _MeetingTranscript()
-        pipeline._transcript = transcript
+        swap(pipeline, transcript=transcript)
         pipeline.handle(make_ctx(text="안녕?"))
         assert transcript.met == {"replies": True, "history": True}
         assert transcript.recent == "최근 글 블록"
@@ -50,8 +51,8 @@ class TestRepliesAndHistoryRunTogether:
         pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         transcript = _MeetingTranscript()
         transcript.history_started.set()
-        pipeline._transcript = transcript
+        swap(pipeline, transcript=transcript)
         decision = SessionDecision(session_id="s", resume=True, rebuild_full=False, after_ts="1.0")
-        pipeline._build_prompt(make_ctx(text="안녕?"), "thread", decision)
+        pipeline._prompt.build(make_ctx(text="안녕?"), "thread", decision)
         assert transcript.recent == ""
         assert "history" not in transcript.met

@@ -1,6 +1,6 @@
 {
   "src/slack_cli_agent/core/application.py": 1007,
-  "src/slack_cli_agent/core/pipeline.py": 1397,
+  "src/slack_cli_agent/core/pipeline.py": 1087,
   "src/slack_cli_agent/engine/claude.py": 1053,
   "src/slack_cli_agent/engine/transcript.py": 1156,
   "src/slack_cli_agent/guard/finish_review.py": 1031,
@@ -11,7 +11,7 @@
   "tests/unit/test_engine.py": 3498,
   "tests/unit/test_finish_review.py": 1182,
   "tests/unit/test_ingress.py": 1329,
-  "tests/unit/test_pipeline.py": 3434,
+  "tests/unit/test_pipeline.py": 3433,
   "tests/unit/test_preflight.py": 1315,
   "tests/unit/test_reliability.py": 1237,
   "tests/unit/test_slack.py": 1887,

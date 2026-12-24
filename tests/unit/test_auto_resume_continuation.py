@@ -12,7 +12,7 @@ from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext, is_con
 from slack_cli_agent.core.pipeline_compose import continued
 from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
 from slack_cli_agent.core.pipeline_flow import TurnFlow
-from slack_cli_agent.core.pipeline_warm import WarmStageMixin
+from slack_cli_agent.core.pipeline_warm import WarmStage
 from slack_cli_agent.guard.short_call import CALL, SHORT_CALL_ENV
 from slack_cli_agent.prompt.flow_sections import CONTINUATION_NOTE, ContinuationSection, FlowSection
 from slack_cli_agent.prompt.sections import CompositionContext
@@ -72,7 +72,7 @@ def test_retry_on_a_new_session_gets_the_flow_env_back(resume: bool) -> None:
         ctx=_ctx({AUTO_RESUME_KEY: STEP}), tier="owner", config=None,
         tools=SimpleNamespace(names=(), can_delegate=True),
     )
-    assert WarmStageMixin._turn_engine_env(pipeline, turn) == ({} if resume else SHORT)
+    assert WarmStage.engine_env(pipeline, turn) == ({} if resume else SHORT)
 
 
 @pytest.mark.parametrize("needle", ["계획을 새로 세우지", "다시 시작하지 않고", "하나도 빠뜨리지", "되풀이하지 않는다"])

@@ -36,7 +36,7 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline.py::noqa:BLE001": {
-    "total": 3,
+    "total": 2,
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline_env.py::noqa:BLE001": {
@@ -45,6 +45,10 @@
   },
   "src/slack_cli_agent/core/pipeline_footer.py::noqa:BLE001": {
     "total": 4,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_prompt.py::noqa:BLE001": {
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/pipeline_reply.py::noqa:BLE001": {
@@ -538,10 +542,6 @@
   "tests/unit/test_fallback_switch_context.py::type-ignore:attr-defined": {
     "total": 2,
     "unreasoned": 2
-  },
-  "tests/unit/test_fallback_switch_context.py::type-ignore:misc": {
-    "total": 1,
-    "unreasoned": 1
   },
   "tests/unit/test_finish_review.py::type-ignore:attr-defined": {
     "total": 1,

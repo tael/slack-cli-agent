@@ -403,7 +403,7 @@ class TestPlugins:
         section = MarkerSection()
         plugin = MarkerPlugin(RecordingGuard(), section, MarkerExtension())
         application = Application(profile, client, plugins=[plugin])
-        composer = application.pipeline()._composer
+        composer = application.pipeline()._composition._composer
         assert isinstance(composer, SystemPromptComposer)
         assert section in composer._sections
 
@@ -1094,7 +1094,7 @@ class TestPeoplePresentTogetherConnection:
 
     def test_the_linked_thread_extractor_attaches_to_the_pipeline(self, tmp_path: Path) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        assert app.pipeline()._linked_threads is not None
+        assert app.pipeline()._prompt._linked_threads is not None
 
 
 
@@ -1911,7 +1911,7 @@ class TestFallbackEngineConnection:
         client: FakeSlackClient,
     ) -> None:
         """An ordinary owner turn loads domain files when the channel workdir is a repo outside
-        home (pipeline._domain_applies); a postmortem of that conversation must see it too."""
+        home (turn_composition.domain_applies); a postmortem of that conversation must see it too."""
         domain = tmp_path / "DOMAIN.md"
         domain.write_text("사내 도메인 사실 원문", encoding="utf-8")
         profile = write_profile(tmp_path, domain_file=str(domain))

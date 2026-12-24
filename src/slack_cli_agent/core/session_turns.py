@@ -13,8 +13,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from ..config.channel import ChannelConfig
-from ..session.ports import SessionScope
+from ..session.ports import SessionKey, SessionScope
 from .channel_kind import is_direct_message_channel
+from .context import RequestContext
 from .turn_contention import SESSION_TURN_LOCK, InflightTurns, timed_acquire
 
 
@@ -23,6 +24,11 @@ def scope_for(channel: str, config: ChannelConfig | None) -> str:
     if is_direct_message_channel(channel):
         return SessionScope.CHANNEL.value
     return config.session_scope if config else SessionScope.THREAD.value
+
+
+def session_key(ctx: RequestContext, scope: str) -> SessionKey:
+    value = ctx.channel if scope == SessionScope.CHANNEL else f"{ctx.channel}:{ctx.thread_ts}"
+    return SessionKey(scope=scope, key=value)
 
 
 class SessionTurnLocks:

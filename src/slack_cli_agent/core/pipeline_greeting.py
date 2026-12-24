@@ -1,7 +1,7 @@
 """Greeting stage of RequestPipeline: a greeting-only owner DM is answered by one tool-less call.
 
 The engine session is neither opened nor touched. Its next turn reads the owner's greeting from
-Slack as an unseen message, and gets the reply sent here from `_greeting_note`.
+Slack as an unseen message, and gets the reply sent here from `GreetingReplies`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .channel_kind import is_direct_message_channel
 from .context import RequestContext, is_continuation
 from .greeting import EFFORT, MODEL, GreetingCall, prewarm_audit_fields
 from .ports import HandleOutcome
-from .session_turns import scope_for
+from .session_turns import scope_for, session_key
 from .turn_decisions import is_owner_dm_turn
 from .turn_state import _Draft, _Turn
 
@@ -51,6 +51,24 @@ def is_greeting_message(ctx: RequestContext) -> bool:
     )
 
 
+class GreetingReplies:
+    """Replies sent outside the engine session, until its next turn reads them."""
+
+    def __init__(self) -> None:
+        self._replies: dict[SessionKey, list[str]] = {}
+
+    def add(self, key: SessionKey, body: str) -> None:
+        self._replies.setdefault(key, []).append(body)
+
+    def note_on(self, key: SessionKey, resumed: bool, transcript: str) -> str:
+        """A resumed session is not shown the bot's own messages, and it never saw these replies."""
+        replies = self._replies.pop(key, [])
+        if not resumed or not replies:
+            return transcript
+        note = "[위 인사에 이 봇이 이미 보낸 답]\n" + "\n".join(replies)
+        return f"{transcript}\n\n{note}" if transcript else note
+
+
 class GreetingStageMixin:
     _audit: AuditPort
     _awaiting: AwaitingPort | None
@@ -58,7 +76,7 @@ class GreetingStageMixin:
     _channels: ChannelLookupPort
     _default_workdir: Path
     _greeting: Callable[[str], EngineResponse] | None
-    _greeting_replies: dict[SessionKey, list[str]]
+    _greeting_replies: GreetingReplies
     _monotonic: Callable[[], float]
     _new_request_id: Callable[[], str]
     _new_run_id: Callable[[], str]
@@ -69,7 +87,6 @@ class GreetingStageMixin:
     _sessions: SessionManager
 
     if TYPE_CHECKING:
-        def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey: ...
         def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome: ...
         def _time_breakdown(self, turn: _Turn) -> RequestTiming | None: ...
         def _timing_stamp(self) -> float: ...
@@ -90,7 +107,7 @@ class GreetingStageMixin:
         start, mono_start = self._now(), self._monotonic()
         stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
         basis = self._basis.resolve(ctx)
-        key = self._session_key(ctx, scope_for(ctx.channel, basis.config))
+        key = session_key(ctx, scope_for(ctx.channel, basis.config))
         if not is_owner_dm_turn(basis.principal, ctx.channel) or self._owes_decision(ctx, key):
             return None
         stages.mark("turn_basis")
@@ -117,7 +134,7 @@ class GreetingStageMixin:
             return None
         outcome = self._publish(turn, draft)
         if outcome.posted_ts:
-            self._greeting_replies.setdefault(key, []).append(draft.body)
+            self._greeting_replies.add(key, draft.body)
         return outcome
 
     def _owes_decision(self, ctx: RequestContext, key: SessionKey) -> bool:
@@ -165,11 +182,3 @@ class GreetingStageMixin:
             body=body, watch_desc="", watch_due_raw=None, closing=False, had_nowatch=True,
             recipient=recipient, resume=take_resume_signal("")[1],
         )
-
-    def _with_greeting_note(self, key: SessionKey, resumed: bool, transcript: str) -> str:
-        """A resumed session is not shown the bot's own messages, and it never saw these replies."""
-        replies = self._greeting_replies.pop(key, [])
-        if not resumed or not replies:
-            return transcript
-        note = "[위 인사에 이 봇이 이미 보낸 답]\n" + "\n".join(replies)
-        return f"{transcript}\n\n{note}" if transcript else note

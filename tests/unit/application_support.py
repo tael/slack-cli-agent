@@ -36,6 +36,6 @@ def system_composer(app: Application) -> SystemPromptComposer:
 
 
 def transcript_builder(app: Application) -> TranscriptBuilder:
-    builder = app.pipeline()._transcript
+    builder = app.pipeline()._prompt._transcript
     assert isinstance(builder, TranscriptBuilder)
     return builder

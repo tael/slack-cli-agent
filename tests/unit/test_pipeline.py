@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from pipeline_fakes import FakeEngineRunner, FakeReactions, FakeTranscriptBuilder
 from pipeline_kwargs import route_pipeline_kwargs
+from pipeline_support import swap
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelConfig
@@ -2468,8 +2469,6 @@ class TestEngineCallPath:
     """
 
     def test_goes_through_call_component_injected_by_request(self, tmp_path: Path) -> None:
-        from pipeline_support import swap
-
         received_request: list[Any] = []
 
         class call_part:
@@ -3338,7 +3337,7 @@ class TestUnpostedAnswer:
             responses=[ok_response("최종 답변")], publisher=publisher, response_archive=archive,
         )
         ledger = _RecordingLedger()
-        pipeline._thread_ledger = ledger
+        swap(pipeline, thread_ledger=ledger)
         outcome = pipeline.handle(make_ctx(text="질문입니다"))
         return outcome, archive, ledger, deps["audit"].records[0]
 

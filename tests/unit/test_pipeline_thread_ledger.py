@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pipeline_support import swap
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.session.manager import SessionDecision
@@ -45,8 +46,8 @@ class HistoryTranscript:
 
 def _build(ledger: FakeLedger, **kwargs: Any):
     pipeline, parts = build_pipeline(**kwargs)
-    pipeline._thread_ledger = ledger
-    pipeline._transcript = HistoryTranscript(parts["transcript"])
+    swap(pipeline, thread_ledger=ledger)
+    swap(pipeline, transcript=HistoryTranscript(parts["transcript"]))
     return pipeline, parts
 
 
@@ -71,7 +72,7 @@ def test_ledger_comes_before_history_if_new_session() -> None:
 
     pipeline.handle(make_ctx())
 
-    prompt = pipeline._build_prompt(
+    prompt = pipeline._prompt.build(
         make_ctx(), "thread", _decision(parts, resume=False),
     )
     assert prompt.index("LEDGER") < prompt.index("HISTORY")
@@ -81,7 +82,7 @@ def test_does_not_put_ledger_in_taken_over_session() -> None:
     ledger = FakeLedger(rendered="LEDGER")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
-    prompt = pipeline._build_prompt(make_ctx(), "thread", _decision(parts, resume=True))
+    prompt = pipeline._prompt.build(make_ctx(), "thread", _decision(parts, resume=True))
 
     assert "LEDGER" not in prompt
     assert ledger.render_calls == []
@@ -91,7 +92,7 @@ def test_empty_ledger_does_not_change_prompt() -> None:
     ledger = FakeLedger(rendered="")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
-    prompt = pipeline._build_prompt(make_ctx(), "thread", _decision(parts, resume=False))
+    prompt = pipeline._prompt.build(make_ctx(), "thread", _decision(parts, resume=False))
 
     assert prompt.startswith("HISTORY")
 
@@ -100,7 +101,7 @@ def test_channel_scope_does_not_get_an_ledger() -> None:
     ledger = FakeLedger(rendered="LEDGER")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
-    prompt = pipeline._build_prompt(make_ctx(), "channel", _decision(parts, resume=False))
+    prompt = pipeline._prompt.build(make_ctx(), "channel", _decision(parts, resume=False))
 
     assert "LEDGER" not in prompt
 

@@ -34,8 +34,9 @@ from ...slack.review_ports import (
 )
 from ..channel_kind import is_direct_message_channel
 from ..periodic import PeriodicRunner
-from ..pipeline import _domain_applies, turn_reach
+from ..pipeline import turn_reach
 from ..source_state import code_root
+from ..turn_composition import domain_applies
 
 if TYPE_CHECKING:
     from ..application import Application
@@ -222,7 +223,7 @@ class ReviewWiring:
                 # Same rule as an owner turn on the normal path (pipeline.py
                 # _compose_system_prompt), so a review sees the domain facts
                 # the reviewed conversation saw.
-                include_domain=_domain_applies(
+                include_domain=domain_applies(
                     config.workdir if config else None, Path.home()
                 ),
                 postmortem=postmortem,

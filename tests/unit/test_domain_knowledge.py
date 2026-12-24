@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from slack_cli_agent.config.profile import Profile
-from slack_cli_agent.core.pipeline import _domain_applies
+from slack_cli_agent.core.turn_composition import domain_applies
 from slack_cli_agent.prompt.knowledge import KnowledgeLoader
 
 MINIMAL_PROFILE = {
@@ -22,14 +22,14 @@ MINIMAL_PROFILE = {
 
 class TestDomainLoadCondition:
     def test_does_not_load_without_workdir(self) -> None:
-        assert _domain_applies(None, Path("/Users/x")) is False
+        assert domain_applies(None, Path("/Users/x")) is False
 
     def test_does_not_load_when_workdir_is_under_home(self) -> None:
         home = Path("/Users/x")
-        assert _domain_applies(home / "bot" / "chat", home) is False
+        assert domain_applies(home / "bot" / "chat", home) is False
 
     def test_loads_when_workdir_is_outside_home(self) -> None:
-        assert _domain_applies(Path("/srv/repo"), Path("/Users/x")) is True
+        assert domain_applies(Path("/srv/repo"), Path("/Users/x")) is True
 
 
 class TestProfileDomainFile:

@@ -15,13 +15,10 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ..auth.execution_policy import ExecutionPolicy
-from ..auth.principal import Principal, TrustLevel, TurnTier
+from ..auth.principal import TrustLevel
 from ..config.channel import (
     ChannelConfig,
-    advisor_enabled,
-    airflow_admins,
     channel_is_rich,
-    is_channel_operator,
     reply_is_flat,
 )
 from ..config.channel import channel_slug as slug_for
@@ -43,9 +40,7 @@ from ..observability.audit import IncidentKind
 from ..observability.e2e_timing import e2e_audit, pickup_wait_sec
 from ..observability.request_timing import RequestTiming, with_engine_tail
 from ..observability.stage_marks import StageMarks
-from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
 from ..prompt.sections import (
-    CompositionContext,
     is_silent,
     silent_reason,
 )
@@ -55,9 +50,7 @@ from ..session.manager import (
     THRESHOLD_RESET_REASON,
     SessionDecision,
 )
-from ..session.ports import SessionKey, SessionScope
 from ..slack.transcribe import transcribe_files
-from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import AutoResume, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
@@ -70,7 +63,6 @@ from .mcp_routing import encode_servers, select_mcp_servers
 from .meta_turn import meta_turn_for
 from .origin_probe import OriginCheck
 from .pipeline_ack import AckShared, AckTarget, IntakeAckStage
-from .pipeline_compose import compose_turn_prompt, continued
 from .pipeline_deps import (
     AckOptions,
     PeopleLookups,
@@ -84,22 +76,20 @@ from .pipeline_deps import (
     TurnPolicy,
     WatchPorts,
 )
-from .pipeline_env import EngineEnv, EnvShared, advisor_model
+from .pipeline_env import EngineEnv, EnvShared
 from .pipeline_finish import FinishOutcomes, shows_failure
 from .pipeline_finish_review import FinishReview
-from .pipeline_flow import TurnFlow, workers_of
+from .pipeline_flow import TurnFlow
 from .pipeline_footer import TurnInspector
-from .pipeline_greeting import GreetingStageMixin
+from .pipeline_greeting import GreetingReplies, GreetingStageMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_ports import (
     AuditPort,
     ElapsedFooterPublisher,
-    FingerprintComposer,
-    KnowledgePathComposer,
     OpeningInstructionsEngine,
-    RequestHeaderComposer,
     StatsFooterPublisher,
 )
+from .pipeline_prompt import UserPrompt
 from .pipeline_reply import (
     MENTIONED_SILENCE_NOTE,
     OWNER_TOP_LEVEL_SILENCE_NOTE,
@@ -109,16 +99,18 @@ from .pipeline_reply import (
     should_rerun_mentioned_silence,
     should_rerun_owner_silence,
 )
+from .pipeline_retrieval import ExcerptStage
 from .pipeline_slow import first_reaction_sec, queue_wait_sec, slow_request_meta
-from .pipeline_warm import WarmStageMixin
+from .pipeline_warm import PrepareShared, WarmStage
 from .pipeline_watch import WatchFollowUp
 from .ports import HandleOutcome
 from .present_people import PresentPeople
-from .session_turns import SessionTurnLocks, scope_for
+from .session_turns import SessionTurnLocks, scope_for, session_key
 from .source_state import changed_since_boot
 from .timeout_retry import RetryPolicy
 from .turn_basis import TurnBasisResolver
-from .turn_contention import RETRIEVAL_LOCK, TimedLock, turn_contention_fields
+from .turn_composition import CompositionShared, TurnComposition, TurnView
+from .turn_contention import turn_contention_fields
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -139,35 +131,16 @@ __all__ = [
     "turn_reach",
 ]
 
-_RETRIEVAL_SENT_KEYS = 1024
-
 # Set per request, read by the failure path. A ContextVar, not an attribute: the
 # worker handles several requests at once on one pipeline instance.
 _answer_posted: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_posted", default=False)
-
-
-def _domain_applies(workdir: Path | None, home: Path) -> bool:
-    """Whether to append the profile's domain knowledge this turn.
-
-    Domain facts belong to work in a codebase, not to a chat in the bot's
-    own home directory.
-    """
-    if workdir is None:
-        return False
-    try:
-        workdir.resolve().relative_to(home.resolve())
-    except ValueError:
-        return True
-    return False
 
 
 def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
 
-class RequestPipeline(
-    WarmStageMixin, GreetingStageMixin,
-):
+class RequestPipeline(GreetingStageMixin):
     def __init__(
         self,
         *,
@@ -183,12 +156,8 @@ class RequestPipeline(
         records: Records,
         seams: Seams,
     ) -> None:
-        self._retrieval_config = policy.retrieval_config
-        self._retrieval_index = IndexCache()
-        self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
-        self._retrieval_lock = TimedLock(RETRIEVAL_LOCK)
         self._session_turns = SessionTurnLocks()
-        self._greeting, self._greeting_replies = policy.greeting, {}
+        self._greeting, self._greeting_replies = policy.greeting, GreetingReplies()
         self._post_corrector = policy.post_corrector
         self._auto_resume = policy.auto_resume or AutoResume.disabled()
         self._retry = RetryPolicy(policy.request_timeout_sec, core.session_manager)
@@ -196,8 +165,6 @@ class RequestPipeline(
         self._mcp_routing = policy.mcp_routing
         self._turn_token_warn = policy.turn_token_warn
         self._access = core.access_policy
-        self._transcript = core.transcript_builder
-        self._composer = core.prompt_composer
         self._sessions = core.session_manager
         self._engine = core.engine
         self._invoker = core.invoker
@@ -205,7 +172,6 @@ class RequestPipeline(
         self._audit = core.audit
         self._channels = core.channels
         self._default_workdir = facts.default_workdir
-        self._light_workdir = facts.light_workdir
         self._new_run_id = seams.new_run_id
         self._new_request_id = seams.new_request_id
         self._watch_results = watch.watch_results
@@ -216,7 +182,6 @@ class RequestPipeline(
         self._name_resolver = people.name_resolver
         self._asker_is_bot = people.asker_is_bot
         self._owner_elapsed_footer = facts.owner_elapsed_footer
-        self._main_direct_reads = plan.main_direct_reads
         self._slow_reporter = inspect.slow_reporter
         self._request_timing = inspect.request_timing
         self._turn_tools = inspect.turn_tools
@@ -224,7 +189,6 @@ class RequestPipeline(
         self._other_bot_names = tuple(facts.other_bot_names)
         self._blocked_selfheal = inspect.blocked_selfheal
         self._command_fail_notify = inspect.command_fail_notify
-        self._linked_threads = people.linked_threads
         self._tool_post_merger = delivery.tool_post_merger
         self._execution_policy = policy.execution_policy or ExecutionPolicy()
         self._readable_dirs = facts.readable_dirs
@@ -252,6 +216,17 @@ class RequestPipeline(
             core=core, facts=facts, people=people, delivery=delivery,
             shared=ReplyShared(auto_resume=self._auto_resume, origin=self._origin, mcp_routing=policy.mcp_routing),
         )
+        self._composition = TurnComposition(
+            core=core, facts=facts, people=people, watch=watch,
+            shared=CompositionShared(present_people=self._people, ack=self._ack, reply=self._reply),
+        )
+        self._excerpts = ExcerptStage(policy.retrieval_config, self._composition, seams.monotonic)
+        self._prompt = UserPrompt(
+            core, facts, people, thread_ledger=records.thread_ledger, greeting_replies=self._greeting_replies,
+        )
+        self._warm = WarmStage(core, plan, PrepareShared(
+            flow=self._flow, composition=self._composition, excerpts=self._excerpts, prompt=self._prompt,
+        ))
         self._watch_follow_up = WatchFollowUp(core=core, delivery=delivery, watch=watch, seams=seams)
         self._inspector = TurnInspector(core.engine, inspect)
         self._finish_review = FinishReview(core, inspect.codex_review, seams.monotonic)
@@ -302,6 +277,9 @@ class RequestPipeline(
     def readable_dirs(self) -> tuple[Path, ...]:
         return self._readable_dirs
 
+    def warm_retrieval(self) -> threading.Thread | None:
+        return self._excerpts.warm()
+
     def ack_target(self, ctx: RequestContext) -> AckTarget | None:
         return self._ack.target(ctx)
 
@@ -340,7 +318,7 @@ class RequestPipeline(
         try:
             self._run_engine(turn)
         finally:
-            self._cancel_warm(turn.request.request_id)
+            self._warm.cancel(turn.request.request_id)
         if turn_stopped():
             return self._outcomes.stopped(turn)
         if not turn.response.ok:
@@ -374,7 +352,7 @@ class RequestPipeline(
         effort = self._access.effort_for(principal, ctx.text)
         stages.mark("turn_basis")
 
-        light_turn = self._light_workdir_for(config, principal)
+        light_turn = self._composition.light_workdir_for(config, principal)
         # Resolved so the recorded path means the same thing in the check
         # process, which has its own current directory.
         if light_turn is not None:
@@ -392,7 +370,7 @@ class RequestPipeline(
         # invert to thread.
         scope = scope_for(ctx.channel, config)
 
-        key = self._session_key(ctx, scope)
+        key = session_key(ctx, scope)
         # The tier decides resumption too: a resumed session keeps the
         # instructions of the turn that opened it, so a delegated, bot or
         # non-owner turn must not pick up an owner's session (session/manager.py).
@@ -402,9 +380,8 @@ class RequestPipeline(
         # and gemini re-send this turn's on resume, so comparing costs cache.
         engine = self._engine
         fingerprint = (
-            self._instruction_fingerprint(
-                ctx, principal, channel_mode, channel_slug, rich, chat_level, tier=tier,
-                delegation=delegation,
+            self._composition.fingerprint(
+                TurnView(ctx, principal, channel_mode, channel_slug, rich, chat_level, tier, delegation)
             )
             if not isinstance(engine, OpeningInstructionsEngine) or engine.resumes_with_opening_instructions()
             else ""
@@ -464,7 +441,7 @@ class RequestPipeline(
             turn_context={"channel": ctx.channel, "turn_id": f"{ctx.channel}:{ctx.ts}"},
             engine_env=self._env.for_turn(
                 ctx, basis._replace(tools=tools), resume=decision.resume, start=start,
-                advisor_active=self._advisor_active(ctx, principal, config, delegation),
+                advisor_active=self._composition.advisor_active(ctx, principal, config, delegation),
             ),
         )
         # Counted rather than derived: the reset is the only trace a broken
@@ -486,11 +463,11 @@ class RequestPipeline(
             context_reset=context_reset,
             context_reset_reason=decision.reset_reason if context_reset else "",
         )
-        self._warm_start(turn)
+        self._warm.start(turn)
         try:
-            return self._finish_prepare(turn)
+            return self._warm.finish(turn)
         except BaseException:
-            self._cancel_warm(request.request_id)
+            self._warm.cancel(request.request_id)
             raise
 
     def _run_engine(self, turn: _Turn) -> None:
@@ -533,9 +510,8 @@ class RequestPipeline(
         turn.context_reset = True
         turn.context_reset_reason = "retry"
         # The new session has seen only this turn's excerpts.
-        with self._retrieval_lock:
-            self._retrieval_sent[(turn.key.scope, turn.key.key)] = set(turn.excerpt_paths)
-        prompt = self._build_prompt(ctx, turn.scope, turn.decision)
+        self._excerpts.restart(turn.key, turn.excerpt_paths)
+        prompt = self._prompt.build(ctx, turn.scope, turn.decision)
         # A fresh name: the first attempt may already have launched the
         # background command, and reusing the name puts two processes
         # on one result file.
@@ -550,14 +526,12 @@ class RequestPipeline(
             prompt = f"{prompt}\n\n{earlier_note}"
         # The tier and delegation go again: without them the retry loses
         # the note and the delegation section the first attempt had.
-        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
-            turn, resumed=False,
-        )
+        system_prompt, budget_report, header, knowledge = self._composition.system_prompt(turn, resumed=False)
         turn.request = replace(
             turn.request, session_id=turn.decision.session_id, resume=False, timeout_sec=timeout_sec,
             prompt=with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
-            review_knowledge=knowledge, engine_env=self._turn_engine_env(turn),
+            review_knowledge=knowledge, engine_env=self._warm.engine_env(turn),
         )
 
     def _finish_failed(self, turn: _Turn) -> HandleOutcome:
@@ -939,290 +913,6 @@ class RequestPipeline(
             )
         except Exception:
             log.warning("스레드 장부 기록에 실패했다", exc_info=True)
-
-    def _ledger_prefix(self, ctx: RequestContext) -> str:
-        if self._thread_ledger is None:
-            return ""
-        try:
-            return self._thread_ledger.render(ctx.channel, ctx.thread_ts)
-        except Exception:
-            log.warning("스레드 장부 읽기에 실패했다", exc_info=True)
-            return ""
-
-    def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey:
-        key_value = ctx.channel if scope == SessionScope.CHANNEL else f"{ctx.channel}:{ctx.thread_ts}"
-        return SessionKey(scope=scope, key=key_value)
-
-    def _build_prompt(self, ctx: RequestContext, scope: str, decision: SessionDecision) -> str:
-        skip = decision.resume or scope == SessionScope.CHANNEL
-        later = recent_for_turn_later(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
-        if decision.resume:
-            transcript = self._transcript.thread_transcript(
-                ctx.channel, ctx.thread_ts, ctx.ts, scope=scope, after_ts=decision.after_ts,
-                # The session already holds its own replies (TranscriptBuilder.thread_transcript).
-                exclude_self=True,
-            )
-        else:
-            transcript = self._transcript.thread_transcript(
-                ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
-            )
-            # The history above is length-capped; the ledger keeps the early steps.
-            if scope == SessionScope.THREAD and (ledger := self._ledger_prefix(ctx)):
-                transcript = f"{ledger}\n\n{transcript}"
-        transcript = self._with_greeting_note(self._session_key(ctx, scope), decision.resume, transcript)
-        # The body keeps Slack's <@ID> markup, as past transcript lines do;
-        # who was called goes in the bracketed head (CalledNames). A body with
-        # names put in makes the model copy the bare name into its reply,
-        # which neither links nor notifies.
-        body = ctx.text
-        note = self._linked_thread_note(ctx)
-        if note:
-            body = f"{body}\n\n{note}"
-        current = CurrentMessage(
-            ts=ctx.ts, user=ctx.user,
-            raw_text=str((ctx.extra or {}).get("raw_text") or ctx.text), body=body,
-        )
-        recent = later()
-        # The head goes on inside with_history, from ts and user -- a caller
-        # cannot hand over a bare body and leave the speaker unstated.
-        return self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))
-
-    def _light_workdir_for(
-        self, config: ChannelConfig | None, principal: Principal
-    ) -> Path | None:
-        """The lighter work directory this turn should use, or None for the full
-        one. A light_context channel routes non-owner turns to it; the owner
-        always gets the full directory. None when the channel isn't
-        light_context, the asker is the owner, or no light_workdir is
-        configured — so the feature stays inert until an org sets the path."""
-        if config and config.light_context and principal.trust is not TrustLevel.OWNER:
-            return self._light_workdir
-        return None
-
-    def _linked_thread_note(self, ctx: RequestContext) -> str:
-        # A lookup failure just omits this from the prompt; it must not block the reply.
-        if self._linked_threads is None:
-            return ""
-        try:
-            # The event's own unfurl attachments ride along so a link into a
-            # channel the bot can't read is still recovered from the preview
-            # the sharer's message already carries.
-            # The last argument turns on the owner's own Slack session for a
-            # link the bot cannot read. Only an owner turn gets it:
-            # controller_user_ids are GENERAL and never get the owner's
-            # session, and a non-owner turn would carry a private
-            # conversation only the owner can see into its answer.
-            as_owner = ctx.user in self._owner_ids
-            return self._linked_threads(
-                ctx.text, ctx.channel, ctx.unfurl_attachments, as_owner, ctx.thread_ts
-            )
-        except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
-            log.warning("링크된 스레드를 읽지 못했다 : %s", exc)
-            return ""
-
-    def _excerpts_for(
-        self,
-        ctx: RequestContext,
-        principal: Principal,
-        tier: str,
-        key: SessionKey,
-        decision: SessionDecision,
-        channel_mode: str,
-        channel_slug: str,
-        rich: bool,
-        chat_level: str,
-        delegation: bool,
-    ) -> tuple[str, tuple[str, ...], dict[str, Any]]:
-        """Retrieval excerpts for the request header, worked out once per turn.
-
-        Only an OWNER_TRUSTED turn searches. The query is this request's text
-        alone. Paths the system prompt already carries, and paths an earlier
-        turn of the same resumed session carried, are left out. The audit
-        fields hold sizes and counts, never text.
-        """
-        if self._retrieval_config is None or tier != TurnTier.OWNER_TRUSTED.value:
-            return "", (), {}
-        try:
-            config = self._retrieval_config()
-        except Exception:  # a broken setting must not stop the reply
-            log.warning("검색 설정을 읽지 못해 이번 턴은 검색하지 않는다", exc_info=True)
-            return "", (), {}
-        if not config.enabled or config.max_bytes <= 0:
-            return "", (), {}
-        sent_key = (key.scope, key.key)
-        started = self._monotonic()
-        try:
-            excluded: set[str] = set()
-            if isinstance(self._composer, KnowledgePathComposer):
-                excluded.update(self._composer.knowledge_paths(self._composition_context(
-                    ctx, principal, channel_mode, channel_slug, rich, chat_level,
-                    tier=tier, delegation=delegation, request_header=True, stable=True,
-                )))
-            with self._retrieval_lock:
-                if not decision.resume:
-                    self._retrieval_sent.pop(sent_key, None)
-                excluded.update(self._retrieval_sent.get(sent_key, ()))
-            found = retrieve(
-                ctx.text, config, owner_turn=True, index_cache=self._retrieval_index,
-                excluded_paths=excluded,
-            )
-        except Exception:  # retrieval is optional context, never a reason to fail the turn
-            log.warning("검색에 실패해 이번 턴은 발췌 없이 진행한다", exc_info=True)
-            return "", (), {"retrieval_count": 0, "retrieval_error": True}
-        text = render_excerpts(found)
-        paths = tuple(ex.path for ex in found)
-        with self._retrieval_lock:
-            if paths:
-                self._retrieval_sent.setdefault(sent_key, set()).update(paths)
-            while len(self._retrieval_sent) > _RETRIEVAL_SENT_KEYS:
-                del self._retrieval_sent[next(iter(self._retrieval_sent))]
-        audit = {
-            "retrieval_count": len(found),
-            "retrieval_excerpt_bytes": len(text.encode("utf-8")),
-            "retrieval_ms": int((self._monotonic() - started) * 1000),
-            "retrieval_read_failures": self._retrieval_index.read_failures,
-        }
-        return text, paths, audit
-
-    def _compose_system_prompt(
-        self, turn: _Turn, *, resumed: bool,
-    ) -> tuple[str, dict[str, Any], str, str]:
-        """See pipeline_compose.compose_turn_prompt."""
-        with_header = isinstance(self._composer, RequestHeaderComposer)
-        engine = self._engine
-        keeps_opening = isinstance(engine, OpeningInstructionsEngine) and engine.resumes_with_opening_instructions()
-        composition_ctx = self._composition_context(
-            turn.ctx, turn.principal, turn.channel_mode, turn.channel_slug, turn.rich, turn.chat_level,
-            turn.run_id, tier=turn.tier, reach=turn.reach, delegation=turn.delegation,
-            request_header=with_header, excerpts=turn.excerpts if with_header else "",
-            session_header=with_header and (not resumed or not keeps_opening),
-        )
-        return compose_turn_prompt(self._composer, continued(composition_ctx, turn.ctx, resumed), turn.retrieval_audit)
-
-    def _instruction_fingerprint(
-        self,
-        ctx: RequestContext,
-        principal: Principal,
-        channel_mode: str,
-        channel_slug: str,
-        rich: bool,
-        chat_level: str,
-        *,
-        tier: str,
-        delegation: bool = False,
-    ) -> str:
-        """The composer's fingerprint of this turn's instructions, for the
-        session decision (SystemPromptComposer.instruction_fingerprint). ""
-        when the composer has none (a test double, a plugin) or it fails:
-        SessionManager then resumes as before, and the real composition
-        later in the turn raises the same error where it is reported.
-        """
-        composer = self._composer
-        if not isinstance(composer, FingerprintComposer):
-            return ""
-        try:
-            value = composer.instruction_fingerprint(self._composition_context(
-                ctx, principal, channel_mode, channel_slug, rich, chat_level,
-                tier=tier, delegation=delegation, request_header=True, stable=True,
-            ))
-        except Exception:  # with no fingerprint, only the comparison is skipped
-            log.warning("시스템 지침 지문을 만들지 못했다", exc_info=True)
-            return ""
-        return value if isinstance(value, str) else ""
-
-    def _composition_context(
-        self,
-        ctx: RequestContext,
-        principal: Principal,
-        channel_mode: str,
-        channel_slug: str,
-        rich: bool,
-        chat_level: str,
-        run_id: str = "",
-        *,
-        tier: str = "",
-        reach: tuple[bool, tuple[str, ...]] = (False, ()),
-        delegation: bool = False,
-        request_header: bool = False,
-        stable: bool = False,
-        excerpts: str = "",
-        session_header: bool = False,
-    ) -> CompositionContext:
-        """`stable` skips the lookups whose values the fingerprint drops
-        anyway (who is present, the asker's display name), so working out
-        the fingerprint costs no Slack call."""
-        is_owner = principal.trust is TrustLevel.OWNER
-        asker_name = "" if is_owner or stable else (self._name_resolver(ctx.user) or ctx.user)
-        # controller_user_ids are bot accounts; that does not wait on bots_info.
-        asker_is_bot = False if is_owner else (
-            principal.is_controller or ctx.from_bot or self._asker_is_bot(ctx.user)
-        )
-        config = self._channels.get(ctx.channel)
-        # The ledger, not the operators list, is what lets a bot act here. A delegated turn
-        # holds the operator tools (ToolPolicy.operator_level), so it takes the operator note too.
-        operator = principal.delegated or is_channel_operator(
-            config, ctx.user, is_bot=asker_is_bot and not principal.is_controller,
-        )
-        return CompositionContext(
-            principal=principal,
-            prompt=ctx.text,
-            channel_mode=channel_mode,
-            channel_slug=channel_slug,
-            channel=ctx.channel,
-            thread_ts=ctx.thread_ts,
-            is_rich=rich,
-            asker_name=asker_name,
-            asker_id="" if is_owner else ctx.user,
-            asker_is_bot=asker_is_bot,
-            unaddressed=ctx.unaddressed,
-            chat_level=chat_level,
-            authority_granted=self._access.is_full_authority(principal),
-            # The channel's disclose_mechanism (or an extension) opens the
-            # mechanism note; without this the flag never reaches the prompt.
-            mechanism_open=self._access.may_disclose_mechanism(principal),
-            # A light turn carries no company domain knowledge.
-            include_domain=(
-                self._light_workdir_for(config, principal) is None
-                and _domain_applies(config.workdir if config else None, Path.home())
-            ),
-            people=() if stable else self._people.present(ctx),
-            files=ctx.files,
-            missed_files=ctx.missed_files,
-            watch_run_id=run_id,
-            watch_out_dir=str(self._watch_results.result_dir),
-            airflow_admin=bool(ctx.user) and ctx.user in airflow_admins(config),
-            operator=operator,
-            operator_full=principal.delegated or (operator and bool(config and config.operator_full)),
-            advisor_enabled=self._advisor_active(ctx, principal, config, delegation),
-            turn_tier=tier,
-            turn_reads_only=reach[0],
-            turn_acting_tools=reach[1],
-            delegation=delegation,
-            workers=tuple(workers_of(self._engine)) if delegation else (),
-            main_ack=self._ack.main_applies(tier, config, delegation),
-            owner_top_level=self._reply.owner_top_level(ctx, principal),
-            request_header=request_header,
-            session_header=session_header,
-            request_excerpts=excerpts,
-        )
-
-    def _advisor_active(
-        self, ctx: RequestContext, principal: Principal, config: ChannelConfig | None,
-        delegation: bool,
-    ) -> bool:
-        """Whether this turn runs the advisor structure: the channel allows it,
-        the engine serving the turn has an advisor, the turn can delegate, and
-        the speaker is the owner or a channel operator. AdvisorSection and the
-        Stop hook's ADVISOR_ACTIVE both read this one judgment, so the prompt
-        never asks for a call the hook does not check, or the reverse."""
-        if not (delegation and advisor_enabled(config) and advisor_model(self._engine)):
-            return False
-        if principal.trust is TrustLevel.OWNER or principal.delegated:
-            return True
-        asker_is_bot = principal.is_controller or ctx.from_bot or self._asker_is_bot(ctx.user)
-        return is_channel_operator(
-            config, ctx.user, is_bot=asker_is_bot and not principal.is_controller,
-        )
 
     def _record(
         self,

@@ -483,7 +483,7 @@ class Profile:
     # Path only. Defaults to StatePaths.credentials when unset.
     credentials_file: Path | None = None
     # Company domain knowledge appended to the persona when the work directory
-    # is a real repo outside home (see pipeline._domain_applies). None leaves
+    # is a real repo outside home (see turn_composition.domain_applies). None leaves
     # the persona with no domain file.
     domain_file: Path | None = None
     # Lighter work directory for non-owner turns in a light_context channel.

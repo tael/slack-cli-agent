@@ -225,14 +225,14 @@ class TestPipelineWiring:
         texts = [p["text"] for p in deps["publisher"].posted]
         assert texts[0] == ACK_TEXT and len(texts) == 2
         assert deps["audit"].records[0]["ack_source"] == "main"
-        assert pipeline._composer.contexts[-1].main_ack is True
+        assert pipeline._composition._composer.contexts[-1].main_ack is True
 
     def test_off_gives_no_rule(self, tmp_path: Path) -> None:
         from test_pipeline import make_ctx
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=False)
         pipeline.handle(make_ctx(user="UOWNER", text="다음 주 일정을 정리해줘"))
-        assert pipeline._composer.contexts[-1].main_ack is False
+        assert pipeline._composition._composer.contexts[-1].main_ack is False
 
     @pytest.mark.parametrize("main_ack,engine,channel_on,expected", [
         (True, "claude", True, True),

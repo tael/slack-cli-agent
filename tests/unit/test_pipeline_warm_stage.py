@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from slack_cli_agent.core.pipeline_warm import WarmStageMixin
+from slack_cli_agent.core.pipeline_warm import WarmStage
 from slack_cli_agent.engine.warm import WARM_TURNS
 
 
@@ -48,7 +48,7 @@ class _Engine:
         raise AssertionError("the stage never starts the process itself")
 
 
-class _Stage(WarmStageMixin):
+class _Stage(WarmStage):
     def __init__(self, engine: Any, invoker: Any) -> None:
         self._engine = engine
         self._invoker = invoker
@@ -71,7 +71,7 @@ def test_a_warmable_engine_is_started_with_the_prompt_left_empty() -> None:
     stage = _Stage(_Engine(True), invoker)
     turn = _turn()
 
-    stage._warm_start(turn)
+    stage.start(turn)
 
     assert [r.prompt for r in invoker.warmed] == [""]
 
@@ -80,22 +80,22 @@ def test_an_engine_that_cannot_warm_is_left_alone() -> None:
     invoker = _Invoker()
     turn = _turn()
 
-    _Stage(_Engine(False), invoker)._warm_start(turn)
+    _Stage(_Engine(False), invoker).start(turn)
 
     assert invoker.warmed == []
     assert turn.request.prompt == "x"
 
 
 def test_a_failed_start_does_not_raise() -> None:
-    _Stage(_Engine(True), _Invoker(fail=True))._warm_start(_turn())
+    _Stage(_Engine(True), _Invoker(fail=True)).start(_turn())
 
 
 def test_cancel_reaches_the_invoker_and_tolerates_an_invoker_without_it() -> None:
     invoker = _Invoker()
-    _Stage(_Engine(True), invoker)._cancel_warm("r1")
+    _Stage(_Engine(True), invoker).cancel("r1")
     assert invoker.cancelled == ["r1"]
 
-    _Stage(_Engine(True), object())._cancel_warm("r1")
+    _Stage(_Engine(True), object()).cancel("r1")
 
 
 def test_an_engine_that_cannot_warm_leaves_its_reason_for_the_runner() -> None:
@@ -103,18 +103,18 @@ def test_an_engine_that_cannot_warm_leaves_its_reason_for_the_runner() -> None:
         def warm_block_reason(self, request: Any) -> str:
             return "interactive"
 
-    _Stage(_Interactive(False), _Invoker())._warm_start(_turn())
+    _Stage(_Interactive(False), _Invoker()).start(_turn())
 
     assert WARM_TURNS.miss_reason("r1") == "interactive"
 
 
 def test_an_engine_that_cannot_name_the_reason_is_unsupported() -> None:
-    _Stage(_Engine(False), _Invoker())._warm_start(_turn())
+    _Stage(_Engine(False), _Invoker()).start(_turn())
 
     assert WARM_TURNS.miss_reason("r1") == "unsupported_engine"
 
 
 def test_a_failed_start_leaves_start_failed_for_the_runner() -> None:
-    _Stage(_Engine(True), _Invoker(fail=True))._warm_start(_turn())
+    _Stage(_Engine(True), _Invoker(fail=True)).start(_turn())
 
     assert WARM_TURNS.miss_reason("r1") == "start_failed"

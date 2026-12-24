@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from identity_support import fake_identity
+from pipeline_support import swap
 from slack_sdk.errors import SlackApiError
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
@@ -154,7 +155,7 @@ def _decision(resume: bool) -> SessionDecision:
 def _pipeline(**kw: Any) -> tuple[Any, RecordingTranscript]:
     pipeline, parts = build_pipeline(responses=[ok_response()])
     rec = RecordingTranscript(parts["transcript"], **kw)
-    pipeline._transcript = rec
+    swap(pipeline, transcript=rec)
     return pipeline, rec
 
 
@@ -162,24 +163,24 @@ class TestPipeline:
     def test_new_session_first_turn_gets_block_before_history(self) -> None:
         pipeline, rec = _pipeline()
         ctx = make_ctx(thread_ts="1700000000.000001")
-        prompt = pipeline._build_prompt(ctx, "thread", _decision(False))
+        prompt = pipeline._prompt.build(ctx, "thread", _decision(False))
         assert prompt.index("RECENT") < prompt.index("HISTORY")
         assert rec.recent_calls[0][2] == frozenset({"1700000000.000001"})
 
     def test_resumed_turn_gets_no_block(self) -> None:
         pipeline, rec = _pipeline()
-        pipeline._build_prompt(make_ctx(), "thread", _decision(True))
+        pipeline._prompt.build(make_ctx(), "thread", _decision(True))
         assert rec.recent_calls == []
 
     def test_channel_scope_gets_no_block_even_new_or_resumed(self) -> None:
         pipeline, rec = _pipeline()
         for resume in (False, True):
-            pipeline._build_prompt(make_ctx(), "channel", _decision(resume))
+            pipeline._prompt.build(make_ctx(), "channel", _decision(resume))
         assert rec.recent_calls == []
 
     def test_block_failure_keeps_turn_going(self) -> None:
         pipeline, _ = _pipeline(fail=True)
-        prompt = pipeline._build_prompt(make_ctx(), "thread", _decision(False))
+        prompt = pipeline._prompt.build(make_ctx(), "thread", _decision(False))
         assert "HISTORY" in prompt and "RECENT" not in prompt
 
 

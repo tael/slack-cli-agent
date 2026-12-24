@@ -71,7 +71,7 @@ def _two_turns(tmp_path: Path) -> tuple[_RecordingRunner, FallbackEngine]:
     fallback = FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), inner)
     pipeline, _parts = build_pipeline(responses=[], tmp_path=tmp_path)
     transcript = _ThreadTranscript()
-    pipeline._transcript = transcript  # type: ignore[misc]
+    swap(pipeline, transcript=transcript)
     swap(pipeline, engine=fallback, invoker=FallbackInvoker(fallback))
 
     transcript.lines.append(("1700000001.000100", FIRST_MESSAGE))

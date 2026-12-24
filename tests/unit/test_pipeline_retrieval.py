@@ -8,12 +8,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_support import swap
 from test_application import FakeSlackClient, write_profile
 from test_pipeline import FakeComposer, build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.settings import RuntimeSettings, retrieval_config_from
-from slack_cli_agent.core import pipeline as pipeline_module
+from slack_cli_agent.core import pipeline_retrieval
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.prompt.request_header import render_request_header
 from slack_cli_agent.prompt.retrieval import HEADER_TEXT, RetrievalConfig, RetrievalRoot, retrieve
@@ -68,14 +69,14 @@ class _Spy:
 @pytest.fixture
 def spy(monkeypatch: pytest.MonkeyPatch) -> _Spy:
     probe = _Spy()
-    monkeypatch.setattr(pipeline_module, "retrieve", probe)
+    monkeypatch.setattr(pipeline_retrieval, "retrieve", probe)
     return probe
 
 
 def _build(vault: Path, responses: list[Any], composer: Any = None, **kw: Any):
     pipeline, parts = build_pipeline(responses=responses, composer=composer or _HeaderComposer())
     config = _config(vault, **kw)
-    pipeline._retrieval_config = lambda: config
+    swap(pipeline, retrieval_config=lambda: config)
     return pipeline, parts
 
 
