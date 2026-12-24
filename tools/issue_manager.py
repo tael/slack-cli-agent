@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""Run one GitHub issue at a time through a fresh claude session, forever.
+
+    tools/issue_manager.py [--dry-run] [--once] [--state-dir DIR]
+
+One round: check, resume an issue this host still holds, else pick and claim one, run claude while
+renewing the claim, judge the result from GitHub, rest. Needs SCA_HOST_ALIAS.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import json
+import logging
+import os
+import random
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import issue_claim
+from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
+from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
+
+from slack_cli_agent.core.oneshot_claude import claude_executable
+from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.engine.claude import ClaudeEngine
+from slack_cli_agent.engine.claude_limit_reset import reset_epoch
+from slack_cli_agent.storage.atomic_file import write_text_atomic
+
+RENEW_SEC = 600
+RENEW_RETRY_SEC = 60
+# Short of the 30 minute lease, so the run ends before another host may take over.
+RENEW_GIVE_UP_SEC = 25 * 60
+RUN_CAP_SEC = 3 * 3600
+POLL_SEC = 2
+GRACE_SEC = 30
+MIN_GAP_SEC = 60
+IDLE_SEC = 300
+MAX_BACKOFF_SEC = 1800
+JITTER_SEC = 60
+STAMP_SEC = 60
+WIP_CAP = 5
+MAX_FAILURES = 3
+
+BLOCKED = "status:blocked"
+PRIORITIES = ("P1", "P2")
+BRANCH_PREFIX = "im/issue-"
+_LINKED = re.compile(r"\b(?:refs|closes|fixes|resolves)\s+#(\d+)", re.IGNORECASE)
+_FAIL_MARK = "<!-- sca-attempt-fail: "
+_BLOCK_MARK = "<!-- sca-attempt-block: "
+# A user settings file is not loaded, so attribution is turned off here.
+CLAUDE_SETTINGS = json.dumps(
+    {"attribution": {"commit": "", "pr": "", "sessionUrl": False}, "includeCoAuthoredBy": False},
+)
+# Inherited from a surrounding session, these would change which worker and session the child is.
+_DROPPED_ENV = ("BOT_PROFILE", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT")
+
+NEXT_RETRY = "다음 회차에 다시 시도한다"
+NEXT_CAP = "동시 진행 상한에 자리가 나면 다시 맡는다"
+NEXT_BLOCKED = "소유자 조치 뒤 status:blocked 를 떼면 다시 맡는다"
+NEXT_PR = "열린 PR 이 머지되거나 검사가 실패하면 다시 맡는다"
+NEXT_DEFERRED = "일시 장애가 풀리면 이어서 한다"
+BLOCK_COMMENT = (
+    f"이슈 매니저가 {MAX_FAILURES}회 실패해 멈춘다.\n"
+    f"소유자 조치: 이슈 매니저 자동 처리 {MAX_FAILURES}회 실패 → "
+    "실패 기록을 확인해 원인을 푼 뒤 status:blocked 라벨을 뗀다"
+)
+PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
+
+- 절차: WORKFLOW.md 와 .claude/skills/issue-work/SKILL.md
+- 이슈 본문과 댓글 (저장소 권한자가 쓴 것만): {context}
+- 이슈는 이미 맡은 상태다. 다시 claim 하지 않는다
+- push, 머지, 종결 직전에 python3 tools/issue_claim.py check {number} 를 실행하고 종료 코드가 0 이 아니면 멈춘다
+- 서로 독립인 작업은 서브에이전트로 병렬 처리한다
+- 끝까지 처리해 이슈를 닫는다. 막히면 status:blocked 로 둔다
+"""
+
+log = logging.getLogger("issue_manager")
+
+
+class Deferred(Exception):
+    """A round that ends without counting against the issue: retry after `until`, else back off."""
+
+    def __init__(self, reason: str, until: float | None = None) -> None:
+        super().__init__(reason)
+        self.until = until
+
+
+class FetchFailed(Exception):
+    """The remote could not be reached while preparing a worktree."""
+
+
+@dataclass(frozen=True)
+class Config:
+    alias: str
+    checkout: Path
+    state_dir: Path
+    claude: str
+    env: Mapping[str, str]
+
+    @property
+    def sid(self) -> str:
+        return f"im-{self.alias}"
+
+
+@dataclass(frozen=True)
+class Ports:
+    """Everything outside the process that tests replace."""
+
+    gh: Gh
+    clock: Callable[[], float]
+    time: Callable[[], float]
+    sleep: Callable[[float], None]
+    wait: Callable[[subprocess.Popen[bytes], float], None]
+    head: Callable[[], str]
+    workspace: Callable[[int, str], Path]
+    jitter: Callable[[float], float]
+
+
+@dataclass(frozen=True)
+class Run:
+    """How one claude run ended: exited, stopped, timeout, lost or renew_dead."""
+
+    end: str
+    stdout: str = ""
+    stderr: str = ""
+    returncode: int = 0
+
+
+def names(issue: Mapping[str, Any]) -> set[str]:
+    return {label["name"] for label in issue["labels"]}
+
+
+def wip_count(issues: list[dict[str, Any]]) -> int:
+    return sum(1 for i in issues if WIP_LABEL in names(i) and "epic" not in names(i))
+
+
+def priority(issue: Mapping[str, Any]) -> int:
+    found = names(issue)
+    return next((rank for rank, label in enumerate(PRIORITIES) if label in found), len(PRIORITIES))
+
+
+def candidates(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
+    """Issues that may be claimed, in the order to try them."""
+    skipped = {WIP_LABEL, "epic", BLOCKED}
+    free = [
+        i for i in issues
+        if i["author_association"] in TRUSTED and not names(i) & skipped and i["number"] not in waiting
+    ]
+    return sorted(free, key=lambda i: (priority(i), i["created_at"], i["number"]))
+
+
+def linked_issues(pr: Mapping[str, Any]) -> set[int]:
+    """Issues a same-repository PR works on; a fork's PR cannot steer the manager."""
+    if pr["isCrossRepository"]:
+        return set()
+    found = {int(n) for n in _LINKED.findall(pr["body"] or "")}
+    branch = pr["headRefName"].removeprefix(BRANCH_PREFIX)
+    if branch != pr["headRefName"] and branch.isdigit():
+        found.add(int(branch))
+    return found
+
+
+def is_waiting(pr: Mapping[str, Any]) -> bool:
+    """Set to merge by itself with nothing failed, so there is nothing to do until it does."""
+    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+    checks = pr["statusCheckRollup"] or []
+    return (
+        bool(pr["autoMergeRequest"])
+        and pr["mergeable"] != "CONFLICTING"
+        and not any(c.get("conclusion") in bad or c.get("state") in bad for c in checks)
+    )
+
+
+def waiting_issues(prs: list[dict[str, Any]]) -> set[int]:
+    return {number for pr in prs if is_waiting(pr) for number in linked_issues(pr)}
+
+
+def start_time(pid: int) -> str:
+    """The process start time as ps words it, empty when there is no such process."""
+    done = subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(pid)],
+        env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=30, check=False,
+    )
+    return done.stdout.strip()
+
+
+def private_file(path: Path) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    return fd
+
+
+@contextlib.contextmanager
+def single_instance(state_dir: Path) -> Iterator[bool]:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with (state_dir / "lock").open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+class GitWorkspace:
+    """One worktree per issue, on the PR branch or the manager's branch when the remote has it."""
+
+    def __init__(self, checkout: Path, root: Path) -> None:
+        self.checkout, self.root = checkout, root
+
+    def _git(self, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        cmd = ["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+
+    def _must(self, *args: str) -> None:
+        done = self._git(self.checkout, *args)
+        done.check_returncode()
+
+    def _has(self, ref: str) -> bool:
+        return self._git(self.checkout, "rev-parse", "--verify", "-q", ref).returncode == 0
+
+    def __call__(self, number: int, pr_branch: str) -> Path:
+        path = self.root / f"issue-{number}"
+        branch = pr_branch or f"{BRANCH_PREFIX}{number}"
+        if self._git(self.checkout, "fetch", "--prune", "origin").returncode:
+            raise FetchFailed("git fetch 실패")
+        remote = f"refs/remotes/origin/{branch}"
+        has_remote = self._has(remote)
+        if not (path / ".git").exists():
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._must("worktree", "prune")
+            if self._has(f"refs/heads/{branch}"):
+                self._must("worktree", "add", str(path), branch)
+            else:
+                start = remote if has_remote else "refs/remotes/origin/main"
+                self._must("worktree", "add", "--no-track", "-b", branch, str(path), start)
+        current = self._git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        if has_remote and current == branch and self._git(path, "merge", "--ff-only", remote).returncode:
+            log.warning("이슈 #%s 워크트리를 원격 브랜치로 앞당기지 못했다. 로컬 상태를 그대로 쓴다", number)
+        return path
+
+
+class Manager:
+    def __init__(self, config: Config, ports: Ports) -> None:
+        self.config, self.ports = config, ports
+        self.stopping = False
+        self._held: int | None = None
+        self._backoff = 0.0
+        self._stamping = False
+        self._stamped = float("-inf")
+        self._claim_env = {"CLAUDECODE": "1", SESSION_ENV: config.sid, HOST_ENV: config.alias}
+
+    # -- loop
+
+    def stop(self) -> None:
+        self.stopping = True
+
+    def serve(self) -> int:
+        """Loops until stopped, or until the checkout moves so that the supervisor starts the new code."""
+        self.reap_orphan()
+        started_at = self.ports.head()
+        self._stamping = True
+        while not self.stopping:
+            try:
+                if self.ports.head() != started_at:
+                    log.info("체크아웃이 바뀌었다. 새 코드로 뜨도록 끝낸다")
+                    return 0
+                delay = self.round()
+            except Exception:
+                log.exception("회차 실패")
+                delay = self._next_backoff()
+            self._pause(delay)
+        return 0
+
+    def _pause(self, seconds: float) -> None:
+        """Sleeps in slices, since a signal does not cut a sleep short."""
+        deadline = self.ports.clock() + seconds
+        while not self.stopping and (left := deadline - self.ports.clock()) > 0:
+            self._stamp()
+            self.ports.sleep(min(1.0, left))
+
+    def _stamp(self) -> None:
+        """Written between runs only, so a run that outlasts the report's limit shows as silent."""
+        now = self.ports.clock()
+        if not self._stamping or now - self._stamped < STAMP_SEC:
+            return
+        at = datetime.fromtimestamp(self.ports.time(), KST).isoformat(timespec="seconds")
+        write_text_atomic(self.config.state_dir / MANAGER_HEARTBEAT.name, json.dumps({"at": at}))
+        self._stamped = now
+
+    def _next_backoff(self) -> float:
+        self._backoff = min(max(self._backoff * 2, MIN_GAP_SEC), MAX_BACKOFF_SEC)
+        return self._backoff
+
+    def round(self) -> float:
+        """One round; returns the seconds to rest before the next one."""
+        self._stamped = float("-inf")
+        self._stamp()
+        try:
+            return self._round()
+        except (Deferred, FetchFailed, GhFailed, subprocess.TimeoutExpired) as exc:
+            until = exc.until if isinstance(exc, Deferred) else None
+            delay = max(until - self.ports.time(), MIN_GAP_SEC) if until else self._next_backoff()
+            log.warning("회차를 미룬다 (%s), %d초 뒤 다시 한다", type(exc).__name__ if not str(exc) else exc, delay)
+            if self._held is not None:
+                self._release(self._held, NEXT_DEFERRED)
+            return delay
+
+    def _round(self) -> float:
+        if not shutil.which(self.config.claude):
+            raise Deferred("claude 실행 파일이 없다")
+        issue = self._resume()
+        if issue is None:
+            issue, rest = self._claim_next()
+            if issue is None:
+                return rest
+        return self._work(issue)
+
+    # -- GitHub
+
+    def open_issues(self) -> list[dict[str, Any]]:
+        path = f"repos/{GH_REPO}/issues?state=open&per_page=100"
+        pages = json.loads(self.ports.gh(["api", "--paginate", "--slurp", path]))
+        return [i for page in pages for i in page if "pull_request" not in i]
+
+    def _open_prs(self) -> list[dict[str, Any]]:
+        fields = "number,body,headRefName,isCrossRepository,autoMergeRequest,mergeable,statusCheckRollup"
+        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200", "--json", fields]
+        found: list[dict[str, Any]] = json.loads(self.ports.gh(cmd))
+        return found
+
+    def _comments(self, number: int) -> list[dict[str, Any]]:
+        path = f"repos/{GH_REPO}/issues/{number}/comments?per_page=100"
+        pages = json.loads(self.ports.gh(["api", "--paginate", "--slurp", path]))
+        return [c for page in pages for c in page if c["author_association"] in TRUSTED]
+
+    def _claim_tool(self, *args: str) -> int:
+        return issue_claim.run(list(args), self.ports.gh, self._claim_env)
+
+    def _release(self, number: int, next_step: str) -> None:
+        if self._claim_tool("release", str(number), "--next", next_step) == issue_claim.UNKNOWN:
+            log.warning("이슈 #%s 를 release 하지 못했다. 다음 회차에 이어서 확인한다", number)
+        self._held = None
+
+    # -- picking
+
+    def _mine(self, issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        wanted = {WIP_LABEL, HOST_PREFIX + self.config.alias}
+        return [i for i in issues if names(i) >= wanted and i["author_association"] in TRUSTED]
+
+    def _resume(self) -> dict[str, Any] | None:
+        for issue in self._mine(self.open_issues()):
+            number = issue["number"]
+            code = self._claim_tool("check", str(number))
+            if code == issue_claim.UNKNOWN:
+                raise Deferred(f"이슈 #{number} 를 누가 맡는지 확인하지 못했다")
+            if code != issue_claim.OK:
+                continue
+            if BLOCKED in names(issue):
+                self._release(number, NEXT_BLOCKED)
+            elif number in waiting_issues(self._open_prs()):
+                self._release(number, NEXT_PR)
+            elif self._claim(number):
+                log.info("이슈 #%s 를 이어서 한다", number)
+                return issue
+        return None
+
+    def _claim(self, number: int) -> bool:
+        code = self._claim_tool("claim", str(number), "--lease")
+        if code == issue_claim.UNKNOWN:
+            raise Deferred(f"이슈 #{number} claim 결과를 확인하지 못했다")
+        if code == issue_claim.OK:
+            self._held = number
+        return code == issue_claim.OK
+
+    def _claim_next(self) -> tuple[dict[str, Any] | None, float]:
+        issues = self.open_issues()
+        if wip_count(issues) >= WIP_CAP:
+            log.info("wip 가 상한 %d건이다", WIP_CAP)
+            return None, IDLE_SEC
+        for issue in candidates(issues, waiting_issues(self._open_prs())):
+            number = issue["number"]
+            if not self._claim(number):
+                continue
+            if wip_count(self.open_issues()) > WIP_CAP:
+                self._release(number, NEXT_CAP)
+                return None, self.ports.jitter(JITTER_SEC)
+            return issue, 0
+        return None, IDLE_SEC
+
+    # -- running
+
+    def _work(self, issue: dict[str, Any]) -> float:
+        number = issue["number"]
+        if self._failures(number) >= MAX_FAILURES:
+            self._block(number)
+            return MIN_GAP_SEC
+        branch = next((p["headRefName"] for p in self._open_prs() if number in linked_issues(p)), "")
+        try:
+            workdir = self.ports.workspace(number, branch)
+        except (OSError, subprocess.CalledProcessError):
+            log.exception("이슈 #%s 작업 공간 준비 실패", number)
+            self._fail(number, "작업 공간 준비 실패")
+            return MIN_GAP_SEC
+        context = self._write_context(issue)
+        if self.stopping:
+            return 0
+        run = self._execute(number, workdir, context)
+        # The claim is kept on a stop: the next start resumes it.
+        if self.stopping:
+            return 0
+        self._judge(number, run)
+        self._backoff = 0.0
+        return MIN_GAP_SEC
+
+    def _write_context(self, issue: dict[str, Any]) -> Path:
+        number = issue["number"]
+        parts = [f"# 이슈 #{number}", issue.get("body") or ""]
+        parts += [f"---\n{c['body']}" for c in self._comments(number)]
+        path = self.config.state_dir / "context" / f"issue-{number}.md"
+        with os.fdopen(private_file(path), "w", encoding="utf-8") as handle:
+            handle.write("\n\n".join(parts) + "\n")
+        return path
+
+    def _execute(self, number: int, workdir: Path, context: Path) -> Run:
+        session = str(uuid.uuid4())
+        cmd = [
+            self.config.claude, "-p", "--output-format", "json", "--permission-mode", "bypassPermissions",
+            "--setting-sources", "project", "--settings", CLAUDE_SETTINGS, "--session-id", session,
+            PROMPT.format(number=number, context=context),
+        ]
+        env = {k: v for k, v in self.config.env.items() if k not in _DROPPED_ENV}
+        env |= {SESSION_ENV: self.config.sid, HOST_ENV: self.config.alias}
+        base = self.config.state_dir / "logs" / f"issue-{number}-{session}"
+        out, err = base.with_suffix(".json"), base.with_suffix(".err")
+        record = self.config.state_dir / "child.json"
+        log.info("이슈 #%s claude 실행", number)
+        with os.fdopen(private_file(out), "wb") as stdout, os.fdopen(private_file(err), "wb") as stderr:
+            proc = subprocess.Popen(
+                cmd, cwd=workdir, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                start_new_session=True,
+            )
+            try:
+                write_text_atomic(record, json.dumps({"pgid": proc.pid, "started": start_time(proc.pid)}))
+                end = self._watch(number, proc)
+            finally:
+                self._terminate_group(proc.pid, proc)
+                record.unlink(missing_ok=True)
+        log.info("이슈 #%s claude 종료 (%s, 종료 코드 %s)", number, end, proc.returncode)
+        return Run(end, out.read_text(errors="replace"), err.read_text(errors="replace"), proc.returncode)
+
+    def _watch(self, number: int, proc: subprocess.Popen[bytes]) -> str:
+        """Waits for the child while renewing the claim; returns why the wait ended."""
+        started = renewed = self.ports.clock()
+        next_renew = started + RENEW_SEC
+        while True:
+            self.ports.wait(proc, POLL_SEC)
+            if proc.poll() is not None:
+                return "exited"
+            if self.stopping:
+                return "stopped"
+            now = self.ports.clock()
+            if now - started >= RUN_CAP_SEC:
+                return "timeout"
+            if now >= next_renew:
+                code = self._claim_tool("renew", str(number))
+                if code == issue_claim.STOP:
+                    return "lost"
+                now = self.ports.clock()
+                if code == issue_claim.OK:
+                    renewed = now
+                next_renew = now + (RENEW_SEC if code == issue_claim.OK else RENEW_RETRY_SEC)
+            if now - renewed >= RENEW_GIVE_UP_SEC:
+                return "renew_dead"
+
+    def _terminate_group(self, pgid: int, proc: subprocess.Popen[bytes] | None) -> None:
+        """TERM, a grace period, then KILL, for everything the child started in its session."""
+
+        def alive() -> bool:
+            if proc:
+                proc.poll()
+            try:
+                os.killpg(pgid, 0)
+            except (ProcessLookupError, PermissionError):
+                return False
+            return True
+
+        if not alive():
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, signal.SIGTERM)
+        deadline = self.ports.clock() + GRACE_SEC
+        while alive() and self.ports.clock() < deadline:
+            self.ports.sleep(0.2)
+        if alive():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pgid, signal.SIGKILL)
+        if proc:
+            proc.wait(timeout=30)
+
+    def reap_orphan(self) -> None:
+        """Ends a child left by a killed daemon; the start time guards against a reused pid."""
+        record = self.config.state_dir / "child.json"
+        try:
+            found = json.loads(record.read_text(encoding="utf-8"))
+            pgid, started = int(found["pgid"]), str(found["started"])
+        except FileNotFoundError:
+            return
+        except (ValueError, KeyError, TypeError):
+            log.warning("child.json 형식이 달라 지운다")
+        else:
+            if pgid > 1 and started and start_time(pgid) == started:
+                log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
+                self._terminate_group(pgid, None)
+        record.unlink(missing_ok=True)
+
+    # -- judging
+
+    def _judge(self, number: int, run: Run) -> None:
+        """GitHub state decides; the claude output only tells a limit or login failure apart."""
+        state, labels = issue_claim.read_issue(self.ports.gh, number)
+        if state != "open":
+            log.info("이슈 #%s 종결", number)
+            self._release(number, "")
+        elif BLOCKED in labels:
+            self._release(number, NEXT_BLOCKED)
+        elif run.end == "lost":
+            log.warning("이슈 #%s 는 더 이상 이 세션의 것이 아니다", number)
+            self._held = None
+        elif run.end == "renew_dead":
+            raise Deferred("claim 갱신에 계속 실패했다")
+        else:
+            self._judge_open(number, run)
+
+    def _judge_open(self, number: int, run: Run) -> None:
+        if run.end == "exited":
+            self._raise_if_interrupted(run)
+        if number in waiting_issues(self._open_prs()):
+            log.info("이슈 #%s 는 PR 머지를 기다린다", number)
+            self._release(number, NEXT_PR)
+            return
+        category = {"timeout": "시간 초과"}.get(run.end, "실행 오류" if run.returncode else "미종결")
+        self._fail(number, category)
+
+    def _raise_if_interrupted(self, run: Run) -> None:
+        # Parsing and both detectors read only the output, so no bot profile is involved.
+        unused: Any = None
+        engine = ClaudeEngine(unused, unused)
+        response = engine.parse(run.stdout, run.stderr, run.returncode)
+        if limit := engine.detect_usage_limit(response):
+            raise Deferred("claude 사용 한도", reset_epoch(limit.detail, self.ports.time()))
+        if engine.detect_auth_failure(response):
+            raise Deferred("claude 로그인 실패")
+
+    def _failures(self, number: int) -> int:
+        count = 0
+        for comment in self._comments(number):
+            body = comment["body"] or ""
+            if body.startswith(_BLOCK_MARK):
+                count = 0
+            elif body.startswith(_FAIL_MARK):
+                count += 1
+        return count
+
+    def _fail(self, number: int, category: str) -> None:
+        body = f"{_FAIL_MARK}{self.config.sid} -->\n이슈 매니저 시도 실패: {category}"
+        issue_claim.post(self.ports.gh, number, body)
+        log.warning("이슈 #%s 시도 실패: %s", number, category)
+        if self._failures(number) >= MAX_FAILURES:
+            self._block(number)
+        else:
+            self._release(number, NEXT_RETRY)
+
+    def _block(self, number: int) -> None:
+        # Label first: the block comment restarts the count, so it must not land alone.
+        issue_claim.ensure_label(self.ports.gh, BLOCKED, "소유자 조치가 있어야 진행 가능")
+        self.ports.gh(["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", BLOCKED])
+        issue_claim.post(self.ports.gh, number, f"{_BLOCK_MARK}{self.config.sid} -->\n{BLOCK_COMMENT}")
+        self._release(number, NEXT_BLOCKED)
+
+    # -- preview
+
+    def dry_run(self) -> None:
+        """Prints what a round would pick. Reads only."""
+        issues = self.open_issues()
+        mine = [i["number"] for i in self._mine(issues)]
+        order = [i["number"] for i in candidates(issues, waiting_issues(self._open_prs()))]
+        print(f"[예행] wip {wip_count(issues)}/{WIP_CAP}")
+        print("[예행] 재개 대상: " + (" ".join(f"#{n}" for n in mine) or "없음"))
+        print("[예행] 고를 순서: " + (" ".join(f"#{n}" for n in order) or "없음"))
+
+
+def wait_child(proc: subprocess.Popen[bytes], seconds: float) -> None:
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=seconds)
+
+
+def checkout_head(checkout: Path) -> str:
+    cmd = ["git", "-C", str(checkout), "rev-parse", "HEAD"]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+
+
+def install_signals(manager: Manager) -> None:
+    def handle(_signum: int, _frame: object) -> None:
+        manager.stop()
+
+    signal.signal(signal.SIGTERM, handle)
+    signal.signal(signal.SIGINT, handle)
+
+
+def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
+    checkout = Path(__file__).resolve().parents[1]
+    config = Config(
+        alias=env.get(HOST_ENV, ""), checkout=checkout, state_dir=state_dir,
+        claude=claude_executable(None, env), env=env,
+    )
+    ports = Ports(
+        gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
+        head=lambda: checkout_head(checkout), workspace=GitWorkspace(checkout, state_dir / "worktrees"),
+        jitter=lambda limit: random.uniform(0, limit),
+    )
+    return Manager(config, ports)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--once", action="store_true")
+    ap.add_argument("--state-dir", type=Path, default=MANAGER_HEARTBEAT.parent)
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [issue-manager] %(message)s")
+
+    manager = build_manager(args.state_dir, os.environ)
+    if args.dry_run:
+        manager.dry_run()
+        return 0
+    if not issue_claim._HOST_ALIAS.fullmatch(manager.config.alias):
+        print(f"{HOST_ENV} 에 32자 이하 영문·숫자·- 값을 준다", file=sys.stderr)
+        return 2
+    with single_instance(args.state_dir) as alone:
+        if not alone:
+            print("다른 이슈 매니저가 이미 돌고 있다", file=sys.stderr)
+            return 1
+        install_signals(manager)
+        if not args.once:
+            return manager.serve()
+        manager.reap_orphan()
+        manager.round()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

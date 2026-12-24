@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,8 +26,11 @@ from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 BOT_NAME = "shinji"
-GH_REPO = "tael/slack-cli-agent"
+# Overridden to rehearse the issue tools against a practice repository.
+GH_REPO = os.environ.get("SCA_GH_REPO") or "tael/slack-cli-agent"
 DEFAULT_STATE = Path("~/.local/state/sca/owner_report.json").expanduser()
+# Written by tools/issue_manager.py between its runs; absent on a host without the daemon.
+MANAGER_HEARTBEAT = Path("~/.local/state/sca/issue_manager/round.json").expanduser()
 NOTIFY_TOOL = Path(__file__).resolve().parent / "notify-owner.py"
 STALE_AFTER = timedelta(hours=24)
 IDLE_AFTER = timedelta(hours=2)
@@ -246,6 +250,21 @@ def finished_epics(snapshot: Snapshot, known: Iterable[int], gh: Gh, repo: str) 
     return done
 
 
+def silent_manager(path: Path | None, state: State, now: datetime) -> tuple[list[str], State]:
+    """One line per stamp once the daemon stops writing: a renewed claim keeps its issue looking active."""
+    if path is None:
+        return [], {}
+    try:
+        at = json.loads(path.read_text(encoding="utf-8"))["at"]
+    except FileNotFoundError:
+        return [], {}
+    if now - when(at) < IDLE_AFTER or state.get("manager", {}).get("at") == at:
+        return [], {}
+    hours = int(IDLE_AFTER.total_seconds() // 3600)
+    line = f"[멈춤 의심] 이슈 매니저가 {hours}시간 이상 회차를 넘기지 못했다 (마지막 {when(at):%m-%d %H:%M})"
+    return [line], {"at": at}
+
+
 def link(item: dict[str, Any]) -> str:
     """Slack link to an item; only the number for an untrusted author."""
     if item.get("authorAssociation") not in TRUSTED:
@@ -308,7 +327,7 @@ def load_state(path: Path) -> State | None:
 
 def run(
     gh: Gh, send_dm: Send, send_channel: Send, state_path: Path, now: datetime, *,
-    repo: str = GH_REPO, dry_run: bool = False,
+    repo: str = GH_REPO, dry_run: bool = False, heartbeat: Path | None = None,
 ) -> list[str]:
     """Sends what is due and records only what was sent. Returns the log lines.
 
@@ -326,6 +345,8 @@ def run(
     urgent, lines, sent = alerts(snapshot, state, now)
     lines += [f"[완료] {describe(e, 80)}" for e in finished]
     state["epics"] = known
+    silent, sent["manager"] = silent_manager(heartbeat, state, now)
+    lines += silent
 
     if dry_run:
         return [
@@ -358,7 +379,7 @@ def run(
         record("blocked")
         save()
     if lines and deliver(send_channel, "\n".join(lines), f"즉시 알림 {len(lines)}건"):
-        record("stale", "eta", "idle")
+        record("stale", "eta", "idle", "manager")
         state["epics"] = known + [e["number"] for e in finished]
         save()
     if daily_due(state, now) and deliver(send_channel, daily_text(snapshot, since), "일일 보고"):
@@ -388,7 +409,10 @@ def send_board(text: str) -> None:
 
 def report(repo: str = GH_REPO, state_path: Path = DEFAULT_STATE, *, dry_run: bool = False) -> int:
     try:
-        lines = run(gh_command, send_dm, send_board, state_path, datetime.now(KST), repo=repo, dry_run=dry_run)
+        lines = run(
+            gh_command, send_dm, send_board, state_path, datetime.now(KST),
+            repo=repo, dry_run=dry_run, heartbeat=MANAGER_HEARTBEAT,
+        )
     except subprocess.CalledProcessError as exc:
         # The command line holds the whole message, so only the exit code and stderr are logged.
         print(f"소유자 보고 실패: 종료 코드 {exc.returncode} {str(exc.stderr).strip()[-300:]}", file=sys.stderr)
