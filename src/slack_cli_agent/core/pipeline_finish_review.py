@@ -14,6 +14,7 @@ from ..engine.base import EngineResponse, Usage
 from ..engine.turn_cancel import turn_stopped
 from ..guard import lite
 from ..guard.codex_finish_review import FinishReviewOutcome, review_codex_turn
+from ..guard.plan_start import plan_path
 from ..prompt.sections import is_silent
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ def _summed_usage(first: Usage | None, second: Usage | None) -> Usage | None:
 class FinishReviewStageMixin:
     _audit: AuditPort
     _codex_review: CodexReviewSource | None
-    _plan_file: Callable[[str, str, Path | None], Path | None] | None
+    _transcript_file: Callable[[str, str, Path | None], Path | None] | None
     _invoker: EngineInvoker
     _monotonic: Callable[[], float]
     _lite_open: bool
@@ -107,9 +108,9 @@ class FinishReviewStageMixin:
         if not (self._lite_open or lite.lite_open(turn.request.engine_env)):
             return False
         try:
-            find = getattr(self, "_plan_file", None)
+            find = getattr(self, "_transcript_file", None)
             path = find(response.engine or CODEX_ENGINE, response.session_id or "", turn.workdir) if find else None
-            plan = json.loads(path.read_text(encoding="utf-8")) if path is not None else None
+            plan = json.loads(plan_path(str(path)).read_text(encoding="utf-8")) if path is not None else None
         except (OSError, ValueError):
             return False
         return lite.is_lite(plan)

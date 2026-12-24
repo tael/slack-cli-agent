@@ -19,6 +19,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.guard.pretool.plan_gate import PLAN_GATE_ENV
 from slack_cli_agent.prompt.library import PromptLibrary
 
@@ -158,9 +159,9 @@ def plan_start_workers() -> tuple[str, ...]:
 def test_planner_only_lets_registered_workers_be_chosen() -> None:
     from slack_cli_agent.guard import plan_start
 
-    env = {plan_start.AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
+    env = {AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
     assert plan_start.registered_workers(env) == ("lookup", "analyst")
-    assert plan_start.registered_workers({plan_start.AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
+    assert plan_start.registered_workers({AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
     line = plan_start.delegate_line(("lookup", "analyst"))
     assert "lookup" in line and "coder" not in line
     assert plan_start.delegate_line(plan_start.WORKERS) == plan_start._DELEGATE_WITH_WORKERS

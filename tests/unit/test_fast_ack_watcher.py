@@ -170,7 +170,7 @@ class TestWorkerPipeline:
         pipeline._intake_ack = True
         pipeline._intake_ack_after_sec = after_sec
         pipeline._intake_ack_poll_sec = 0.01
-        pipeline._plan_file = lambda *_a: plan
+        pipeline._transcript_file = lambda *_a: plan.with_name(plan.name.removesuffix(".plan.json"))
         pipeline._ack_claims = claims
         pipeline.handle(ctx)
         return deps

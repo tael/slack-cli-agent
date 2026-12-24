@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from slack_cli_agent.guard import review_rules as rules
+from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.finish_checks import _QUOTED, _TAG_LINE, Turn, _current_request
 from slack_cli_agent.guard.finish_review import (
     JUDGE_TIMEOUT,
@@ -25,7 +26,6 @@ from slack_cli_agent.guard.finish_review import (
     _run_killable,
     guidance_for,
 )
-from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 
 RULE = "gave_up"
 ASKED_DEFAULT_MODEL = "haiku"

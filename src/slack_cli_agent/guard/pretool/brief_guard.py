@@ -21,13 +21,15 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.pretool import agent_schema_guard, plan_gate
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.pretool import agent_schema_guard, plan_gate
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "brief_guard"
@@ -35,7 +37,6 @@ NAME = "brief_guard"
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[지시문 대상]"
 
-AGENT_TOOLS = frozenset({"Agent", "Task"})
 #: Workers that search wide when the brief does not bound them.
 INVESTIGATORS = frozenset({"probe", "analyst", "lookup"})
 

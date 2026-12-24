@@ -47,7 +47,8 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_agent, plan_prestart
+from slack_cli_agent.guard import asked_check, hookkit, lite, lite_change, pending_ledger, plan_prestart
+from slack_cli_agent.guard.delegation import AGENT_TOOLS, delegation_from_env
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import gave_up, handed_off, plan_retried
 from slack_cli_agent.guard.finish_env_diff import loosened
@@ -88,11 +89,11 @@ from slack_cli_agent.guard.finish_review import (
     turn_from_transcript_rows,
     verify_claim_keys,
 )
-from slack_cli_agent.guard.plan_short import feedback_turn, short_call
 from slack_cli_agent.guard.pretool import agent_cap
-from slack_cli_agent.guard.pretool.plan_gate import delegation_from_env, output_reminder, turn_guidance
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
+from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 from slack_cli_agent.guard.review_rules import MODE_LOG
+from slack_cli_agent.guard.short_call import feedback_turn, short_call
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
 
 #: For the engine adapter that builds the hook command.
@@ -241,7 +242,7 @@ def _record_lite_shadow(transcript_path: str, turn: Turn) -> None:
     with contextlib.suppress(Exception):
         started = plan.get("started_at")
         elapsed = max(time.time() - float(started), 0.0) if isinstance(started, (int, float)) else 0.0
-        tools = sum(1 for call in turn.tool_calls if call.name not in plan_agent.AGENT_TOOLS)
+        tools = sum(1 for call in turn.tool_calls if call.name not in AGENT_TOOLS)
         key = os.environ.get("TURN_ID") or transcript_path
         if opened:
             lite.opened_record(key, tools, elapsed)

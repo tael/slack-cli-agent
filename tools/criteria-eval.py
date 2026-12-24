@@ -28,8 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.guard.claude_call import result_event
 from slack_cli_agent.guard.finish_review import Turn, handoff, left_pending
-from slack_cli_agent.guard.plan_start import result_event
 
 OWNER = os.environ.get("CRITERIA_EVAL_OWNER", "U0EXAMPLE1")
 HOME = Path.home()

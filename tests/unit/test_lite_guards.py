@@ -225,7 +225,7 @@ class TestFinishReview:
         self, transcript: str, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         stage: Any = FinishReviewStageMixin()
-        stage._plan_file = lambda _e, _s, _w: lite.plan_file(transcript)
+        stage._transcript_file = lambda _e, _s, _w: Path(transcript)
         _plan(transcript)
         response = type("R", (), {"engine": "codex", "session_id": "s"})()
         request = type("Q", (), {"engine_env": {}})()
@@ -255,7 +255,7 @@ class TestFinishReview:
         monkeypatch.setattr(finish_review_stage, "review_codex_turn", fake_review)
         stage: Any = FinishReviewStageMixin()
         stage._codex_review = type("S", (), {"items": lambda *_a: [], "timeout_sec": 10.0})()
-        stage._plan_file = lambda _e, _s, _w: lite.plan_file(transcript)
+        stage._transcript_file = lambda _e, _s, _w: Path(transcript)
         stage._monotonic = lambda: 0.0
         response = type("R", (), {
             "engine": "codex", "session_id": "s", "ok": True, "body": "answer",

@@ -17,6 +17,7 @@ from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.intake_ack import AckFiles, IntakeAck, ack_record_path, prestart_plan
 from slack_cli_agent.core.pipeline_ack import prestart_path_of
+from slack_cli_agent.guard.plan_start import plan_path
 
 ACK = "오늘 서울 기준으로 날씨를 확인해볼게요"
 
@@ -316,14 +317,14 @@ class TestPipeline:
             responses=[ok_response()], tmp_path=tmp_path,
             channels={"C1": channel} if channel else None,
         )
-        plan_file = tmp_path / "s.plan.json"
+        transcript = tmp_path / "s"
         if plan is not None:
-            _write(plan_file, plan)
+            _write(plan_path(str(transcript)), plan)
         calls: list[tuple[str, str, Path]] = []
 
         def locate(engine: str, session: str, workdir: Path) -> Path:
             calls.append((engine, session, workdir))
-            return plan_file
+            return transcript
 
         pipeline._plan_gate_responses = 3
         pipeline._can_delegate = lambda _tools: delegates
@@ -331,7 +332,7 @@ class TestPipeline:
         pipeline._intake_ack = on
         pipeline._intake_ack_after_sec = after
         pipeline._intake_ack_poll_sec = 0.01
-        pipeline._plan_file = locate
+        pipeline._transcript_file = locate
         runner = deps["runner"]
         original = runner.run
         order: list[str] = []
@@ -440,7 +441,7 @@ def test_config_default_is_off_and_12_seconds() -> None:
     assert ChannelConfig.from_dict("C1", {}).intake_ack is True
 
 
-class TestPlanFilePath:
+class TestTranscriptFilePath:
     def _app(self, work_root: Path) -> Any:
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.transcript import TranscriptReaderRegistry
@@ -455,17 +456,17 @@ class TestPlanFilePath:
 
     def test_execution_cwd_differs_from_work_root_means_cwd_relative_path(self, tmp_path: Path) -> None:
         app, fake = self._app(tmp_path / "root")
-        got = app._plan_file_path(fake, "claude", "sid", tmp_path / "chan")
-        base = app._plan_file_path(fake, "claude", "sid", None)
-        assert got is not None and base is not None and got.name == "sid.jsonl.plan.json"
+        got = app._transcript_file_path(fake, "claude", "sid", tmp_path / "chan")
+        base = app._transcript_file_path(fake, "claude", "sid", None)
+        assert got is not None and base is not None and got.name == "sid.jsonl"
         # Match the suffix, not "-root" anywhere in the path: tmp dirs under pytest-of-root
         # contain that text and would fail regardless of the code.
         assert str(got.parent).endswith("-chan") and got.parent != base.parent
 
     def test_equal_or_absent_matches_the_existing_path(self, tmp_path: Path) -> None:
         app, fake = self._app(tmp_path / "root")
-        base = app._plan_file_path(fake, "claude", "sid", None)
-        assert base == app._plan_file_path(fake, "claude", "sid", tmp_path / "root")
+        base = app._transcript_file_path(fake, "claude", "sid", None)
+        assert base == app._transcript_file_path(fake, "claude", "sid", tmp_path / "root")
         assert str(base.parent).endswith("-root")
 
 

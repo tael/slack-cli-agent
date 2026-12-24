@@ -18,22 +18,24 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit, lite_change, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.pretool import lite_counter
     from slack_cli_agent.guard.pretool.agent_cap import agent_calls_before
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite_change, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.pretool import lite_counter
     from slack_cli_agent.guard.pretool.agent_cap import agent_calls_before
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_scope_guard"
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    if call.tool_name not in plan_agent.AGENT_TOOLS or plan_agent.is_planner_call(call.tool_name, call.tool_input):
+    if call.tool_name not in AGENT_TOOLS or plan_agent.is_planner_call(call.tool_name, call.tool_input):
         return None
     target = lite_counter.change_target(call)
     if target is None:

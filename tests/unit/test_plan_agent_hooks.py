@@ -17,6 +17,7 @@ from slack_cli_agent.engine.guard_hooks import guard_hook_settings, plan_agent_h
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps
+from slack_cli_agent.guard.delegation import AGENT_TOOLS
 from slack_cli_agent.guard.posttool import plan_agent_result as par
 from slack_cli_agent.guard.pretool import dispatch
 from slack_cli_agent.guard.pretool import plan_agent_gate as gate
@@ -423,7 +424,7 @@ class TestRegistration:
         assert set(hooks) == {"PostToolUse", "PostToolUseFailure"}
         for entries in hooks.values():
             matcher = re.compile(f"^(?:{entries[0]['matcher']})$")
-            assert all(matcher.match(tool) for tool in pa.AGENT_TOOLS)
+            assert all(matcher.match(tool) for tool in AGENT_TOOLS)
             assert "plan_agent_result.py" in entries[0]["hooks"][0]["command"]
         assert "plan_agent_result" not in json.dumps(guard_hook_settings())
 

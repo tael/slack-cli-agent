@@ -14,10 +14,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from slack_cli_agent.guard.delegation import AGENT_TOOLS, delegation_from_env
+
 PLAN_START_SCRIPT = Path(__file__).resolve().parent / "plan_start.py"
 
 PLANNER_NAME = "planner"
-AGENT_TOOLS = frozenset({"Agent", "Task"})
 CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
 #: A planner prompt carrying only this word holds no request to plan.
@@ -173,7 +174,7 @@ def agent_mode(env: Mapping[str, str] | None = None) -> bool:
     """The plan flow is on (PLAN_GATE > 0) and the turn can delegate (AGENT_DELEGATION set)."""
     ps = _plan_start()
     source = env if env is not None else os.environ
-    return bool(ps.enabled(source) and ps.delegation_enabled(source))
+    return bool(ps.enabled(source) and delegation_from_env(source))
 
 
 def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
@@ -185,7 +186,7 @@ def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
     sources = ps.sources_list(env)
     steps = ps.steps_section(ps.skills_from_env(env), sources) if ps.steps_enabled(env) else ""
     prompt = agent_prompt(
-        ps.delegation_enabled(env), ps.workflow_candidates(env), ps.intake_enabled(env), sources,
+        delegation_from_env(env), ps.workflow_candidates(env), ps.intake_enabled(env), sources,
         ps.refine_mode(env), ps.intake_schema(env), steps, env,
     )
     effort = env.get(EFFORT_ENV, "")

@@ -24,16 +24,17 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.pretool.agent_cap import plan_started
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.pretool.agent_cap import plan_started
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "lite_counter"
 
-AGENT_TOOLS = frozenset({"Agent", "Task"})
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 READ_TOOLS = frozenset({"Read", "Grep", "Glob"})
 WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})

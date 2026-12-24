@@ -682,6 +682,16 @@ def is_rewrite_prompt(row: Mapping[str, object]) -> bool:
     return isinstance(content, str) and content.lstrip().startswith(REWRITE_PROMPT_LEADS)
 
 
+def request_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drops the user lines Claude Code writes for hook feedback (isMeta,
+    such as "Stop hook feedback:"). They are not a new request, and taking
+    them for one would forget the Agent calls the main already made."""
+    return [
+        r for r in records
+        if not (r.get("type") == "user" and (r.get("isMeta") or is_teammate_message(r)))
+    ]
+
+
 def rows_since_request(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
     """Rows from the last new request onward. Rewrite prompts of the same
     request do not start a new one, so tool results before them stay."""

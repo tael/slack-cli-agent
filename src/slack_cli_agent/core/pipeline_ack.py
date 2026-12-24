@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..auth.policy import turn_tier
 from ..config.channel import channel_is_rich, reply_is_flat
 from ..guard.plan_agent import PRESTART_ENV
-from ..guard.plan_short import short_call
+from ..guard.plan_start import plan_path
+from ..guard.short_call import short_call
 from .intake_ack import AckFiles, IntakeAck
 from .pipeline_ports import MessageDeleter
 
@@ -54,13 +55,6 @@ def _slack_ts(ts: str) -> float | None:
         return None
 
 
-def _transcript_of_plan(plan: Path | None) -> Path | None:
-    """The session transcript a plan file sits beside (guard/plan_start.plan_path)."""
-    if plan is None or not plan.name.endswith(".plan.json"):
-        return None
-    return plan.with_name(plan.name.removesuffix(".plan.json"))
-
-
 class IntakeAckStageMixin:
     _access: AccessPolicyPort
     _ack_claims: AckClaims | None
@@ -72,8 +66,7 @@ class IntakeAckStageMixin:
     _main_ack: bool
     _now: Callable[[], float]
     _origin_alive: OriginAliveChecker | None
-    _plan_file: Callable[[str, str, Path | None], Path | None] | None
-    _plan_intake: bool
+    _transcript_file: Callable[[str, str, Path | None], Path | None] | None
     _publisher: PublisherPort
 
     def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
@@ -132,18 +125,22 @@ class IntakeAckStageMixin:
         checker = self._origin_alive
         engine, request = self._engine, turn.request
 
-        def plan_path() -> Path | None:
-            if self._plan_file is None or not request.session_id:
+        def transcript() -> Path | None:
+            if self._transcript_file is None or not request.session_id:
                 return None
-            return self._plan_file(engine.serving_name(), request.session_id, turn.workdir)
+            return self._transcript_file(engine.serving_name(), request.session_id, turn.workdir)
+
+        def plan() -> Path | None:
+            path = transcript()
+            return plan_path(str(path)) if path is not None else None
 
         main_ack = self._main_ack_applies(tier, config, delegation)
         files = AckFiles(
-            transcript=(lambda: _transcript_of_plan(plan_path())) if main_ack else None,
+            transcript=transcript if main_ack else None,
             prestart=lambda: prestart_path_of(turn.request.engine_env),
         )
         return IntakeAck(
-            resolve_plan=plan_path, post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
+            resolve_plan=plan, post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
             start=turn.start, now=self._now, poll_sec=self._intake_ack_poll_sec,
             sources=self._turn_plan_sources(turn.tools),
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
@@ -157,10 +154,9 @@ class IntakeAckStageMixin:
         return lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat)
 
     def _intake_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
-        """The ack comes from the plan, which only a delegating turn on the plan flow has."""
+        """Whether a turn opens an ack: a delegating turn on the plan flow, where the channel allows it."""
         return bool(
-            self._intake_ack and self._plan_intake and self._plan_file is not None
-            and (config is None or config.intake_ack)
+            self._intake_ack and (config is None or config.intake_ack)
             and delegation and self._plan_flow_on(tier, config)
         )
 

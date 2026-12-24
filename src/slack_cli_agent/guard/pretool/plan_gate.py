@@ -29,9 +29,11 @@ from typing import Any, NamedTuple
 
 try:
     from slack_cli_agent.guard import hookkit, lite_change, main_direct
+    from slack_cli_agent.guard.delegation import delegation_from_env
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite_change, main_direct
+    from slack_cli_agent.guard.delegation import delegation_from_env
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_gate"
@@ -39,8 +41,6 @@ NAME = "plan_gate"
 #: Set by the pipeline on a turn the flow applies to; any value > 0 is on.
 PLAN_GATE_ENV = "PLAN_GATE"
 
-#: Set when this turn's tool list has Agent or Task.
-AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 #: Same as config.default_agents.HANDOFF_NAME; hooks do not import the config package.
 HANDOFF_NAME = "handoff"
 #: Workers that search wide unless the brief bounds them (see brief_guard).
@@ -248,12 +248,6 @@ def threshold_from_env(env: dict[str, str] | os._Environ[str] | None = None) -> 
         return int(str(raw).strip() or 0)
     except ValueError:
         return 0
-
-
-def delegation_from_env(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    """AGENT_DELEGATION on: set and not "0". Absent or empty means off."""
-    raw = (env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")
-    return str(raw).strip() not in ("", "0")
 
 
 def force_parallel_from_env(env: dict[str, str] | os._Environ[str] | None = None) -> bool:

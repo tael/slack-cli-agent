@@ -15,7 +15,7 @@ from ..config.channel import channel_is_rich, channel_slug, reply_is_flat
 from ..engine.base import EngineRequest, EngineResponse
 from ..engine.tool_selection import ToolSelection
 from ..engine.turn_cancel import turn_stopped
-from ..guard.plan_short import is_call_only
+from ..guard.short_call import is_call_only
 from ..observability.stage_marks import StageMarks
 from ..session.awaiting import ChannelAwaitingPort
 from ..session.manager import SessionDecision, SessionManager

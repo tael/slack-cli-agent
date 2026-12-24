@@ -27,10 +27,12 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import lite, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.pretool import plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import lite, plan_agent
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.pretool import plan_gate
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -153,7 +155,7 @@ def _on_result(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _on_worker(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
-    if str(data.get("tool_name") or "") not in plan_agent.AGENT_TOOLS:
+    if str(data.get("tool_name") or "") not in AGENT_TOOLS:
         return None
     if not (plan_agent.prestart_enabled() and plan_agent.nowait_enabled()):
         return None

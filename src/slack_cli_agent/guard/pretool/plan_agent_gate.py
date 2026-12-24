@@ -22,15 +22,17 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_agent_gate"
@@ -142,13 +144,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if plan is None or status not in OPEN_STATUSES:
         return None
     is_planner = plan_agent.is_planner_call(call.tool_name, call.tool_input)
-    if (is_planner or call.tool_name in plan_agent.AGENT_TOOLS) and plan_agent.prestart_enabled(call.env):
+    if (is_planner or call.tool_name in AGENT_TOOLS) and plan_agent.prestart_enabled(call.env):
         delivered = plan_prestart.deliver_at_gate(call, call.data["transcript_path"])
         if delivered is not None:
             return delivered
     if is_planner:
         return _foreground(call)
-    if call.tool_name not in plan_agent.AGENT_TOOLS:
+    if call.tool_name not in AGENT_TOOLS:
         if status == "pending":
             _skip(call.data["transcript_path"], plan)
         return None

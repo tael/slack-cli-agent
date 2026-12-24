@@ -24,13 +24,15 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, lite_change, main_direct
+    from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.posttool import parallel_nudge
-    from slack_cli_agent.guard.pretool import agent_cap, lite_counter, plan_gate
+    from slack_cli_agent.guard.pretool import agent_cap, lite_counter
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, lite_change, main_direct
+    from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.posttool import parallel_nudge
-    from slack_cli_agent.guard.pretool import agent_cap, lite_counter, plan_gate
+    from slack_cli_agent.guard.pretool import agent_cap, lite_counter
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "main_direct_guard"
@@ -38,7 +40,6 @@ NAME = "main_direct_guard"
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[메인 직접 호출]"
 
-AGENT_TOOLS = frozenset({"Agent", "Task"})
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
 REASON = (
@@ -188,7 +189,7 @@ def allows(env: Mapping[str, Any], name: str, tool_input: Mapping[str, Any]) -> 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     env = call.env
-    if not plan_gate.delegation_from_env(dict(env)) or any(env.get(name) for name in NESTED_ENVS):
+    if not delegation_from_env(dict(env)) or any(env.get(name) for name in NESTED_ENVS):
         return None
     if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
         return None
@@ -204,7 +205,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return hookkit.GuardResult(deny=reason, rule_id="main_direct", match=call.tool_name)
     if allows(env, call.tool_name, call.tool_input):
         return None
-    workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
+    workers = _workers(str(env.get(AGENT_DELEGATION_ENV, "")))
     reason = (DIRECT_REASON if single_loop else REASON).format(workers=workers)
     target = lite_counter.change_target(call)
     if target is not None:

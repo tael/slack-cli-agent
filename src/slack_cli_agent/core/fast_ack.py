@@ -24,8 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ..guard.claude_call import sdk_process
-from ..guard.plan_start import ONE_SHOT_JUDGE_ENV
+from ..guard.claude_call import ONE_SHOT_JUDGE_ENV, sdk_process
 from .ack_claims import HAIKU_OWNER, AckClaims
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext

@@ -237,7 +237,7 @@ class RequestPipeline(
         self._plan_intake_schema = plan.plan_intake_schema
         self._plan_output_check = plan.plan_output_check
         self._plan_result = plan.plan_result
-        self._plan_file = plan.plan_file
+        self._transcript_file = plan.transcript_file
         self._intake_ack = ack.intake_ack
         self._intake_ack_after_sec = ack.intake_ack_after_sec
         self._main_ack = ack.main_ack

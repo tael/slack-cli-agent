@@ -37,13 +37,13 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, plan_agent, query_route
-    from slack_cli_agent.guard.hookkit import Response
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import Response, request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, plan_agent, query_route
-    from slack_cli_agent.guard.hookkit import Response
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import Response, request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "agent_cap"
@@ -51,7 +51,6 @@ NAME = "agent_cap"
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[턴 상한]"
 
-AGENT_TOOLS = frozenset({"Agent", "Task"})
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
 
