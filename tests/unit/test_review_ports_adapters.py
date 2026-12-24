@@ -9,6 +9,7 @@ signature differences of the Slack client, TranscriptBuilder and MessagePublishe
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -279,6 +280,7 @@ class TestProgressDisplayAdapter:
         with display_mark.display(target, "100.0") as path:
             assert path is not None
             assert path.parent == tmp_path
+        assert sink.close_done.wait(5.0)
         assert sink.opened == 1
         assert sink.closed == 1
 
@@ -314,6 +316,7 @@ class _collect_sink:
         self.opened = 0
         self.closed = 0
         self.lines: list[str] = []
+        self.close_done = threading.Event()
 
     def open(self, text: str) -> None:
         self.opened += 1
@@ -323,6 +326,7 @@ class _collect_sink:
 
     def close(self) -> None:
         self.closed += 1
+        self.close_done.set()
 
 
 class _channels:

@@ -40,6 +40,7 @@ class FakeSink:
         self.lines: list[str] = []
         self.closed = 0
         self.failed = 0
+        self.close_done = threading.Event()
 
     def fail(self) -> None:
         self.failed += 1
@@ -52,6 +53,7 @@ class FakeSink:
 
     def close(self) -> None:
         self.closed += 1
+        self.close_done.set()
 
 
 class RaisingSink(FakeSink):
@@ -160,6 +162,7 @@ class TestProgressSession:
         session = self._session(sink, tmp_path / "s.log")
         session.start()
         session.stop()
+        assert sink.close_done.wait(5.0)
         assert sink.opened == [START_TEXT]
         assert sink.closed == 1
 
@@ -236,6 +239,7 @@ class TestProgressCoordinator:
                 time.sleep(0.01)
             assert sink.opened == [START_TEXT]
             assert sink.closed == 0
+        assert sink.close_done.wait(5.0)
         assert sink.closed == 1
 
     def test_leaves_tool_names_not_in_the_table_in_the_ledger(self, tmp_path: Path) -> None:
@@ -261,6 +265,7 @@ class TestProgressCoordinator:
         coordinator = self._coordinator(tmp_path, sink)
         with pytest.raises(RuntimeError), coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
             raise RuntimeError("엔진 실패")
+        assert sink.close_done.wait(5.0)
         assert sink.closed == 1
         assert sink.failed == 1
 
@@ -269,6 +274,7 @@ class TestProgressCoordinator:
         coordinator = self._coordinator(tmp_path, sink)
         with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log", failed=lambda: True):
             pass
+        assert sink.close_done.wait(5.0)
         assert sink.failed == 1
         assert sink.closed == 1
 
@@ -277,6 +283,7 @@ class TestProgressCoordinator:
         coordinator = self._coordinator(tmp_path, sink)
         with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
             pass
+        assert sink.close_done.wait(5.0)
         assert sink.failed == 0
         assert sink.closed == 1
 
@@ -748,6 +755,7 @@ class TestProgressOpenOffTheCallerThread:
         assert sink.opened == []
         sink.release.set()
         session.stop()
+        assert sink.close_done.wait(5.0)
         assert sink.events == ["open", "close"]
 
     def test_a_stop_before_the_open_finishes_still_closes_once_after_it(self, tmp_path: Path) -> None:
@@ -761,3 +769,32 @@ class TestProgressOpenOffTheCallerThread:
             time.sleep(0.01)
         assert sink.events == ["open", "close"]
         assert sink.closed == 1
+
+
+class GatedCloseSink(FakeSink):
+    def __init__(self) -> None:
+        super().__init__()
+        self.open_done = threading.Event()
+        self.gate = threading.Event()
+
+    def open(self, text: str) -> None:
+        super().open(text)
+        self.open_done.set()
+
+    def close(self) -> None:
+        self.gate.wait(5.0)
+        super().close()
+
+
+class TestProgressCloseOffTheCallerThread:
+    def test_stop_returns_while_the_close_is_held_and_the_card_still_closes_failed(self, tmp_path: Path) -> None:
+        sink = GatedCloseSink()
+        settings = RuntimeSettings(progress_tick_sec=1.0, progress_idle_sec=1000)
+        session = ProgressSession(ProgressTracker(settings), sink, tmp_path / "s.log", 1.0)
+        session.start()
+        assert sink.open_done.wait(5.0)
+        session.stop(failed=True)
+        assert sink.closed == 0
+        sink.gate.set()
+        assert sink.close_done.wait(5.0)
+        assert (sink.closed, sink.failed) == (1, 1)

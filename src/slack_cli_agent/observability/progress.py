@@ -417,8 +417,11 @@ class ProgressSession:
             self._failed = failed
             close_now = self._opened
         if close_now:
-            self._emit(lambda: set_sink_eta(self._sink, self._tracker.elapsed_line(), final=True))
-            self._close_sink()
+            final = self._tracker.elapsed_line()
+            # Close only rewrites or deletes a message already posted, so it
+            # cannot land below the answer, which need not wait for it. A daemon:
+            # a close still running when the process exits is dropped.
+            threading.Thread(target=self._close_with, args=(final,), name="progress-close", daemon=True).start()
         try:
             self._log_path.unlink(missing_ok=True)
         except OSError as exc:
@@ -434,6 +437,10 @@ class ProgressSession:
             self._close_sink()
             return
         self._loop()
+
+    def _close_with(self, final: str) -> None:
+        self._emit(lambda: set_sink_eta(self._sink, final, final=True))
+        self._close_sink()
 
     def _close_sink(self) -> None:
         if self._failed:
