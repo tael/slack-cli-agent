@@ -26,6 +26,20 @@ if [ "$conclusion" != cancelled ] && [ "$conclusion" != failure ]; then
 fi
 if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
   say "run $run_id 가 이미 $attempt 번째 시도라 다시 돌리지 않는다"
+  # Distinguish runner starvation from actual test failure in the run summary.
+  jobs_final="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100")"
+  unassigned="$(jq -er '[.jobs[] | select(.conclusion == "cancelled")] | map(.name) | join(", ")' <<<"$jobs_final")"
+  failed="$(jq -er '[.jobs[] | select(.conclusion == "failure")] | map(.name) | join(", ")' <<<"$jobs_final")"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### macOS / 취소 잡 원인 구분 (run $run_id, attempt $attempt)"
+      echo "- 러너 미배정·취소(코드 결함 아님): ${unassigned:-없음}"
+      echo "- 실제 테스트 실패: ${failed:-없음}"
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
+  if [ -n "$unassigned" ] && [ -z "$failed" ]; then
+    printf '::warning title=러너 미배정 취소::%s 잡이 테스트 실패가 아닌 러너 미배정으로 취소됨 (run %s, 시도 %s)\n' "$unassigned" "$run_id" "$attempt"
+  fi
   exit 0
 fi
 
