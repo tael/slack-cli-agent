@@ -185,7 +185,7 @@ class FakePoster:
         self.pending_calls.append((since, list(responses)))
         return list(self.images)
 
-    def upload(self, channel, thread_ts, images):
+    def upload(self, channel, thread_ts, images, *, queued=False):
         self.uploads.append((channel, thread_ts, list(images)))
         return ImageUpload(ok=self.ok, ts="1700000002.000200" if self.ok else None)
 
@@ -234,7 +234,7 @@ class TestPipeline:
 
     def test_unknown_shared_ts_reads_thread_and_merges(self) -> None:
         class TsUnknown(FakePoster):
-            def upload(self, channel, thread_ts, images):
+            def upload(self, channel, thread_ts, images, *, queued=False):
                 super().upload(channel, thread_ts, images)
                 return ImageUpload(ok=True, ts=None)
 

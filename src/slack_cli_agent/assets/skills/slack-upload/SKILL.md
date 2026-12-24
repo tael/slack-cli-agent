@@ -17,6 +17,7 @@ CLI : `python3 -I "$SCA_STATE_DIR/skills/installed/slack-upload/scripts/slackupl
 
 - 방식은 files.getUploadURLExternal, 업로드 URL 에 PUT/POST, files.completeUploadExternal 순서다
 - 토큰은 `$SCA_STATE_DIR/credentials.json` 의 `bot_token` 에서 꺼낸다. 값을 출력하거나 답변에 쓰지 않는다. 파일이나 `bot_token` 이 없으면 스크립트가 경로를 적고 끝난다
+- `$SCA_UPLOAD_OUTBOX` 가 있으면 토큰을 읽지 않는다. 스크립트가 파일을 접수하고 봇이 답변을 게시할 때 요청 스레드에 함께 올린다. 다른 채널에는 못 올리고, 설명은 `--comment` 대신 답변 본문에 적는다. `ok 접수됨` 이 나오면 다시 올리지 않는다
 - 봇 토큰은 이 봇이 설치된 워크스페이스 전용이다. 다른 워크스페이스에는 닿지 않는다
 - 화면 전체 대신 필요한 영역만 잘라 올린다. 이미지 자르기는 PIL 이나 ImageMagick 이 있을 때만 쓴다(없으면 전체를 올린다)
 - 소유자는 원격이라 로컬 경로를 알려 주는 것은 보여 준 것이 아니다. 파일은 이 스킬로 스레드에 올린다

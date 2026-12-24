@@ -144,6 +144,7 @@ class RequestPipeline:
         self._now = seams.now
         self._monotonic = seams.monotonic
         self._transcriber = delivery.transcriber
+        self._upload_outbox = delivery.upload_outbox
         self._people = PresentPeople(people.participants, seams.monotonic)
         self._flow = TurnFlow(core.engine, facts, plan, delivery.awaiting)
         self._basis = TurnBasisResolver(core, policy.tool_policy, people.asker_is_bot)
@@ -153,7 +154,10 @@ class RequestPipeline:
         ))
         self._env = EngineEnv(
             core=core, facts=facts, policy=policy,
-            shared=EnvShared(flow=self._flow, name_resolver=people.name_resolver, stage_spans=records.stage_spans),
+            shared=EnvShared(
+                flow=self._flow, name_resolver=people.name_resolver, stage_spans=records.stage_spans,
+                upload_outbox=delivery.upload_outbox,
+            ),
         )
         self._origin = OriginCheck(delivery.origin_alive, seams.monotonic)
         self._reply = ReplyStage(
@@ -200,6 +204,10 @@ class RequestPipeline:
             self._recorder.record_unstarted(ctx, failure)
             self._publish.failure_notice(ctx, exc)
             return HandleOutcome(ok=False, failure=failure, resumed=self._auto_resume.take_reservation(ctx))
+        finally:
+            # A failed or stopped turn posts no file, and a retry must not find its leftovers.
+            if self._upload_outbox is not None:
+                self._upload_outbox.discard(ctx.key)
 
     def _report_if_slow(self, turn: _Turn) -> None:
         # A reporting failure must not flip an already-successful response to a failure.

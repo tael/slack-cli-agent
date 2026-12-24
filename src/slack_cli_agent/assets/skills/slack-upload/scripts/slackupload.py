@@ -2,6 +2,8 @@
 """Uploads a file to a Slack channel or thread with the bot token.
 
 The token comes from bot_token in `$SCA_STATE_DIR/credentials.json` and is never printed.
+When the bot sets `$SCA_UPLOAD_OUTBOX` this process has no access to the token: the file is
+copied there and the bot posts it to the requesting thread together with the answer.
 
     slackupload.py /tmp/shot.png --channel C0123456789 --thread 1700000000.000100 --comment "caption"
     slackupload.py /tmp/shot.png --check     # stops after issuing the upload URL
@@ -9,8 +11,10 @@ The token comes from bot_token in `$SCA_STATE_DIR/credentials.json` and is never
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
 import os
+import shutil
 import sys
 import urllib.parse
 import urllib.request
@@ -18,6 +22,9 @@ from pathlib import Path
 
 API = "https://slack.com/api/"
 STATE_DIR_ENV = "SCA_STATE_DIR"
+OUTBOX_ENV = "SCA_UPLOAD_OUTBOX"
+#: The bot skips names with this suffix (slack/upload_outbox.py).
+PARTIAL_SUFFIX = ".sca-partial"
 
 
 def credentials_file() -> Path:
@@ -69,6 +76,37 @@ def put_file(url: str, path: Path) -> None:
         resp.read()
 
 
+def queue_file(outbox: Path, path: Path) -> Path:
+    """Copies `path` into the outbox; a file already queued with the same content stays one."""
+    target = outbox / path.name
+    number = 2
+    while target.exists():
+        if filecmp.cmp(path, target, shallow=False):
+            return target
+        target = outbox / f"{path.stem}-{number}{path.suffix}"
+        number += 1
+    partial = outbox / f"{target.name}{PARTIAL_SUFFIX}"
+    shutil.copyfile(path, partial)
+    partial.rename(target)
+    return target
+
+
+def hand_to_bot(outbox: Path, path: Path, args: argparse.Namespace) -> None:
+    turn_channel = os.environ.get("TURN_ID", "").partition(":")[0]
+    if args.channel and args.channel != turn_channel:
+        sys.exit("이 봇에서는 요청이 온 스레드에만 올릴 수 있다")
+    if args.check:
+        print("ok 봇이 답변과 함께 올리는 방식이다")
+        return
+    try:
+        queued = queue_file(outbox, path)
+    except OSError as exc:
+        sys.exit(f"업로드 대기 폴더에 넣지 못함: {type(exc).__name__}")
+    print(f"ok 접수됨 name={queued.name}. 아직 게시 전이며, 답변을 게시할 때 봇이 요청 스레드에 함께 올린다")
+    if args.comment or args.title:
+        print("--comment 와 --title 은 게시되지 않는다. 설명은 답변 본문에 적는다")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("path")
@@ -83,6 +121,10 @@ def main() -> None:
     path = Path(args.path)
     if not path.is_file():
         sys.exit(f"파일 없음: {path}")
+    outbox = os.environ.get(OUTBOX_ENV, "").strip()
+    if outbox:
+        hand_to_bot(Path(outbox), path, args)
+        return
     tok = token()
 
     got = call("files.getUploadURLExternal", tok,

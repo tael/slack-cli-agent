@@ -26,6 +26,7 @@ from ..jobs.claim import current_fence
 from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
 from ..reliability.restart import OWNER_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
 from ..routing.workflow_router import gemini_shadow
+from ..slack.upload_outbox import UPLOAD_OUTBOX_ENV, UploadOutbox
 from .context import RequestContext
 from .errors import ConfigError
 from .pipeline_flow import TurnFlow
@@ -61,6 +62,7 @@ class EnvShared:
     flow: TurnFlow
     name_resolver: Callable[[str], str]
     stage_spans: StageSpanPublisher | None
+    upload_outbox: UploadOutbox | None
 
 
 class EngineEnv:
@@ -77,6 +79,7 @@ class EngineEnv:
         self._flow = shared.flow
         self._name_resolver = shared.name_resolver
         self._stage_spans = shared.stage_spans
+        self._upload_outbox = shared.upload_outbox
 
     def for_turn(
         self, ctx: RequestContext, basis: TurnBasis, *, resume: bool, start: float, advisor_active: bool,
@@ -118,6 +121,8 @@ class EngineEnv:
         }
         if self._stage_spans is not None:
             env[TRACE_ID_ENV] = turn_trace_id(ctx.channel, ctx.ts, start)
+        if self._upload_outbox is not None and (directory := self._upload_outbox.open(ctx.key)) is not None:
+            env[UPLOAD_OUTBOX_ENV] = str(directory)
         env.update(_gemini_shadow_env(ctx.text))
         return env
 

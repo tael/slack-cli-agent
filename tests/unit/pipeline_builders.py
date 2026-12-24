@@ -275,6 +275,7 @@ def build_pipeline(
     origin_alive: Any = None,
     tool_post_merger: Any = None,
     generated_images: Any = None,
+    upload_outbox: Any = None,
     consumption: Any = None,
     watch_queue: Any = None,
     response_archive: Any = None,
@@ -333,6 +334,7 @@ def build_pipeline(
         extra_kwargs["tool_post_merger"] = tool_post_merger
     if generated_images is not None:
         extra_kwargs["generated_images"] = generated_images
+        extra_kwargs["upload_outbox"] = upload_outbox
     if consumption is not None:
         extra_kwargs["consumption"] = consumption
     if watch_queue is not None:

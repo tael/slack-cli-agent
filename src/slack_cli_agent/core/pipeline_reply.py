@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..auth.principal import Principal, TrustLevel
@@ -37,10 +39,7 @@ from ..session.manager import (
     SessionDecision,
 )
 from ..slack.gate import ResponseGate
-from ..slack.generated_images import (
-    NOTICE_IMAGE_UPLOAD_FAILED,
-    ImageUpload,
-)
+from ..slack.generated_images import ImageUpload
 from ..slack.late_addendum import late_addendum_prompt
 from .auto_resume import AutoResume
 from .context import RequestContext
@@ -182,6 +181,7 @@ class ReplyStage:
         self._consumption = delivery.consumption
         self._delegation_recorder = delivery.delegation_recorder
         self._generated_images = delivery.generated_images
+        self._upload_outbox = delivery.upload_outbox
         self._late_addendum = delivery.late_addendum
         self._require_recipient = delivery.require_recipient
         self._auto_resume = shared.auto_resume
@@ -408,7 +408,7 @@ class ReplyStage:
         upload = self.upload_generated_images(ctx, since, turn_calls, flat)
         if upload is None or upload.ok:
             return body, upload.ts if upload else None
-        return f"{body.rstrip()}\n\n{NOTICE_IMAGE_UPLOAD_FAILED}", None
+        return f"{body.rstrip()}\n\n{upload.notice}", None
 
     def upload_generated_images(
         self,
@@ -421,13 +421,17 @@ class ReplyStage:
         if self._generated_images is None:
             return None
         images = self._generated_images.pending(since, turn_calls)
-        if not images:
-            return None
-        # A deleted question gets no answer, and no picture either.
-        if self._origin.gone(ctx):
-            return None
-        thread_ts = None if flat else ctx.thread_ts
-        return self._generated_images.upload(ctx.channel, thread_ts, images)
+        claimed: AbstractContextManager[list[Path]] = (
+            self._upload_outbox.claim(ctx.key) if self._upload_outbox is not None else nullcontext([])
+        )
+        with claimed as queued:
+            if not images and not queued:
+                return None
+            # A deleted question gets no answer, and no picture either.
+            if self._origin.gone(ctx):
+                return None
+            thread_ts = None if flat else ctx.thread_ts
+            return self._generated_images.upload(ctx.channel, thread_ts, [*images, *queued], queued=bool(queued))
 
     def apply_guards(
         self,

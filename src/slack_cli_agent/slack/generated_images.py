@@ -47,6 +47,7 @@ FILE_POST_TOOLS: tuple[str, ...] = (
 CLOCK_SKEW_SEC = 2.0
 
 NOTICE_IMAGE_UPLOAD_FAILED = "그림은 만들었지만 이 스레드에 올리지 못했습니다."
+NOTICE_FILE_UPLOAD_FAILED = "파일을 이 스레드에 올리지 못했습니다."
 
 #: How long upload waits for Slack to share the file into the thread; past
 #: this the merger falls back to reading the thread.
@@ -60,6 +61,8 @@ class ImageUpload:
     #: ts of the file message in the thread; None when Slack had not shared
     #: it yet when the wait ran out.
     ts: str | None = None
+    #: Shown under the answer when ok is False.
+    notice: str = NOTICE_IMAGE_UPLOAD_FAILED
 
 
 def share_ts(file_obj: Mapping[str, Any], channel: str, thread_ts: str | None) -> str | None:
@@ -94,8 +97,11 @@ class GeneratedImagePoster(Protocol):
         """Pictures this turn made and did not post; [] when there are none."""
         ...
 
-    def upload(self, channel: str, thread_ts: str | None, images: Sequence[Path]) -> ImageUpload:
-        """ok when Slack took them, with the file message ts once it is shared."""
+    def upload(
+        self, channel: str, thread_ts: str | None, images: Sequence[Path], *, queued: bool = False,
+    ) -> ImageUpload:
+        """ok when Slack took them, with the file message ts once it is shared.
+        `queued` says the engine asked for the upload (slack/upload_outbox.py)."""
         ...
 
 
@@ -132,7 +138,9 @@ class SlackGeneratedImagePoster:
                     found.append(f)
         return found
 
-    def upload(self, channel: str, thread_ts: str | None, images: Sequence[Path]) -> ImageUpload:
+    def upload(
+        self, channel: str, thread_ts: str | None, images: Sequence[Path], *, queued: bool = False,
+    ) -> ImageUpload:
         kwargs: dict[str, Any] = {
             "channel": channel,
             "file_uploads": [{"file": str(f), "filename": f.name, "title": f.name} for f in images],
@@ -142,18 +150,23 @@ class SlackGeneratedImagePoster:
         try:
             res = self._client.files_upload_v2(**kwargs)
         except SLACK_CALL_ERRORS as exc:  # a failed upload is told in the body, not raised
-            log.warning("만든 그림을 올리지 못했다 channel=%s ts=%s : %s", channel, thread_ts, exc)
+            log.warning("파일을 올리지 못했다 channel=%s ts=%s : %s", channel, thread_ts, exc)
             self._audit(
-                kind=IncidentKind.GENERATED_IMAGE_AUTOPOST_FAILED.value, channel=channel,
+                kind=(IncidentKind.QUEUED_UPLOAD_FAILED if queued
+                      else IncidentKind.GENERATED_IMAGE_AUTOPOST_FAILED).value,
+                channel=channel,
                 thread_ts=thread_ts or "", error=str(exc)[:300],
             )
-            return ImageUpload(ok=False)
+            return ImageUpload(
+                ok=False, notice=NOTICE_FILE_UPLOAD_FAILED if queued else NOTICE_IMAGE_UPLOAD_FAILED,
+            )
         files = (res or {}).get("files") or []
         file_id = str(files[0].get("id") or "") if files else ""
         ts = self._wait_for_share(file_id, channel, thread_ts)
-        log.info("만들고 올리지 않은 그림 %d장을 코드가 올렸다 : %s", len(images), thread_ts)
+        log.info("엔진이 만든 파일 %d개를 코드가 올렸다 : %s", len(images), thread_ts)
         self._audit(
-            kind=IncidentKind.GENERATED_IMAGE_AUTOPOST.value, channel=channel,
+            kind=(IncidentKind.QUEUED_UPLOAD_POSTED if queued else IncidentKind.GENERATED_IMAGE_AUTOPOST).value,
+            channel=channel,
             thread_ts=thread_ts or "", files=[f.name for f in images], target_ts=ts or "",
         )
         return ImageUpload(ok=True, ts=ts)

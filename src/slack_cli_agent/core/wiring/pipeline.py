@@ -42,6 +42,7 @@ from ...slack.review_ports import (
 )
 from ...slack.tool_post import SlackToolPostMerger
 from ...slack.transcribe import Transcriber
+from ...slack.upload_outbox import UploadOutbox
 from .. import pipeline_deps as deps
 from ..auto_resume import build_auto_resume
 from ..fast_ack_wiring import ack_claims_for
@@ -115,6 +116,10 @@ class PipelineWiring:
                     ),
                     generated_images=SlackGeneratedImagePoster(
                         app._client, image_home_for=app._image_home_for, audit=app.audit().record,
+                    ),
+                    upload_outbox=(
+                        UploadOutbox(app._profile.paths.upload_outbox, app._settings.engine_run_as.strip())
+                        if app._settings.engine_run_as.strip() else None
                     ),
                     consumption=app.consumption,
                     # This bot hands work to another bot through the ledger

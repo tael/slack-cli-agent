@@ -223,6 +223,11 @@ class StatePaths:
         return self.root / "steer"
 
     @property
+    def upload_outbox(self) -> Path:
+        """Per-turn directories an isolated engine leaves files in for the bot to post."""
+        return self.root / "upload-outbox"
+
+    @property
     def unregistered_channels(self) -> Path:
         """When the owner was last called in each unregistered channel."""
         return self.root / "unregistered_channels.json"

@@ -135,6 +135,9 @@ class IncidentKind(StrEnum):
     #: carries `error` instead.
     GENERATED_IMAGE_AUTOPOST = "generated_image_autopost"
     GENERATED_IMAGE_AUTOPOST_FAILED = "generated_image_autopost_failed"
+    #: Files an isolated engine queued and the bot posted for it (slack/upload_outbox.py).
+    QUEUED_UPLOAD_POSTED = "queued_upload_posted"
+    QUEUED_UPLOAD_FAILED = "queued_upload_failed"
     #: A registered `"join": true` channel the bot joined at start; the
     #: _FAILED kind carries `error`.
     CHANNEL_JOIN = "channel_join"

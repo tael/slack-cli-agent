@@ -37,6 +37,7 @@ from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn
+from ..slack.upload_outbox import UploadOutbox
 from .ack_claims import AckClaims
 from .auto_resume import AutoResume
 from .pipeline_ports import (
@@ -146,6 +147,9 @@ class ReplyDelivery:
     # post merger then writes the answer over that file message. None
     # leaves them on disk as before.
     generated_images: GeneratedImagePoster | None = None
+    # Files an engine without the bot token queued for upload; needs
+    # generated_images to post them. None when the engine can read the token.
+    upload_outbox: UploadOutbox | None = None
     # Shared with the caller so both the late-addendum check and the queue see
     # the same consumed-messages record.
     consumption: ThreadConsumption | None = None
