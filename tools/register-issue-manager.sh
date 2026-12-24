@@ -4,7 +4,7 @@
 #
 #   SCA_HOST_ALIAS=<alias> tools/register-issue-manager.sh [--print]
 #
-# SCA_BOT_NAME names the bot the owner reports go through; the daemon needs it to send them.
+# The daemon needs no bot: owner reports go out through tools/agent_bus_issue_bridge.py.
 # --print writes the service file to stdout and changes nothing. SCA_GH_REPO, when set here,
 # is passed on to rehearse against a practice repository.
 set -euo pipefail
@@ -14,7 +14,6 @@ SCRIPT="$CO/tools/issue_manager.py"
 PYTHON="$CO/.venv/bin/python"
 ALIAS="${SCA_HOST_ALIAS:-}"
 GH_REPO_OVERRIDE="${SCA_GH_REPO:-}"
-BOT_NAME="${SCA_BOT_NAME:-}"
 PRINT=0
 [ "${1:-}" = "--print" ] && PRINT=1
 
@@ -45,7 +44,6 @@ plist() {
     <key>PYTHONUNBUFFERED</key><string>1</string>
     <key>SCA_HOST_ALIAS</key><string>$ALIAS</string>
     <key>SCA_GH_REPO</key><string>$GH_REPO_OVERRIDE</string>
-    <key>SCA_BOT_NAME</key><string>$BOT_NAME</string>
   </dict>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/sca-issue-manager.log</string>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/sca-issue-manager.log</string>
@@ -65,7 +63,6 @@ Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 Environment=SCA_HOST_ALIAS=$ALIAS
 Environment=SCA_GH_REPO=$GH_REPO_OVERRIDE
-Environment=SCA_BOT_NAME=$BOT_NAME
 WorkingDirectory=$CO
 ExecStart=$PYTHON $SCRIPT
 Restart=always

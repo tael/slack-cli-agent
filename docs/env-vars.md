@@ -23,7 +23,7 @@
 | `SCA_RESEARCH_GEMINI` | `0` 이면 lookup 의 Gemini 우선 조회 절을 끈다. 기본은 gemini 엔진 세팅이 있으면 켜짐 | `src/slack_cli_agent/config/research_routing.py` |
 | `SCA_RESEARCH_GEMINI_MODEL` | lookup 의 Gemini 조회 모델. 비면 gemini 엔진 설정의 model | `src/slack_cli_agent/config/research_routing.py` |
 | `SCA_AUDIT_LOG` | `tools/audit_e2e_table.py`·`tools/perf_phase0.py` 가 읽을 audit 기록 파일. `--log` 로도 준다. 둘 다 없으면 안내하고 끝난다 | `tools/audit_e2e_table.py`, `tools/perf_phase0.py` |
-| `SCA_BOT_NAME` | 이슈 도구가 말하는 봇의 이름(상태 디렉터리 `~/.<이름>` 의 이름). 기본값이 없어 없으면 안내하고 끝난다. 이슈 매니저 등록 때 넘긴다 | `tools/owner_report.py`, `tools/manifest-audit.sh`, `tools/register-issue-manager.sh`, `tools/register-manifest-audit.sh` |
+| `SCA_BOT_NAME` | 이슈 도구가 말하는 봇의 이름(상태 디렉터리 `~/.<이름>` 의 이름). 기본값이 없어 없으면 안내하고 끝난다. 이슈 매니저 데몬과 그 등록 스크립트는 쓰지 않는다 | `tools/owner_report.py`, `tools/manifest-audit.sh`, `tools/register-manifest-audit.sh` |
 | `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
 | `SCA_BREW_PREFIX` | bin 에 링크되지 않은 Homebrew Python 을 찾을 접두 경로. 기본 /opt/homebrew | `tools/venv-python.sh` |
