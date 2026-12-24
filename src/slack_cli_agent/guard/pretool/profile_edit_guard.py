@@ -5,9 +5,10 @@ assignment inside the command never reaches it, so a turn cannot claim to be
 the owner's by writing the marker into the command.
 
 Also denied on a non-owner turn: clearing or overwriting the turn markers,
-`sh -c`/`python -c`/`python -m`/`eval` bodies naming the program, and Write or
-Edit content that pairs the program with a profile subcommand. A script built
-to dodge these patterns still hits the command-side ancestry check.
+`sh -c`/`python -c`/`python -m`/`eval` bodies that name the program and can
+reach its profile subcommand, and Write or Edit content that pairs the program
+with a profile subcommand. A script built to dodge these patterns still hits
+the command-side ancestry check.
 
 Never fails the tool call -- every path here ends in exit 0.
 """
@@ -73,6 +74,16 @@ _INDIRECT = re.compile(
     r"|(?<![\w-])eval\b"
 )
 
+#: An indirect run counts only when it can reach the profile subcommand: the
+#: CLI or edit module by name (profile_edit has no owner check of its own),
+#: `profile` as its own word (not `--profile`, `profiles/` or `.profile`), or a
+#: shell expansion where the subcommand goes.
+_REACHES_PROFILE = re.compile(
+    r"profile_(?:cli|edit)"
+    r"|(?<![\w.-])profile(?!\w)"
+    r"""|slack[-_]cli[-_]agent\S*(?:\s+-\S+)*\s[\s'"\\]*[$`]"""
+)
+
 _SCRIPT_PROFILE = re.compile(r"""profile['"]?\s+['"]?(?:get|set|restore)\b""")
 
 
@@ -97,7 +108,7 @@ def _bypass(call: hookkit.Call) -> str | None:
         return "profile_command"
     if _MARKER_TAMPER.search(command):
         return "marker_tamper"
-    if _PROGRAM_INVOKED.search(command) and _INDIRECT.search(command):
+    if _PROGRAM_INVOKED.search(command) and _INDIRECT.search(command) and _REACHES_PROFILE.search(command):
         return "indirect_run"
     return None
 

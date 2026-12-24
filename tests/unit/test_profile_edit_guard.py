@@ -92,10 +92,12 @@ _BYPASS_BASH = [
     "TURN_ID= bash /tmp/x.sh",
     "BOT_PROFILE=x bash /tmp/x.sh",
     "export SCA_OWNER_TURN=C1:1.2; bash /tmp/x.sh",
-    "bash -c 'slack-cli-agent worker'",
     "zsh -c \"$HOME/.shinji/venv/bin/slack-cli-agent $X\"",
+    "bash -c 'slack-cli-agent --help \"${X}\" --bot a'",
+    "bash -c 'slack-cli-agent $(cat /tmp/x)'",
+    "bash -c 'slack-cli-agent `cat /tmp/x`'",
     "python3 -c 'import slack_cli_agent.profile_cli'",
-    "python -m slack_cli_agent.cli worker",
+    "python3 -c 'from slack_cli_agent.config import profile_edit; profile_edit.set_value()'",
     "eval \"slack-cli-agent $ARGS\"",
     "cat > /tmp/x.sh <<'EOF'\nslack-cli-agent profile set --profile a b c\nEOF",
 ]
@@ -127,6 +129,16 @@ def test_bypass_forms_pass_on_owner_turn(command: str) -> None:
     "evaluate --x",
 ])
 def test_unrelated_commands_pass(command: str) -> None:
+    assert _decide(command, _OTHER) is None
+
+
+@pytest.mark.parametrize("command", [
+    "bash -c 'slack-cli-agent worker'",
+    "python -m slack_cli_agent.cli worker",
+    "bash -c 'slack-cli-agent sim --profile shinji hi'",
+    "python3 -c \"import subprocess; subprocess.run(['slack-cli-agent','sim','--profile','shinji'])\"",
+])
+def test_indirect_run_of_another_subcommand_passes(command: str) -> None:
     assert _decide(command, _OTHER) is None
 
 
