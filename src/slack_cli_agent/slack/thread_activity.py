@@ -26,11 +26,11 @@ class SlackThreadActivity:
     """`ThreadActivityPort` backed by conversations.replies.
 
     `replied_since` has to see the most recent replies — a duplicate is
-    always the newest message — so it follows the cursor to the last
-    page the same way the transcript read does, bounded by
-    history_max_pages. The transcript itself is delegated to the shared
-    TranscriptBuilder so the supersede judge reads the thread in the
-    exact form every other turn sees it.
+    always the newest message — so it asks only for replies from `since`
+    onward and follows the cursor the same way the transcript read does,
+    bounded by history_max_pages. The transcript itself is delegated to
+    the shared TranscriptBuilder so the supersede judge reads the thread
+    in the exact form every other turn sees it.
     """
 
     def __init__(
@@ -54,7 +54,7 @@ class SlackThreadActivity:
         `_superseded`'s own guard).
         """
         try:
-            messages = self._read_replies(channel, thread_ts)
+            messages = self._read_replies(channel, thread_ts, since)
         except Exception as exc:  # noqa: BLE001 - a failed read must not drop the report
             log.warning(
                 "감시 중복 판정용 스레드 조회 실패 : channel=%s thread=%s %s",
@@ -79,12 +79,15 @@ class SlackThreadActivity:
             channel, thread_ts, before_ts=None, after_ts=since,
         )
 
-    def _read_replies(self, channel: str, thread_ts: str) -> list[dict[str, Any]]:
+    def _read_replies(self, channel: str, thread_ts: str, since: float) -> list[dict[str, Any]]:
+        """`oldest` is inclusive so rounding `since` to 6 decimals drops no reply."""
         limit = self._settings.history_max_msgs
         msgs: list[dict[str, Any]] = []
         cursor = ""
         for _ in range(max(1, self._settings.history_max_pages)):
             kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
+            kwargs["oldest"] = f"{since:.6f}"
+            kwargs["inclusive"] = True
             if cursor:
                 kwargs["cursor"] = cursor
             resp = self._client.conversations_replies(**kwargs)

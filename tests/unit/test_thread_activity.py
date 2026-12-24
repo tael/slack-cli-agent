@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from identity_support import UserIdIdentity
+from slack_replies_support import ThreadRepliesClient
 
 from slack_cli_agent.slack.thread_activity import SlackThreadActivity
 
@@ -43,7 +44,7 @@ class FakeSettings:
     history_max_pages = 3
 
 
-def _activity(client: FakeClient, transcript: FakeTranscript | None = None) -> SlackThreadActivity:
+def _activity(client: Any, transcript: FakeTranscript | None = None) -> SlackThreadActivity:
     return SlackThreadActivity(
         client=client,
         identity=UserIdIdentity("U_BOT"),
@@ -81,6 +82,13 @@ class TestRepliedSince:
         ])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is True
         assert client.calls[1]["cursor"] == "c2"
+
+    def test_sees_the_newest_bot_reply_in_a_thread_longer_than_the_page_bound(self) -> None:
+        thread = [{"user": "U_HUMAN", "ts": "1000.000000"}]
+        thread += [{"user": "U_HUMAN", "ts": f"{1001 + i}.000000"} for i in range(449)]
+        thread.append({"user": "U_BOT", "ts": "5000.000000"})
+        client = ThreadRepliesClient(thread)
+        assert _activity(client).replied_since("C", "1000.000000", since=4000.0) is True
 
     def test_a_lookup_failure_keeps_the_report_alive_as_false(self) -> None:
         client = FakeClient()
