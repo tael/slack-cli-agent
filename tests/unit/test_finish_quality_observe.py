@@ -190,3 +190,10 @@ def test_the_setting_reaches_the_hook_environment() -> None:
 def test_turn_without_edit_is_not_a_fix_claim_block() -> None:
     turn = Turn(answer="확인함.", tool_calls=(ToolCall("Read", {}, "x"),))
     assert fr.decide(turn, modes=finish_modes.resolve_rule_modes({})).action == "allow"
+
+
+def test_a_block_records_the_rule_names(hook: Any, tmp_path: Path) -> None:
+    hook.run(FIXED, EDIT)
+    log = (tmp_path / "state" / "finish-hook-verify.jsonl").read_text(encoding="utf-8")
+    records = [json.loads(line) for line in log.splitlines()]
+    assert any("fix_unverified" in r.get("blocked_rules", []) for r in records)

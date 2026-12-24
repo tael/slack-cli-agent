@@ -500,12 +500,13 @@ def _log_decision(
     """One finish-hook-verify.jsonl line per Stop that blocked, ran the model
     verify, or had a "log" mode finding."""
     base = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or "")}
-    blocker = next((f.name for f in decision.findings), None) if decision.action == "block" else None
+    blocked_rules = [f.name for f in decision.findings] if decision.action == "block" else []
+    blocker = next(iter(blocked_rules), None)
     spent = {"spent": budget.spent, "by_rule": dict(budget.by_rule)}
     verify_ran = verifier is not None and turn.has_transcript and needs_verification(turn.answer)
     if blocker is not None and not verify_ran:
         _log_verify(state_dir, {
-            **base, "decision": decision.action, "finding": blocker,
+            **base, "decision": decision.action, "finding": blocker, "blocked_rules": blocked_rules,
             "findings": [f.name for f in decision.findings], **spent,
         })
     if verifier is not None and verify_ran:
@@ -514,12 +515,21 @@ def _log_decision(
             **base, "verify": status, "finding": blocker, "model": model, "decision": decision.action,
             "elapsed_sec": elapsed, "verify_sec": verifier.elapsed, "knowledge_chars": len(turn.knowledge),
             "findings": [f.detail for f in decision.findings if f.name == "verify"], **spent,
+            **({"blocked_rules": blocked_rules} if blocked_rules else {}),
         })
     if decision.logged:
         _log_verify(state_dir, {
             **base, "decision": decision.action,
             "logged": [{"name": f.name, "detail": f.detail[:300]} for f in decision.logged],
         })
+
+
+def _log_fixed_block(state_dir: Path | None, session_id: object, rule: str) -> None:
+    """The record of a block raised outside the rule table."""
+    _log_verify(state_dir, {
+        "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
+        "decision": "block", "blocked_rules": [rule],
+    })
 
 
 def _log_loosened_env(state_dir: Path | None, session_id: object) -> None:
@@ -808,8 +818,11 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     )
     if _lite_skips_review(transcript_path, turn):
         block = _change_block(transcript_path, turn, str(payload.get("cwd") or ""))
+        if block:
+            _log_fixed_block(state_dir, session_id, "lite_change")
         return block, OUTCOME_BLOCK if block else OUTCOME_ALLOW
     if reason := plan_prestart.late_change_block(transcript_path):
+        _log_fixed_block(state_dir, session_id, "late_change")
         return {"decision": "block", "reason": reason}, OUTCOME_BLOCK
     budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
     state = _read_state(budget_path)
