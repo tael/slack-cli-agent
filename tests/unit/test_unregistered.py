@@ -8,7 +8,7 @@ from pathlib import Path
 from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.config.channel import ChannelRegistry
 from slack_cli_agent.config.profile import Profile
-from slack_cli_agent.core.access import RequestAccess
+from slack_cli_agent.core.access import RequestAccess, SelfMembership
 from slack_cli_agent.core.unregistered import UnregisteredNoticeLog
 from slack_cli_agent.observability.audit import BASELINE_KIND_VALUES, IncidentKind
 from slack_cli_agent.observability.notices import NoticeCatalog
@@ -71,7 +71,7 @@ def make_access(
         reply=reply,
         owner_user_id=owner,
         bot_name="테스트봇",
-        self_user_id=lambda: BOT,
+        membership=SelfMembership(lambda: BOT),
         notice_log=UnregisteredNoticeLog(tmp_path / "unreg.json", clock=clock or Clock()),
         notify_owner=notify if dms is not None else None,
         permalink=permalink,

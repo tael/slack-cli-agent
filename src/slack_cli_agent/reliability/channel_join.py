@@ -11,7 +11,6 @@ is skipped and a private channel's error goes to the audit log.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -74,12 +73,11 @@ def join_registered_channels(
 SELF_JOIN_WINDOW = 300.0
 
 
-def _marker_dir() -> Path:
-    base = os.environ.get("SCA_STATE_DIR") or str(Path.home() / ".oyajichi")
-    return Path(base) / "tmp" / "self_join"
+def _marker_dir(state_dir: Path) -> Path:
+    return state_dir / "tmp" / "self_join"
 
 
-def mark_self_join(channel: str) -> None:
+def mark_self_join(state_dir: Path, channel: str) -> None:
     """Records that this bot joined `channel` on its own, to read it.
 
     The ingress sees the same join as an invite with no inviter and would post
@@ -87,16 +85,16 @@ def mark_self_join(channel: str) -> None:
     and the ingress are different processes, so the marker is a file.
     """
     try:
-        directory = _marker_dir()
+        directory = _marker_dir(state_dir)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / channel).write_text(str(time.time()), encoding="utf-8")
     except OSError as exc:
         log.warning("자가 가입 표식을 남기지 못했다 : %s %s", channel, exc)
 
 
-def consume_self_join(channel: str) -> bool:
+def consume_self_join(state_dir: Path, channel: str) -> bool:
     """True once for a join this bot made itself within SELF_JOIN_WINDOW."""
-    path = _marker_dir() / channel
+    path = _marker_dir(state_dir) / channel
     try:
         stamp = float(path.read_text(encoding="utf-8"))
         path.unlink(missing_ok=True)

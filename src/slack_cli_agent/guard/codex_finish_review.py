@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from slack_cli_agent.guard.finish_checks import ToolCall, Turn
+from slack_cli_agent.guard.finish_checks import STATE_DIR_ENV, ToolCall, Turn
 from slack_cli_agent.guard.finish_modes import resolve_rule_modes, rule_observed
 from slack_cli_agent.guard.finish_review import (
     ModelClaimVerifier,
@@ -179,6 +179,7 @@ def turn_from_codex_items(
         is_owner_turn=resolve_owner_turn(env),
         is_full_authority=(env.get("TURN_TIER") or "").strip() == "owner_trusted",
         knowledge=knowledge or read_knowledge_file(env),
+        state_dir=(env.get(STATE_DIR_ENV) or "").strip(),
     )
 
 

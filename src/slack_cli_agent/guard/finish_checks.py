@@ -76,6 +76,8 @@ class Turn:
     short_call: bool = False
     #: The message only complained or reacted: no check or open item is owed on this turn.
     feedback: bool = False
+    #: The running bot's state directory, empty when unknown.
+    state_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -823,10 +825,11 @@ def denied_unretried(turn: Turn) -> str | None:
 
 
 def _search_kinds(turn: Turn) -> set[str]:
+    sources = {**rules.SEARCH_SOURCES, "memory": rules.memory_source_re(turn.state_dir)}
     kinds: set[str] = set()
     for call in turn.tool_calls:
         blob = f"{call.name} {_input_blob(call.input)}"
-        kinds.update(kind for kind, pattern in rules.SEARCH_SOURCES.items() if pattern.search(blob))
+        kinds.update(kind for kind, pattern in sources.items() if pattern.search(blob))
     return kinds
 
 

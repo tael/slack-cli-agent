@@ -35,7 +35,7 @@ from ...slack.review_ports import (
 from ...welcome.plugin import WelcomePlugin
 from ...welcome.service import WelcomeService
 from ...welcome.store import WelcomeStore
-from ..access import RequestAccess
+from ..access import RequestAccess, SelfMembership
 from ..context import RequestContext
 from ..fast_ack_wiring import fast_ack_for
 from ..ingress import IngressService
@@ -218,7 +218,7 @@ class IngressWiring:
                     reply=app._reply,
                     owner_user_id=app._profile.owner_user_id,
                     bot_name=app._profile.display_name,
-                    self_user_id=lambda: app.identity.user_id,
+                    membership=SelfMembership(lambda: app.identity.user_id, app._profile.state_dir),
                     notice_log=UnregisteredNoticeLog(app._profile.paths.unregistered_channels),
                     notify_owner=app._notify_owner if app._profile.owner_user_id else None,
                     permalink=SlackPermalinks(app._client).permalink,

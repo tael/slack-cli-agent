@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from ..engine.base import EngineResponse, Usage
 from ..engine.turn_cancel import turn_stopped
 from ..guard.codex_finish_review import FinishReviewOutcome, review_codex_turn
+from ..guard.finish_checks import STATE_DIR_ENV
 from ..prompt.sections import is_silent
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ class CodexReviewSource:
 
     items: Callable[[str, str, Path | None, float], Sequence[Mapping[str, Any]] | None]
     timeout_sec: float
+    #: The bot process does not carry SCA_STATE_DIR, so the review is told.
+    state_dir: Path
 
 
 def _summed_usage(first: Usage | None, second: Usage | None) -> Usage | None:
@@ -75,7 +78,7 @@ class FinishReview:
                 load_items=lambda: source.items(CODEX_ENGINE, session, turn.workdir, turn.start),
                 answer=response.body,
                 user_prompt=turn.ctx.text,
-                env={**os.environ, **turn.request.engine_env},
+                env={**os.environ, STATE_DIR_ENV: str(source.state_dir), **turn.request.engine_env},
                 rework=rework,
                 knowledge=turn.request.review_knowledge,
                 seconds_left=source.timeout_sec - (self._monotonic() - turn.mono_start),

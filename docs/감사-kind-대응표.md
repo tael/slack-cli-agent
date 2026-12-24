@@ -1,7 +1,7 @@
 # 마메치 감사 kind 대응표 (G7)
 
 마메치 `~/.mametchi/logs/audit.jsonl` 의 kind 를 이 코어가 남기는 kind 와 대응시킨다.
-원본은 `src/slack_cli_agent/observability/mametchi_kinds.py` 이고, `tests/unit/test_mametchi_kinds.py` 가 누락 0건을 검사한다.
+원본은 `tests/unit/mametchi_kinds_table.py` 이고, `tests/unit/test_mametchi_kinds.py` 가 누락 0건을 검사한다.
 마메치 kind 집합은 2026-11-07 audit.jsonl 과 마메치 코드의 `audit(kind=...)` 호출에서 집계했다.
 
 ## 대응하는 kind

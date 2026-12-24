@@ -158,7 +158,8 @@ class TestPipeline:
     def _pipeline(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, responses: list[Any], items: Any = ITEMS):
         monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
         pipeline, deps = build_pipeline(responses=responses, tmp_path=tmp_path)
-        swap(pipeline, codex_review=CodexReviewSource(items=lambda *args: items, timeout_sec=900.0))
+        source = CodexReviewSource(items=lambda *args: items, timeout_sec=900.0, state_dir=Path("/s"))
+        swap(pipeline, codex_review=source)
         return pipeline, deps
 
     @staticmethod

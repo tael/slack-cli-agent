@@ -128,9 +128,9 @@ class TestOff:
         assert spy.calls == 0
 
     def test_config_default_is_turned_off(self) -> None:
-        assert RuntimeSettings().retrieval_config().enabled is False
-        assert retrieval_config_from({"enabled": "true"}).enabled is False
-        cfg = retrieval_config_from({"enabled": True, "max_bytes": 900, "top_k": 2, "min_score": 0.5})
+        assert RuntimeSettings().retrieval_config(Path("/s")).enabled is False
+        assert retrieval_config_from({"enabled": "true"}, Path("/s")).enabled is False
+        cfg = retrieval_config_from({"enabled": True, "max_bytes": 900, "top_k": 2, "min_score": 0.5}, Path("/s"))
         assert (cfg.enabled, cfg.max_bytes, cfg.top_k, cfg.min_score) == (True, 900, 2, 0.5)
 
 

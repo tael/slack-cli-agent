@@ -11,7 +11,7 @@ from ..prompt.composer import DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES
 from ..prompt.retrieval import RetrievalConfig, RetrievalRoot
 
 
-def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
+def retrieval_config_from(block: Mapping[str, Any] | None, state_dir: Path) -> RetrievalConfig:
     """Unreadable values fall back to the defaults, and enabled stays off unless it is exactly true."""
     block = block if isinstance(block, Mapping) else {}
     base = RetrievalConfig(enabled=False)
@@ -35,15 +35,12 @@ def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
         value = block.get(key)
         return str(Path(value).expanduser()) if isinstance(value, str) and value else None
 
-    roots = list(base.roots)
-    memory_root = root("memory_root")
-    if memory_root:
-        roots = [RetrievalRoot(memory_root, "memory") if r.kind == "memory" else r for r in roots]
+    roots = [RetrievalRoot(root("memory_root") or str(state_dir / "memory"), "memory")]
     vault_root = root("vault_root")
     if vault_root:
         roots.insert(0, RetrievalRoot(vault_root, "vault"))
     private_root = root("private_root")
-    deny = list(base.deny_globs)
+    deny = [str(state_dir / "private") + "/**", *base.deny_globs]
     if private_root:
         deny.append(private_root + "/**")
     deny.extend(strings("deny_globs"))
@@ -465,8 +462,8 @@ class RuntimeSettings:
     #: as JSON in the engine environment; read when the bot starts.
     payment_guard: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
-    def retrieval_config(self) -> RetrievalConfig:
-        return retrieval_config_from(self.retrieval)
+    def retrieval_config(self, state_dir: Path) -> RetrievalConfig:
+        return retrieval_config_from(self.retrieval, state_dir)
 
     def override(self, values: Mapping[str, Any]) -> RuntimeSettings:
         """Overrides only the fields present in `values`; unknown keys are

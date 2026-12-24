@@ -50,7 +50,7 @@ from slack_cli_agent.core.markers import missing_recipient_prompt
 from slack_cli_agent.guard import asked_check, hookkit, pending_ledger
 from slack_cli_agent.guard.delegation import delegation_from_env
 from slack_cli_agent.guard.figurative import Precompute
-from slack_cli_agent.guard.finish_checks import gave_up, handed_off
+from slack_cli_agent.guard.finish_checks import STATE_DIR_ENV, gave_up, handed_off
 from slack_cli_agent.guard.finish_env_diff import loosened
 from slack_cli_agent.guard.finish_evidence import turn_evidence
 from slack_cli_agent.guard.finish_modes import resolve_rule_modes, rule_observed
@@ -492,6 +492,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     knowledge = read_knowledge_file(os.environ)
     if knowledge:
         turn = replace(turn, knowledge=knowledge)
+    turn = replace(turn, state_dir=os.environ.get(STATE_DIR_ENV, "").strip())
 
     state_dir = _state_dir(payload)
     _log_loosened_env(state_dir, session_id)

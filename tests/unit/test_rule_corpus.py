@@ -25,7 +25,7 @@ CORPUS = Path(__file__).resolve().parent.parent / "corpus"
 MIN_SAMPLES = 3
 _TURN_KEYS = {
     "user_prompt", "is_owner_turn", "is_advisor_channel", "is_code_first_channel", "is_full_authority",
-    "advisor_model_hint", "knowledge", "pending_ledger", "tool_calls",
+    "advisor_model_hint", "knowledge", "pending_ledger", "tool_calls", "state_dir",
 }
 _ENV_KEYS = ("OWNER_NAME", finish_review.STATE_DIR_ENV)
 

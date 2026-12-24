@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from slack_cli_agent.observability.audit import IncidentKind
-from slack_cli_agent.observability.mametchi_kinds import (
+from mametchi_kinds_table import (
     MAMETCHI_KIND_MAP,
     MAMETCHI_KIND_UNPORTED,
 )
+
+from slack_cli_agent.observability.audit import IncidentKind
 
 # "" is the kindless request row.
 MAMETCHI_KINDS = frozenset({
@@ -46,7 +47,7 @@ def test_a_kind_is_either_mapped_or_unported_not_both() -> None:
 
 def test_every_mapped_kind_has_a_writer_in_the_code() -> None:
     """A mapped kind nothing records would pass the coverage test on paper."""
-    skip = {SRC / "observability" / "audit.py", SRC / "observability" / "mametchi_kinds.py"}
+    skip = {SRC / "observability" / "audit.py"}
     text = "\n".join(
         p.read_text(encoding="utf-8") for p in SRC.rglob("*.py") if p not in skip
     )

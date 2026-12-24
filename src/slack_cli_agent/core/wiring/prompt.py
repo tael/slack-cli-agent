@@ -173,7 +173,7 @@ class PromptWiring:
         app = self._app
         source = app._profile.source_file
         if source is None:
-            return app._settings.retrieval_config()
+            return app._settings.retrieval_config(app._profile.state_dir)
         try:
             mtime = source.stat().st_mtime_ns
             if app._retrieval_block is None or app._retrieval_block[0] != mtime:
@@ -182,8 +182,8 @@ class PromptWiring:
                 app._retrieval_block = (mtime, block if isinstance(block, Mapping) else {})
         except (OSError, ValueError, AttributeError):
             log.warning("프로필의 retrieval 설정을 다시 읽지 못했다. 시작 때 값을 쓴다", exc_info=True)
-            return app._settings.retrieval_config()
-        return retrieval_config_from(app._retrieval_block[1])
+            return app._settings.retrieval_config(app._profile.state_dir)
+        return retrieval_config_from(app._retrieval_block[1], app._profile.state_dir)
 
     def bot_mentions_allowed(self, channel: str) -> bool:
         """Read per request, not captured at build time, so turning the key on

@@ -4,6 +4,7 @@ from slack_cli_agent.guard import review_rules
 from slack_cli_agent.guard.finish_checks import ToolCall, Turn, ask_before_search, barrier_stop, done_without_evidence
 from slack_cli_agent.guard.finish_review import REWRITE_BUDGET, decide, default_registry
 
+STATE = "/Users/x/.shinji"
 KEYCHAIN = ToolCall(name="Bash", input={"command": "security find-generic-password -s shinji -a bene"}, result="x")
 MEMORY = ToolCall(name="Grep", input={"pattern": "bene", "path": "/Users/x/.shinji/memory"}, result="x")
 VAULT = ToolCall(name="Read", input={"file_path": "/Users/x/Library/Mobile Documents/iCloud~md~obsidian/a.md"})
@@ -38,12 +39,12 @@ def test_ask_before_search_blocks_one_kind_even_repeated() -> None:
 
 
 def test_ask_before_search_blocks_secure_input_call_without_answer_question() -> None:
-    assert ask_before_search(Turn(answer="입력창을 띄웠음.", tool_calls=(SECURE, MEMORY)))
+    assert ask_before_search(Turn(answer="입력창을 띄웠음.", tool_calls=(SECURE, MEMORY), state_dir=STATE))
 
 
 def test_ask_before_search_passes_with_two_kinds() -> None:
-    assert ask_before_search(Turn(answer=ASK, tool_calls=(KEYCHAIN, MEMORY))) is None
-    assert ask_before_search(Turn(answer=ASK, tool_calls=(MEMORY, VAULT, SECURE))) is None
+    assert ask_before_search(Turn(answer=ASK, tool_calls=(KEYCHAIN, MEMORY), state_dir=STATE)) is None
+    assert ask_before_search(Turn(answer=ASK, tool_calls=(MEMORY, VAULT, SECURE), state_dir=STATE)) is None
 
 
 def test_ask_before_search_passes_without_credential_question() -> None:

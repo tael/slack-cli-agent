@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from .audit import IncidentKind as K
+from slack_cli_agent.observability.audit import IncidentKind as K
 
 #: Upstream kind -> the kind this core writes for the same event. "" is the
 #: kindless request row.

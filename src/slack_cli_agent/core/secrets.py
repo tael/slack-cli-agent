@@ -56,8 +56,8 @@ def _mask_assignments(text: str, mask: str) -> str:
 
 # What a posted reply is scrubbed of before it reaches Slack. An answer
 # that quotes shell output or a config file can carry a live credential, and
-# a channel message is read by everyone in it. Mametchi has no such step, so
-# this is not a port; it closes the gap on both bots' shared output path.
+# a channel message is read by everyone in it. The upstream bot has no such
+# step, so this is not a port; it closes the gap on the shared output path.
 
 # Stricter than SLACK_TOKEN_RE on purpose: a reply often *talks about*
 # tokens ("xoxc-...", "xoxb-..."), and masking prose would garble the answer.

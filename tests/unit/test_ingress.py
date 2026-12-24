@@ -20,7 +20,7 @@ from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelRegistry
 from slack_cli_agent.config.profile import Profile
-from slack_cli_agent.core.access import RequestAccess
+from slack_cli_agent.core.access import RequestAccess, SelfMembership
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.ingress import IngressService
 from slack_cli_agent.core.spawn import InlineTaskSpawner, TaskSpawner
@@ -163,7 +163,7 @@ def make_ingress(
             reply=reply,
             owner_user_id="U_OWNER",
             bot_name="예시봇",
-            self_user_id=lambda: "U_BOT",
+            membership=SelfMembership(lambda: "U_BOT"),
             notice_log=UnregisteredNoticeLog(tmp_path / "unregistered.json"),
         ),
         strip_self_mention=SelfMentionStripper(fake_identity()).remove_self,

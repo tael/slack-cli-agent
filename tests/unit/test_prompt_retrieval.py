@@ -257,12 +257,6 @@ def test_render_empty_is_empty_string() -> None:
     assert render_excerpts([]) == ""
 
 
-def test_module_defaults_name_only_the_memory_root() -> None:
-    kinds = [r.kind for r in RetrievalConfig().roots]
-    assert kinds == ["memory"]
-    assert retrieval.DEFAULT_PRIVATE_ROOT + "/**" in RetrievalConfig().deny_globs
-
-
 class _Clock:
     def __init__(self) -> None:
         self.now = 1000.0
@@ -486,8 +480,8 @@ def test_settings_block_injects_roots_and_denies(tmp_path: Path) -> None:
         "memory_root": str(tmp_path / "m"),
         "private_root": str(tmp_path / "p"),
         "deny_globs": ["secret.md", 3, ""],
-    })
+    }, tmp_path / "state")
     assert [(r.path, r.kind) for r in cfg.roots] == [(str(tmp_path / "v"), "vault"), (str(tmp_path / "m"), "memory")]
     assert str(tmp_path / "p") + "/**" in cfg.deny_globs
     assert "secret.md" in cfg.deny_globs
-    assert "denied-a.md" not in retrieval_config_from({}).deny_globs
+    assert "denied-a.md" not in retrieval_config_from({}, tmp_path).deny_globs

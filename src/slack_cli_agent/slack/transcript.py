@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -181,9 +182,11 @@ class TranscriptBuilder:
         identity: BotIdentity,
         bot_display_name: str = "",
         owner_user_id: str = "",
-        owner_display_name: str = "",
         group_resolver: Callable[[str], str] | None = None,
+        # None leaves a self-join unmarked.
+        state_dir: Path | None = None,
     ) -> None:
+        self._state_dir = state_dir
         self._client = client
         self._settings = settings
         self._notices = notices
@@ -196,7 +199,7 @@ class TranscriptBuilder:
             is_self=identity.is_self,
             bot_display_name=bot_display_name,
             owner_user_id=owner_user_id,
-            owner_display_name=owner_display_name,
+            owner_display_name="",
         )
         self._kind = MessageKind()
         self._recent = ChannelRecentContext(client, settings, notices, self._speaker, message_text)
@@ -303,7 +306,8 @@ class TranscriptBuilder:
             if "not_in_channel" not in str(exc) or not channel.startswith("C"):
                 raise
             self._client.conversations_join(channel=channel)
-            mark_self_join(channel)
+            if self._state_dir is not None:
+                mark_self_join(self._state_dir, channel)
             log.info("읽으려고 공개 채널에 참여했다 : %s", channel)
             return self._read_all_replies(channel, thread_ts, limit, oldest)
 

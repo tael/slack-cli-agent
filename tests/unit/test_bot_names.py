@@ -12,10 +12,10 @@ from slack_cli_agent.core.errors import ConfigError
 SRC = Path(__file__).resolve().parents[2] / "src/slack_cli_agent"
 
 #: Names of bots that run this package today. Shared code must read them from a profile.
-KNOWN_BOT_NAMES = re.compile(r"마메치|데이전트|구치파치|신지|아스카|아오이|아야나미|이카리|오야지치")
-
-#: Describes the original repository the package was ported from, not a running bot.
-PORTING_RECORD = {"observability/mametchi_kinds.py"}
+KNOWN_BOT_NAMES = re.compile(
+    r"마메치|데이전트|구치파치|신지|아스카|아오이|아야나미|이카리|오야지치|mametchi|shinji|asuka|ayanami|oyajichi",
+    re.IGNORECASE,
+)
 
 
 def _profile(tmp_path: Path, **extra: Any) -> Profile:
@@ -44,12 +44,12 @@ def test_a_blank_or_non_list_name_is_refused(tmp_path: Path, value: Any) -> None
         _profile(tmp_path, call_names=value)
 
 
-def test_shared_code_names_no_running_bot() -> None:
+def test_shared_code_and_assets_name_no_running_bot() -> None:
     found = [
         f"{path.relative_to(SRC)}:{number}"
-        for path in sorted(SRC.rglob("*.py"))
-        if path.relative_to(SRC).as_posix() not in PORTING_RECORD
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if KNOWN_BOT_NAMES.search(line)
+        for path in sorted(SRC.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+        for number, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1)
+        if KNOWN_BOT_NAMES.search(line) or KNOWN_BOT_NAMES.search(path.name)
     ]
     assert found == []

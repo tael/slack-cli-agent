@@ -72,7 +72,10 @@ class TurnTranscriptQueries:
         return rollout_items(reader, session_id, since_ts) if isinstance(reader, CodexTranscriptReader) else None
 
     def _codex_review_source(self) -> CodexReviewSource:
-        return CodexReviewSource(items=self._turn_codex_items, timeout_sec=self._settings.request_timeout_sec)
+        return CodexReviewSource(
+            items=self._turn_codex_items, timeout_sec=self._settings.request_timeout_sec,
+            state_dir=self._profile.state_dir,
+        )
 
     def _turn_blocked_calls(
         self, engine: str, session_id: str, workdir: Path | None, since_ts: float,

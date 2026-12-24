@@ -11,11 +11,8 @@ import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-
-DEFAULT_MEMORY_ROOT = str(Path.home() / ".shinji/memory")
-DEFAULT_PRIVATE_ROOT = str(Path.home() / ".shinji/private")
 
 BM25_K1 = 1.5
 BM25_B = 0.75
@@ -42,14 +39,10 @@ class RetrievalRoot:
     kind: str  # "vault" selects by glob, "memory" selects by frontmatter type
 
 
-def _default_roots() -> tuple[RetrievalRoot, ...]:
-    # The vault root is deployment-specific, so a profile adds it.
-    return (RetrievalRoot(DEFAULT_MEMORY_ROOT, "memory"),)
-
-
 @dataclass(frozen=True)
 class RetrievalConfig:
-    roots: tuple[RetrievalRoot, ...] = field(default_factory=_default_roots)
+    #: Every root is deployment-specific; config.settings builds them for the running bot.
+    roots: tuple[RetrievalRoot, ...] = ()
     allow_globs: tuple[str, ...] = (
         "Topics/지식/**",
         "Topics/Proxmox 스터디/**",
@@ -62,7 +55,6 @@ class RetrievalConfig:
     )
     owner_only_globs: tuple[str, ...] = ("Daily/**", "Projects/**", "Archive/**")
     deny_globs: tuple[str, ...] = (
-        DEFAULT_PRIVATE_ROOT + "/**",
         "private/**",
         "**/.obsidian/**",
         "**/.trash/**",

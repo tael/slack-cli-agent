@@ -168,6 +168,7 @@ class SlackPortsWiring:
             identity=app.identity,
             bot_display_name=app._profile.display_name,
             owner_user_id=app._profile.owner_user_id,
+            state_dir=app._profile.state_dir,
         )
 
     def late_addendum(self) -> LateAddendumChecker:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from slack_cli_agent.guard import vocab
 
@@ -500,7 +501,6 @@ CREDENTIAL_ASK_RE = re.compile(
 #: Two different kinds are the floor; one source repeated is not a search.
 SEARCH_SOURCES: Mapping[str, re.Pattern[str]] = {
     "keychain": re.compile(r"security\s+find-generic-password"),
-    "memory": re.compile(r"\.shinji/memory"),
     "vault": re.compile(r"iCloud~md~obsidian|vault-index|obsidian", re.IGNORECASE),
     "slack": re.compile(
         r"slack-read|slack_read|slack-cli-agent\s+(?:read|search)|search\.messages|conversations\.(?:history|replies)"
@@ -511,9 +511,18 @@ SEARCH_SOURCES: Mapping[str, re.Pattern[str]] = {
 }
 SEARCH_SOURCES_MIN = 2
 
+
+def memory_source_re(state_dir: str) -> re.Pattern[str]:
+    """The "memory" search source: the running bot's memory directory, however the call spelled its parent."""
+    forms = [r"\$\{?SCA_STATE_DIR\}?"]
+    name = Path(state_dir).name
+    if name:
+        forms.append(r"(?<![\w.-])" + re.escape(name))
+    return re.compile(f"(?:{'|'.join(forms)})/memory")
+
 ASK_BEFORE_SEARCH_GUIDANCE = (
     "자격증명을 묻거나 secure-input 을 부르기 전에 탐색 원천을 충분히 보지 않았다 : {hit}. 키체인, 메모리"
-    "(~/.shinji/memory), 볼트, 슬랙 조회, 브라우저 자동완성 snapshot 중 서로 다른 2종 이상을 같은 턴에 조회하고, "
+    "($SCA_STATE_DIR/memory), 볼트, 슬랙 조회, 브라우저 자동완성 snapshot 중 서로 다른 2종 이상을 같은 턴에 조회하고, "
     "찾은 값으로 작업을 이어 답을 다시 쓴다. 모든 원천에 없을 때만 무엇을 어디서 찾았는지 적고 묻는다."
 )
 

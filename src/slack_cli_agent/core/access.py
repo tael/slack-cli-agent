@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from ..auth.policy import AccessPolicy
@@ -46,6 +48,18 @@ _ATTEMPT_AUDIT_KIND: dict[str, IncidentKind] = {
 }
 
 
+@dataclass(frozen=True)
+class SelfMembership:
+    """Who this bot is in a channel, and which joins it made on its own."""
+
+    user_id: Callable[[], str] = lambda: ""
+    #: Where self-join marks are kept. None treats every join as someone else's invite.
+    state_dir: Path | None = None
+
+    def joined_by_itself(self, channel: str) -> bool:
+        return self.state_dir is not None and consume_self_join(self.state_dir, channel)
+
+
 class RequestAccess:
     def __init__(
         self,
@@ -56,7 +70,7 @@ class RequestAccess:
         reply: ReplyCallback,
         owner_user_id: str = "",
         bot_name: str = "",
-        self_user_id: Callable[[], str] = lambda: "",
+        membership: SelfMembership | None = None,
         # None leaves a refusal in an unregistered channel silent.
         notice_log: UnregisteredNoticeLog | None = None,
         # Slack does not notify a non-member mentioned in a private channel.
@@ -73,7 +87,7 @@ class RequestAccess:
         self._reply = reply
         self._owner_user_id = owner_user_id
         self._bot_name = bot_name
-        self._self_user_id = self_user_id
+        self._membership = membership or SelfMembership()
         self._notice_log = notice_log
         self._notify_owner = notify_owner
         self._permalink = permalink
@@ -119,7 +133,7 @@ class RequestAccess:
     def self_join(self, event: Mapping[str, Any]) -> tuple[str, str] | None:
         """(channel, inviter) when the event is this bot joining a channel.
         An empty inviter means Slack did not say who invited it."""
-        bot = self._self_user_id()
+        bot = self._membership.user_id()
         if not bot or event.get("subtype") != "channel_join" or event.get("user") != bot:
             return None
         return str(event.get("channel") or ""), str(event.get("inviter") or "")
@@ -135,7 +149,7 @@ class RequestAccess:
             return
         # The bot joined this public channel itself to read a linked thread;
         # nobody invited it, so there is nobody to answer or to call the owner for.
-        if kind == "invite" and consume_self_join(channel):
+        if kind == "invite" and self._membership.joined_by_itself(channel):
             log.info("읽으려고 직접 참여한 채널이라 미등록 안내를 올리지 않는다 : %s", channel)
             return
         if user:
