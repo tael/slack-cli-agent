@@ -115,7 +115,7 @@ def test_daily_is_three_lines_once_a_day(tmp_path: Path) -> None:
     assert sent == []
     _run(gh, state, sent, NOW.replace(hour=9))
     _run(gh, state, sent, NOW.replace(hour=12))
-    [text] = sent
+    [text] = [t for t in sent if t.startswith("끝난 것")]
     assert text.splitlines() == [
         "끝난 것 이슈 0건 · PR 0건",
         "진행 중 5건: " + ", ".join(
@@ -130,10 +130,10 @@ def test_stale_starts_at_24_hours_and_reports_once(tmp_path: Path) -> None:
     sent: list[str] = []
     gh = FakeGh(_issue(4, "status:in-progress", updated=NOW - timedelta(hours=24) + timedelta(seconds=1)))
     _run(gh, state, sent)
-    assert sent == []
+    assert not any("[정체]" in text for text in sent)
     _run(gh, state, sent, NOW + timedelta(seconds=1))
     _run(gh, state, sent, NOW + timedelta(seconds=2))
-    assert len(sent) == 1
+    assert sum("[정체]" in text for text in sent) == 1
 
 
 def test_two_passed_etas_report_once(tmp_path: Path) -> None:
@@ -230,3 +230,65 @@ def test_one_failed_destination_is_retried_alone(tmp_path: Path, broken: str) ->
     [rest] = got["channel"]
     assert urgent.startswith("[조치 필요] #1")
     assert rest.startswith("[정체] #2")
+
+
+def _idle(number: int = 40, *names: str, age: timedelta = timedelta(hours=2)) -> dict[str, Any]:
+    return _issue(number, "status:in-progress", *names, updated=NOW - age)
+
+
+def _linked_pr(body: str = "", title: str = "t", login: str = "tael") -> dict[str, Any]:
+    return {**_issue(99, body=body), "title": title, "author": {"login": login}}
+
+
+def test_idle_starts_at_2_hours_and_repeats_only_after_an_update(tmp_path: Path) -> None:
+    state = tmp_path / "s.json"
+    state.write_text('{"blocked": {}, "stale": {}, "eta": {}, "epics": []}', encoding="utf-8")
+    sent: list[str] = []
+    gh = FakeGh(_idle(age=timedelta(hours=2, seconds=-1)))
+    _run(gh, state, sent)
+    assert sent == []
+    _run(gh, state, sent, NOW + timedelta(seconds=1))
+    _run(gh, state, sent, NOW + timedelta(seconds=2))
+    assert sent == ["[멈춤 의심] #40 title 40 2시간 이상 갱신 없음, 열린 PR 없음 https://example.test/40"]
+    gh.open = [_issue(40, "status:in-progress", updated=NOW)]
+    _run(gh, state, sent, NOW + timedelta(hours=2))
+    assert sum(text.startswith("[멈춤 의심]") for text in sent) == 2
+
+
+@pytest.mark.parametrize(("pr", "count"), [
+    (_linked_pr("Refs #78"), 0),
+    (_linked_pr(title="fix (#78)"), 0),
+    (_linked_pr("#78에 대한 수정"), 0),
+    (_linked_pr("Refs #785, #7"), 1),
+    (_linked_pr("Bumps x (#78)", login="dependabot[bot]"), 1),
+])
+def test_idle_is_silent_while_an_open_pr_names_the_issue(tmp_path: Path, pr: dict[str, Any], count: int) -> None:
+    sent: list[str] = []
+    _run(FakeGh(_idle(78), prs=(pr,)), tmp_path / "s.json", sent)
+    assert len(sent) == count
+
+
+@pytest.mark.parametrize("name", ["epic", "status:blocked"])
+def test_idle_skips_epic_and_blocked(tmp_path: Path, name: str) -> None:
+    sent: list[str] = []
+    _run(FakeGh(_idle(41, name)), tmp_path / "s.json", sent)
+    assert not any("[멈춤 의심]" in text for text in sent)
+
+
+def test_idle_gives_way_to_stale_at_24_hours(tmp_path: Path) -> None:
+    sent: list[str] = []
+    _run(FakeGh(_idle(age=timedelta(hours=24))), tmp_path / "s.json", sent)
+    assert sent == ["[정체] #40 title 40 24시간 이상 갱신 없음 https://example.test/40"]
+
+
+def test_failed_idle_send_is_retried(tmp_path: Path) -> None:
+    state = tmp_path / "s.json"
+    sent: list[str] = []
+
+    def fail(_text: str) -> None:
+        raise OSError("down")
+
+    with pytest.raises(OSError, match="down"):
+        owner_report.run(FakeGh(_idle()), fail, fail, state, NOW)
+    _run(FakeGh(_idle()), state, sent)
+    assert len(sent) == 1

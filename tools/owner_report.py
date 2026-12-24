@@ -29,6 +29,7 @@ GH_REPO = "tael/slack-cli-agent"
 DEFAULT_STATE = Path("~/.local/state/sca/owner_report.json").expanduser()
 NOTIFY_TOOL = Path(__file__).resolve().parent / "notify-owner.py"
 STALE_AFTER = timedelta(hours=24)
+IDLE_AFTER = timedelta(hours=2)
 DAILY_HOUR = 9
 BOARD_CHANNEL = "sca-dev"
 
@@ -158,6 +159,29 @@ def is_stale(item: dict[str, Any], now: datetime) -> bool:
     return now - when(item["updatedAt"]) >= STALE_AFTER
 
 
+def is_dependabot(pr: dict[str, Any]) -> bool:
+    return (pr["author"] or {}).get("login", "").startswith("dependabot")
+
+
+def linked_numbers(prs: list[dict[str, Any]]) -> set[str]:
+    """Issue numbers named by open PRs. Dependabot bodies quote upstream numbers, so they do not count."""
+    return {
+        number
+        for pr in prs if not is_dependabot(pr)
+        for number in re.findall(r"#(\d+)", f"{pr['title']}\n{pr['body'] or ''}")
+    }
+
+
+def is_idle(issue: dict[str, Any], linked: set[str], now: datetime) -> bool:
+    """Quiet with no open PR, short of stale. Blocked issues are already reported to the owner."""
+    return (
+        "status:blocked" not in labels(issue)
+        and str(issue["number"]) not in linked
+        and now - when(issue["updatedAt"]) >= IDLE_AFTER
+        and not is_stale(issue, now)
+    )
+
+
 def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], list[str], State]:
     """Unsent owner DM lines and channel lines, and the state entries to record once they are."""
     urgent: list[str] = []
@@ -165,6 +189,8 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
     blocked: dict[str, str] = {}
     stale: dict[str, str] = {}
     eta: dict[str, str] = {}
+    idle: dict[str, str] = {}
+    linked = linked_numbers(snapshot["prs"])
     for issue in snapshot["open"]:
         key, names = str(issue["number"]), labels(issue)
         if "status:blocked" in names:
@@ -181,6 +207,9 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
         if is_stale(issue, now) and state.get("stale", {}).get(key) != issue["updatedAt"]:
             lines.append(f"[정체] {describe(issue, 80, '24시간 이상 갱신 없음')}")
             stale[key] = issue["updatedAt"]
+        if is_idle(issue, linked, now) and state.get("idle", {}).get(key) != issue["updatedAt"]:
+            lines.append(f"[멈춤 의심] {describe(issue, 80, '2시간 이상 갱신 없음, 열린 PR 없음')}")
+            idle[key] = issue["updatedAt"]
         last = etas(issue)[-2:]
         if len(last) == 2 and all(due < now for due in last):
             due = last[-1].isoformat(timespec="minutes")
@@ -189,12 +218,12 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
                 eta[key] = due
     for pr in snapshot["prs"]:
         key = str(pr["number"])
-        if (pr["author"] or {}).get("login", "").startswith("dependabot") or "머지 보류" in (pr["body"] or ""):
+        if is_dependabot(pr) or "머지 보류" in (pr["body"] or ""):
             continue
         if is_stale(pr, now) and state.get("stale", {}).get(key) != pr["updatedAt"]:
             lines.append(f"[정체] {describe(pr, 80, '24시간 이상 갱신 없음', head=f'PR #{key}')}")
             stale[key] = pr["updatedAt"]
-    return urgent, lines, {"blocked": blocked, "stale": stale, "eta": eta}
+    return urgent, lines, {"blocked": blocked, "stale": stale, "eta": eta, "idle": idle}
 
 
 def unblocked_forgotten(snapshot: Snapshot, state: State) -> State:
@@ -327,7 +356,7 @@ def run(
         record("blocked")
         save()
     if lines and deliver(send_channel, "\n".join(lines), f"즉시 알림 {len(lines)}건"):
-        record("stale", "eta")
+        record("stale", "eta", "idle")
         state["epics"] = known + [e["number"] for e in finished]
         save()
     if daily_due(state, now) and deliver(send_channel, daily_text(snapshot, since), "일일 보고"):
