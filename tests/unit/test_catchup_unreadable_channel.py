@@ -34,7 +34,7 @@ class _History:
             raise self._failing[channel]
         return self._history.get(channel, [])
 
-    def read_thread(self, channel, thread_ts, limit):
+    def read_thread(self, channel, thread_ts, limit, oldest=None):
         return []
 
     def read_full_thread(self, channel, thread_ts, page_size):

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from identity_support import fake_identity
+from slack_replies_support import ThreadRepliesClient
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
@@ -33,7 +34,7 @@ class page_client:
         return self.conversations_replies(**kwargs)
 
 
-def building(client: page_client, **settings: Any) -> TranscriptBuilder:
+def building(client: Any, **settings: Any) -> TranscriptBuilder:
     return TranscriptBuilder(
         client,
         RuntimeSettings(**settings),
@@ -126,3 +127,15 @@ class TestReplyPagination:
         read = building(client).read_thread("C1", "1700000000.000001", None)
         assert "안녕" in read.body
         assert client.calls == [""]
+
+
+class TestResumedTurnRead:
+    def test_reads_only_what_follows_after_ts_in_one_call(self) -> None:
+        thread = [_msg(f"{1700000000 + i}.000100", f"앞선 말 {i}") for i in range(197)]
+        after_ts = thread[-1]["ts"]
+        thread += [_msg(f"{1700000300 + i}.000100", f"새 말 {i}") for i in range(3)]
+        client = ThreadRepliesClient(thread)
+        body = building(client).thread_transcript("C1", thread[0]["ts"], None, after_ts=after_ts)
+        assert "앞선 말" not in body
+        assert all(f"새 말 {i}" in body for i in range(3))
+        assert len(client.replies_calls) == 1

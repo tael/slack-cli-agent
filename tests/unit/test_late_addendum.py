@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from identity_support import fake_identity
 from pipeline_support import swap
+from slack_replies_support import ThreadRepliesClient
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
+from slack_cli_agent.slack.history import HistoryReader
+from slack_cli_agent.slack.history_port import SlackHistoryPort
 from slack_cli_agent.slack.late_addendum import (
     LateAddendumChecker,
     ThreadConsumption,
@@ -25,7 +28,7 @@ class FakeHistory:
         self.read_history_calls.append((channel, oldest, limit))
         return self.channel_msgs
 
-    def read_thread(self, channel, thread_ts, limit):
+    def read_thread(self, channel, thread_ts, limit, oldest=None):
         self.read_thread_calls.append((channel, thread_ts, limit))
         return self.thread_msgs
 
@@ -224,6 +227,18 @@ class TestLateAddendumCheckerNewMessages:
         assert called_channel == "C1"
         assert called_oldest == 100.0
         assert called_limit == 40
+
+    def test_message_after_the_request_is_found_in_a_thread_longer_than_one_read(self) -> None:
+        thread = [{"ts": f"{1700000000 + i}.000100", "user": "U1", "text": f"앞선 말 {i}"} for i in range(59)]
+        request_ts = thread[-1]["ts"]
+        thread.append({"ts": "1700000100.000100", "user": "U2", "text": "올리기 전에 단 말"})
+        client = ThreadRepliesClient(thread)
+        reader = HistoryReader(client, RuntimeSettings(), clock=lambda: 0.0, sleep=lambda _s: None)
+        checker = make_checker(SlackHistoryPort(reader, client))
+        addendum, latest = checker.check("C1", thread[0]["ts"], request_ts, scope="thread")
+        assert "올리기 전에 단 말" in addendum
+        assert "앞선 말" not in addendum
+        assert latest == "1700000100.000100"
 
     def test_thread_scope_uses_read_thread_port(self):
         history = FakeHistory(thread_msgs=[])

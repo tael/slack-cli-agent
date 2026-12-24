@@ -159,7 +159,7 @@ class FakeHistoryReader:
         self.history_calls.append((channel, oldest, limit))
         return self.history.get(channel)
 
-    def read_thread(self, channel, thread_ts, limit):
+    def read_thread(self, channel, thread_ts, limit, oldest=None):
         return (self.threads.get(thread_ts) or [])[:limit]
 
     def read_full_thread(self, channel, thread_ts, page_size):

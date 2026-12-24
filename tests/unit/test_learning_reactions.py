@@ -24,7 +24,7 @@ class FakeThreads:
         raise NotImplementedError("이 시험에서는 안 쓴다")
 
     def read_thread(
-        self, channel: str, thread_ts: str, limit: int
+        self, channel: str, thread_ts: str, limit: int, oldest: float | None = None
     ) -> list[Mapping[str, Any]]:
         self.calls.append((channel, thread_ts, limit))
         if (channel, thread_ts) in self._raise_on:

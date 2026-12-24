@@ -246,7 +246,8 @@ class TranscriptBuilder:
                 ).get("messages", [])
                 msgs = list(reversed(msgs))
             else:
-                msgs = self._read_replies_joining(channel, thread_ts, limit)
+                oldest = f"{float(after_ts):.6f}" if after_ts else None
+                msgs = self._read_replies_joining(channel, thread_ts, limit, oldest)
         except SLACK_CALL_ERRORS as exc:  # a failed history read falls back to empty rather than raising
             log.warning("대화록 조회 실패 : channel=%s scope=%s error=%s", channel, scope, exc)
             return TranscriptRead(body="", read_ok=False)
@@ -291,34 +292,38 @@ class TranscriptBuilder:
         return TranscriptRead(body=body, read_ok=True)
 
     def _read_replies_joining(
-        self, channel: str, thread_ts: str, limit: int
+        self, channel: str, thread_ts: str, limit: int, oldest: str | None = None
     ) -> list[dict[str, Any]]:
         """Reads the replies; a public channel the bot is not in is joined once
         and read again. A private channel or a DM cannot be joined, so its
         error propagates and the read counts as failed."""
         try:
-            return self._read_all_replies(channel, thread_ts, limit)
+            return self._read_all_replies(channel, thread_ts, limit, oldest)
         except SLACK_CALL_ERRORS as exc:
             if "not_in_channel" not in str(exc) or not channel.startswith("C"):
                 raise
             self._client.conversations_join(channel=channel)
             mark_self_join(channel)
             log.info("읽으려고 공개 채널에 참여했다 : %s", channel)
-            return self._read_all_replies(channel, thread_ts, limit)
+            return self._read_all_replies(channel, thread_ts, limit, oldest)
 
     def _read_all_replies(
-        self, channel: str, thread_ts: str, limit: int
+        self, channel: str, thread_ts: str, limit: int, oldest: str | None = None
     ) -> list[dict[str, Any]]:
         """Follows conversations_replies' next_cursor so replies past the
         first page aren't lost. Slack pages arrive newest-first and repeat
         the parent on every page, so the result is deduplicated by ts and
         sorted oldest-first here; truncation downstream keeps the tail.
-        Bounded by history_max_pages."""
+        Bounded by history_max_pages.
+        `oldest` is inclusive so rounding it to 6 decimals drops no reply."""
         msgs: list[dict[str, Any]] = []
         seen: set[str] = set()
         cursor = ""
         for _ in range(max(1, self._settings.history_max_pages)):
             kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
+            if oldest:
+                kwargs["oldest"] = oldest
+                kwargs["inclusive"] = True
             if cursor:
                 kwargs["cursor"] = cursor
             resp = self._client.conversations_replies(**kwargs)

@@ -74,7 +74,8 @@ class SlackToolPostMerger:
         """The latest file message this bot posted in the thread since ``since``."""
         try:
             res = self._client.conversations_replies(
-                channel=channel, ts=thread_ts, limit=REPLIES_LIMIT
+                channel=channel, ts=thread_ts, oldest=f"{since - CLOCK_SKEW_SEC:.6f}",
+                limit=REPLIES_LIMIT,
             )
         except SLACK_CALL_ERRORS as exc:  # unknown means post as usual
             log.warning("도구 게시 확인 실패 channel=%s ts=%s : %s", channel, thread_ts, exc)

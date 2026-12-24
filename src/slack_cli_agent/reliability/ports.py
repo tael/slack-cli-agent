@@ -27,12 +27,12 @@ class HistoryReader(Protocol):
         """
 
     def read_thread(
-        self, channel: str, thread_ts: str, limit: int
+        self, channel: str, thread_ts: str, limit: int, oldest: float | None = None
     ) -> list[Mapping[str, Any]]:
         """Reads a thread's messages (including the parent) in order.
 
         Returns at most `limit` messages from the first page, and an empty
-        list on failure.
+        list on failure. `oldest`, when given, is exclusive.
         """
 
     def read_full_thread(

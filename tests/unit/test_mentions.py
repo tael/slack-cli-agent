@@ -183,7 +183,7 @@ class TestExtraMessageAlsoSameFormatAsTranscript:
 
         class stub_record:
             def read_thread(
-                self, channel: str, thread_ts: str, limit: int
+                self, channel: str, thread_ts: str, limit: int, oldest: float | None = None
             ) -> list[Mapping[str, Any]]:
                 return [{"ts": "1700000002.000001", "user": "U2", "text": "<@U1> 이것도 봐줘"}]
 
@@ -252,7 +252,7 @@ class TestSecondReviewFindings:
 
         class stub_record:
             def read_thread(
-                self, channel: str, thread_ts: str, limit: int
+                self, channel: str, thread_ts: str, limit: int, oldest: float | None = None
             ) -> list[Mapping[str, Any]]:
                 return [{"ts": "1700000002.000001", "user": "U2", "text": "<!subteam^S1> 봐줘"}]
 

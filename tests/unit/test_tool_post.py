@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from slack_replies_support import ThreadRepliesClient
 
 from slack_cli_agent.slack.tool_post import SlackToolPostMerger
 
@@ -131,3 +132,16 @@ def test_an_unreadable_thread_posts_the_answer_separately_even_with_a_known_targ
     m, updates, _ = _merger([], fail_read=True)
     assert m.merge("C1", "1000.000001", 1005.0, "답", True, target_ts="1010.000100") is None
     assert updates == []
+
+
+def test_file_message_is_found_in_a_thread_longer_than_one_read() -> None:
+    since = 1700000300.1234567
+    thread: list[dict[str, Any]] = [
+        {"ts": f"{1700000000 + i}.000100", "user": "U_ASKER", "text": f"말 {i}"} for i in range(249)
+    ]
+    thread.append({"ts": "1700000305.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}]})
+    merger = SlackToolPostMerger(
+        ThreadRepliesClient(thread), is_self=lambda msg: msg.get("bot_id") == SELF_BOT,
+        update=lambda *_: None,
+    )
+    assert merger.find("C1", thread[0]["ts"], since) == "1700000305.000100"

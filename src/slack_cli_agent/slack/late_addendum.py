@@ -119,7 +119,7 @@ class LateAddendumChecker:
             if msgs is None:
                 return "", None
         else:
-            msgs = self._history.read_thread(channel, thread_ts, limit)
+            msgs = self._history.read_thread(channel, thread_ts, limit, oldest=base_ts)
 
         lines: list[str] = []
         latest: str | None = None

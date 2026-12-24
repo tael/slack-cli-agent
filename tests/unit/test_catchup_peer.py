@@ -28,7 +28,7 @@ class _History:
     def read_history(self, channel, oldest, limit):
         return self.history.get(channel)
 
-    def read_thread(self, channel, thread_ts, limit):
+    def read_thread(self, channel, thread_ts, limit, oldest=None):
         return self.threads.get(thread_ts, [])
 
     def read_full_thread(self, channel, thread_ts, page_size):

@@ -232,7 +232,7 @@ class TestDecision:
 
     def test_a_late_addendum_check_from_the_synthetic_ts_does_not_see_the_origin(self) -> None:
         origin = "1797504282.650495"
-        history = SimpleNamespace(read_thread=lambda *_: [{"ts": origin, "text": "원 요청", "user": "UOWN"}])
+        history = SimpleNamespace(read_thread=lambda *_, **__: [{"ts": origin, "text": "원 요청", "user": "UOWN"}])
         checker = make_checker(history)
         assert checker.check("C1", origin, synthetic_ts(origin, 1)) == ("", None)
 

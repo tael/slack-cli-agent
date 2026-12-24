@@ -49,7 +49,7 @@ class SlackHistoryPort:
         return cast("list[Mapping[str, Any]]", result)
 
     def read_thread(
-        self, channel: str, thread_ts: str, limit: int
+        self, channel: str, thread_ts: str, limit: int, oldest: float | None = None
     ) -> list[Mapping[str, Any]]:
         """Reads one page of a thread; returns an empty list on any failure.
 
@@ -58,13 +58,14 @@ class SlackHistoryPort:
         stay at one throttled API call per thread. Catch-up, which needs
         the most recent replies, uses read_full_thread instead.
         wait_history_slot() applies here too since thread reads share the
-        same API rate limit.
+        same API rate limit. `oldest`, when given, is exclusive.
         """
         self._reader.wait_history_slot()
+        kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
+        if oldest is not None:
+            kwargs["oldest"] = self._reader.slack_ts(oldest)
         try:
-            res = self._client.conversations_replies(
-                channel=channel, ts=thread_ts, limit=limit
-            )
+            res = self._client.conversations_replies(**kwargs)
             return res.get("messages") or []
         except SLACK_CALL_ERRORS:  # callers treat an unreadable thread as empty
             return []
