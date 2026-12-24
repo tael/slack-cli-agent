@@ -11,8 +11,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from test_worker import FakeHandler, ctx, make_worker
+from test_worker import BlockingHandler, FakeHandler, ctx, make_worker
 
+from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.ingress import IngressService
 from slack_cli_agent.core.wake import WakeListener, WakeSender
 
@@ -229,6 +230,61 @@ class TestWorkerIdleWait:
         wake.release_all()
         thread.join(GATE_TIMEOUT_SEC)
         assert [c.ts for c in handler.received] == ["1.0"]
+
+
+class _SeenIdle:
+    """The real listener, plus a flag that the claim loop has gone idle on it."""
+
+    def __init__(self, listener: WakeListener) -> None:
+        self._listener = listener
+        self.idle = threading.Event()
+
+    def wait(self, timeout: float) -> bool:
+        self.idle.set()
+        return self._listener.wait(timeout)
+
+
+class TestWorkerWakesItselfOnCompletion:
+    def test_a_follow_up_in_the_same_thread_starts_before_the_previous_done_mark(
+        self, database: Any, short_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # An idle interval far past the gate: only a notice can start the follow-up in time.
+        settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=2, queue_idle_sleep_sec=600.0)
+        handler = BlockingHandler()
+        worker, queue, client = make_worker(database=database, handler=handler, settings=settings)
+        gate = threading.Event()
+        real_add = client.reactions_add
+
+        def held_add(channel: str, timestamp: str, name: str) -> None:
+            if name == "white_check_mark":
+                gate.wait(GATE_TIMEOUT_SEC)
+            real_add(channel, timestamp, name)
+
+        monkeypatch.setattr(client, "reactions_add", held_add)
+        path = _sock_path(short_dir)
+        listener = WakeListener(path)
+        wake = _SeenIdle(listener)
+        worker.listen_for_wake(wake, WakeSender(path).notify)
+        queue.enqueue(ctx("1.0", thread="t1"))
+        stop = threading.Event()
+        loop = threading.Thread(target=worker.run_forever, args=(stop.is_set,), daemon=True)
+        loop.start()
+        try:
+            assert handler.entered_event.wait(GATE_TIMEOUT_SEC)
+            handler.entered_event.clear()
+            queue.enqueue(ctx("2.0", thread="t1"))
+            assert wake.idle.wait(GATE_TIMEOUT_SEC)
+
+            handler.release()
+
+            assert handler.entered_event.wait(GATE_TIMEOUT_SEC)
+        finally:
+            stop.set()
+            gate.set()
+            handler.release()
+            WakeSender(path).notify()
+            loop.join(GATE_TIMEOUT_SEC)
+            listener.close()
 
 
 class TestIngressNotifiesAfterStoring:

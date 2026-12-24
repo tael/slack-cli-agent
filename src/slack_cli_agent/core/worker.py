@@ -114,6 +114,7 @@ class Worker:
         # lock until SIGKILL with a plain Lock.
         self._lock = threading.RLock()
         self._wake: IdleWake | None = None
+        self._notify_completed: Callable[[], None] | None = None
         self._running: dict[int, Job] = {}
         # Catch-up-representative key -> the requests it absorbed, so the same
         # reaction mark gets applied to them once the representative finishes.
@@ -138,9 +139,12 @@ class Worker:
         """Seals each job's steering inbox when its engine ends and settles the messages it consumed."""
         self._steer_dir = steer_dir
 
-    def listen_for_wake(self, wake: IdleWake) -> None:
-        """Idle waits end early when ingress notifies; the poll interval stays the fallback."""
+    def listen_for_wake(self, wake: IdleWake, notify: Callable[[], None] | None = None) -> None:
+        """Idle waits end early on a notice; the poll interval stays the fallback. `notify`
+        sends one after each recorded completion, since a request queued behind the finished
+        one in its thread becomes claimable only then."""
         self._wake = wake
+        self._notify_completed = notify
 
     def _idle(self) -> None:
         interval = self._settings.queue_idle_sleep_sec
@@ -494,6 +498,9 @@ class Worker:
                 "이 점유의 결과가 아니라 표식을 안 단다 : %s:%s", context.channel, context.ts
             )
             return
+        # Before the marks: the next job on this thread is claimable now, and marking takes several serial Slack calls.
+        if self._notify_completed is not None:
+            self._notify_completed()
 
         if mark is not None:
             mark(context.channel, reaction_ts(context))

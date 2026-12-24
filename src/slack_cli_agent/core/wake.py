@@ -1,4 +1,4 @@
-"""Wakes the worker's idle wait when ingress has stored a job.
+"""Wakes the worker's idle wait when ingress has stored a job or the worker has completed one.
 
 Ingress and worker are separate processes, so the signal is a datagram on a
 Unix socket the worker binds. The queue stays the source of truth: the worker

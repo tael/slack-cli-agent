@@ -566,7 +566,7 @@ class WorkerCommand(PreflightGatedServiceCommand):
         app = self._factory(profile, self.resolver(profile))
         worker = app.worker(worker_id=args.worker_id)
         if hasattr(worker, "listen_for_wake"):
-            worker.listen_for_wake(WakeListener(profile.paths.worker_wake))
+            worker.listen_for_wake(WakeListener(wake := profile.paths.worker_wake), WakeSender(wake).notify)
         # Waits for in-flight work on shutdown; without this, SIGTERM kills the
         # process mid-request and the job stays stuck in the queue until the
         # next worker's stall timeout.
