@@ -145,3 +145,11 @@ def test_the_plan_names_no_worker_and_the_delegation_guard_is_off(
 
 def test_on_by_default() -> None:
     assert RuntimeSettings().main_direct_reads is True
+
+
+def test_slack_read_schemas_are_loaded_up_front_only_on_a_single_loop_turn() -> None:
+    entries = {"slack_readonly": {"command": "python3"}, "jira": {"command": "jira"}}
+    assert main_direct.preload_schemas(entries, _env("owner")) == {
+        "slack_readonly": {"command": "python3", "alwaysLoad": True}, "jira": {"command": "jira"},
+    }
+    assert main_direct.preload_schemas(entries, _env("owner", enabled=False)) == entries

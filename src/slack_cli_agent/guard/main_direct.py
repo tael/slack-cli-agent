@@ -22,6 +22,10 @@ TIERS = frozenset({"owner", "owner_trusted", "delegated"})
 SCHEMA_TOOL = "ToolSearch"
 SKILL_TOOL = "Skill"
 
+#: MCP servers whose few read tools a single-loop turn calls from its first response.
+PRELOAD_SERVERS = frozenset({"slack_readonly"})
+
+
 def applies(enabled: bool, tier: str, delegation: bool) -> bool:
     """One rule for the guard env and the prompt text, so neither contradicts the other."""
     return enabled and delegation and tier in TIERS
@@ -34,6 +38,16 @@ def env_value(agents: Mapping[str, Any], *, with_skill: bool, mcp: tuple[str, ..
         # A definition without a tool list inherits the turn's.
         names += definition.cli_entry(with_skill=with_skill, mcp=mcp).get("tools", ["*"])
     return ",".join(dict.fromkeys(name.split("(", 1)[0] for name in names))
+
+
+def preload_schemas(entries: Mapping[str, dict[str, Any]], env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
+    """MCP entries whose PRELOAD_SERVERS skip ToolSearch deferral on a single-loop turn.
+
+    alwaysLoad only moves the schemas into the first prompt; the allowlist and
+    the guards still decide which tool runs.
+    """
+    load = PRELOAD_SERVERS if enabled(env) else frozenset()
+    return {name: {**entry, "alwaysLoad": True} if name in load else entry for name, entry in entries.items()}
 
 
 def enabled(env: Mapping[str, str] | None = None) -> bool:

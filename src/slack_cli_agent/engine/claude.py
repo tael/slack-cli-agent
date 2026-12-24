@@ -51,7 +51,7 @@ from ..auth.principal import TrustLevel
 from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
-from ..guard import plan_agent
+from ..guard import main_direct, plan_agent
 from ..observability.progress_hook import HOOK_SCRIPT
 from ..prompt.sections import is_silent
 from .base import (
@@ -621,8 +621,8 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
             self.spawn_mcp_servers(), can_act=request.tools.can_act,
             is_owner=acts_for_owner(request), turn_context=request.turn_context,
         )
-        attached = set(_attached_mcp_servers(request, servers))
-        return servers, *split_mcp_secrets(servers, self.profile.mcp_servers, attached)
+        loaded, specs = main_direct.preload_schemas(servers, request.engine_env), self.profile.mcp_servers
+        return servers, *split_mcp_secrets(loaded, specs, set(_attached_mcp_servers(request, servers)))
 
     def process_env(self, request: EngineRequest) -> dict[str, str]:
         return self._turn_mcp(request)[2]
