@@ -19,16 +19,16 @@ required="$(gh api "repos/{owner}/{repo}/branches/main/protection" \
   || die "main 보호 설정의 필수 체크 목록을 읽지 못했다"
 [ -n "$required" ] || die "필수 체크 목록이 비어 있다. main 보호 설정을 확인한다"
 
-# A commit carries one check run per attempt, so the latest start decides.
-results="$(gh api "repos/{owner}/{repo}/commits/$commit/check-runs" \
-  -q '[.check_runs[]] | group_by(.name) | map(max_by(.started_at)) | .[]
-      | "\(.name)\t\(.conclusion // "pending")"')" \
-  || die "대상 커밋의 체크 결과를 읽지 못했다 : ${commit:0:7}"
-
+# Other workflows add check runs to the same commit without limit, so an
+# unfiltered page can miss a required one. A commit carries one check run per
+# attempt, so the latest start decides.
 bad=""
 while IFS= read -r name; do
   [ -n "$name" ] || continue
-  verdict="$(printf '%s\n' "$results" | awk -F'\t' -v n="$name" '$1==n {print $2; exit}')"
+  verdict="$(gh api "repos/{owner}/{repo}/commits/$commit/check-runs" \
+    -X GET -f "check_name=$name" -f per_page=100 \
+    -q '.check_runs | select(length > 0) | max_by(.started_at) | .conclusion // "pending"')" \
+    || die "대상 커밋의 체크 결과를 읽지 못했다 : ${commit:0:7}"
   [ "$verdict" = "success" ] || bad="$bad $name=${verdict:-없음}"
 done <<<"$required"
 [ -z "$bad" ] || die "필수 체크가 통과하지 않았다 : ${commit:0:7} -$bad"

@@ -29,8 +29,8 @@ STALE_SEC="${AUTOSYNC_STALE_SEC:-3600}"
 LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"
 SYSTEMCTL="${SYSTEMCTL:-systemctl}"
 CHECKS_API="${AUTOSYNC_CHECKS_API:-https://api.github.com/repos/tael/slack-cli-agent}"
-# Without gh the protection settings are unreadable, so the list is fixed here.
-FIXED_CHECKS="all-green"
+# Without gh the protection settings are unreadable, so the name is fixed here.
+FIXED_CHECK="all-green"
 ROLES="worker ingress"
 # How many commits below origin/main one pass inspects for a passed one.
 GREEN_SCAN_MAX="${AUTOSYNC_SCAN_MAX:-30}"
@@ -120,20 +120,16 @@ checks_of() {
     case "$out" in *pending* | *=없음*) echo pending ;; *) echo failed ;; esac
     return
   fi
-  curl -fsS "$CHECKS_API/commits/$commit/check-runs?per_page=100" 2>/dev/null | python3 -c '
+  curl -fsS -G "$CHECKS_API/commits/$commit/check-runs" \
+    --data-urlencode "check_name=$FIXED_CHECK" -d per_page=100 2>/dev/null | python3 -c '
 import json, sys
-required = sys.argv[1].split("|")
 try:
     runs = json.load(sys.stdin)["check_runs"]
 except Exception:
     print("pending"); sys.exit()
-latest = {}
-for r in runs:
-    if r["name"] in required and (r["name"] not in latest or r["started_at"] > latest[r["name"]]["started_at"]):
-        latest[r["name"]] = r
-verdicts = [(latest.get(n) or {}).get("conclusion") for n in required]
-print("success" if all(v == "success" for v in verdicts)
-      else "pending" if any(v is None for v in verdicts) else "failed")' "$FIXED_CHECKS"
+latest = max(runs, key=lambda r: r["started_at"], default={})
+verdict = latest.get("conclusion")
+print("success" if verdict == "success" else "pending" if verdict is None else "failed")'
 }
 
 # Newest commit after $1 up to and excluding $2 whose required checks passed;

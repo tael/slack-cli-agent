@@ -193,6 +193,82 @@ def test_a_commit_whose_checks_have_not_started_waits_instead_of_failing(tmp_pat
     assert _git(ops, "rev-parse", "HEAD") == old
 
 
+# Serves check runs as GitHub does: filtered by check_name, then cut to one page of 30 by default.
+FAKE_CURL = """\
+#!/usr/bin/env python3
+import json, pathlib, sys
+from urllib.parse import parse_qsl, urlsplit
+
+fields = {}
+for i, arg in enumerate(sys.argv):
+    if arg.startswith("https://"):
+        fields.update(parse_qsl(urlsplit(arg).query))
+    elif arg in ("-d", "--data-urlencode"):
+        fields.update([sys.argv[i + 1].split("=", 1)])
+runs = json.loads(pathlib.Path(__file__).with_name("runs.json").read_text())
+runs = [r for r in runs if fields.get("check_name", r["name"]) == r["name"]]
+print(json.dumps({"total_count": len(runs), "check_runs": runs[: int(fields.get("per_page", 30))]}))
+"""
+
+
+def _path_without_gh(tmp_path: Path, check_runs: list[dict[str, object]]) -> Path:
+    """The system commands minus gh, which CI images keep in /usr/bin, and a curl answering with check_runs."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for source in (Path("/usr/bin"), Path("/bin")):
+        for command in source.iterdir():
+            link = bindir / command.name
+            if command.name not in ("gh", "curl") and not link.is_symlink():
+                link.symlink_to(command)
+    (bindir / "runs.json").write_text(json.dumps(check_runs), encoding="utf-8")
+    fake = bindir / "curl"
+    fake.write_text(FAKE_CURL, encoding="utf-8")
+    fake.chmod(0o755)
+    return bindir
+
+
+def _check_run(name: str, conclusion: str | None, started_at: str = "2026-01-01T00:00:00Z") -> dict[str, object]:
+    return {"name": name, "conclusion": conclusion, "started_at": started_at}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("required_runs", "moves", "message"),
+    [
+        ([_check_run("all-green", "success")], True, "->"),
+        ([], False, "진행 중"),
+        ([_check_run("all-green", None)], False, "진행 중"),
+        ([_check_run("all-green", "failure")], False, "통과하지 않아"),
+        (
+            [_check_run("all-green", "success"), _check_run("all-green", "failure", "2026-01-02T00:00:00Z")],
+            False,
+            "통과하지 않아",
+        ),
+    ],
+    ids=["passed", "missing", "running", "failed", "failed-rerun"],
+)
+def test_without_gh_the_required_check_decides_past_the_first_page(
+    tmp_path: Path, required_runs: list[dict[str, object]], moves: bool, message: str
+) -> None:
+    ops, bot, old, new = _setup(tmp_path)
+    _boot(bot, old)
+    bindir = _path_without_gh(tmp_path, [_check_run("notify", "success")] * 120 + required_runs)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": str(bindir),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LAUNCHCTL": "true",
+        "SYSTEMCTL": "true",
+    }
+
+    done = subprocess.run(
+        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
+    )
+
+    assert message in done.stdout, done.stdout + done.stderr
+    assert _git(ops, "rev-parse", "HEAD") == (new if moves else old)
+
+
 @pytest.mark.slow
 def test_a_bot_left_behind_gets_a_restart_marker(tmp_path: Path) -> None:
     ops, bot, old, new = _setup(tmp_path)

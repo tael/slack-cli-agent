@@ -22,26 +22,31 @@ REQUIRED = ["lint", "unit (3.11)", "unit (3.14)"]
 pytestmark = [pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다"), pytest.mark.slow]
 
 
+# Serves check runs as GitHub does: filtered by check_name, then cut to one page of 30 by default.
+FAKE_GH = """\
+import json, subprocess, sys
+
+endpoint, args = sys.argv[2], sys.argv[3:]
+payload = json.load(open({payload!r}))
+if endpoint.endswith("/protection"):
+    body = payload["protection"]
+elif endpoint.endswith("/check-runs"):
+    fields = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")
+    runs = [r for r in payload["runs"] if fields.get("check_name", r["name"]) == r["name"]]
+    body = {{"total_count": len(runs), "check_runs": runs[: int(fields.get("per_page", 30))]}}
+else:
+    sys.exit("unexpected endpoint: " + endpoint)
+query = args[args.index("-q") + 1]
+sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(body), text=True, timeout=30).returncode)
+"""
+
+
 def write_fake_gh(directory: Path, check_runs: list[dict[str, object]]) -> Path:
-    protection = {"required_status_checks": {"contexts": REQUIRED}}
     payload = directory / "payload.json"
-    payload.write_text(
-        json.dumps({"protection": protection, "runs": {"check_runs": check_runs}}),
-        encoding="utf-8",
-    )
+    protection = {"required_status_checks": {"contexts": REQUIRED}}
+    payload.write_text(json.dumps({"protection": protection, "runs": check_runs}), encoding="utf-8")
     fake = directory / "gh"
-    fake.write_text(
-        "#!/usr/bin/env bash\n"
-        f'payload="{payload}"\n'
-        'case "$2" in\n'
-        '  *protection) key=protection ;;\n'
-        '  *check-runs) key=runs ;;\n'
-        '  *) echo "unexpected endpoint: $2" >&2; exit 1 ;;\n'
-        'esac\n'
-        'python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]]))" '
-        '"$payload" "$key" | jq -r "$4"\n',
-        encoding="utf-8",
-    )
+    fake.write_text("#!/usr/bin/env python3\n" + FAKE_GH.format(payload=str(payload)), encoding="utf-8")
     fake.chmod(0o755)
     return fake
 
@@ -102,6 +107,26 @@ def test_an_earlier_green_does_not_mask_a_later_failure(tmp_path: Path) -> None:
     done = run_gate(tmp_path, runs)
     assert done.returncode != 0
     assert "lint=failure" in done.stdout
+
+
+def other_workflow_runs(count: int) -> list[dict[str, object]]:
+    return [{"name": "notify", "conclusion": "success", "started_at": "2026-01-02T00:00:00Z"} for _ in range(count)]
+
+
+def test_required_checks_beyond_the_first_page_pass(tmp_path: Path) -> None:
+    done = run_gate(tmp_path, other_workflow_runs(120) + green_runs())
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(("conclusion", "verdict"), [("failure", "failure"), (None, "pending")])
+def test_a_required_check_beyond_the_first_page_still_blocks(
+    tmp_path: Path, conclusion: str | None, verdict: str
+) -> None:
+    runs = green_runs()
+    runs[0]["conclusion"] = conclusion
+    done = run_gate(tmp_path, other_workflow_runs(120) + runs)
+    assert done.returncode != 0
+    assert f"lint={verdict}" in done.stdout
 
 
 def test_deploy_script_calls_this_gate_and_no_longer_runs_the_suite() -> None:
