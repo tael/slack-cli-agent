@@ -2,7 +2,7 @@ name: guard-gate
 
 # Judges a pull request with the gate script of the default branch, so the pull
 # request cannot rewrite its own check. Its code is read through the API and is
-# never checked out or run. After a releasing review, re-run this job.
+# never checked out or run.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]

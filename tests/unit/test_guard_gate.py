@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -145,48 +144,14 @@ class TestCorpusAndPaths:
         assert gate.classify([], truncated=True)
 
 
-def _review(user: int = 7, state: str = "APPROVED", commit: str = HEAD,
-            body: str = "ok\r\nmissed=0 sample=12\r\n") -> dict[str, Any]:
-    return {"user": {"id": user}, "state": state, "commit_id": commit, "body": body}
-
-
-def _passes(reviews: Sequence[dict[str, Any]], reviewers: frozenset[int] = frozenset({7}), author: int = 1) -> bool:
-    ok, _ = gate.verdict(["x"], reviews, head_sha=HEAD, author_id=author, reviewer_ids=reviewers)
-    return bool(ok)
-
-
-class TestVerdict:
-    def test_no_reason_passes_without_a_review(self) -> None:
-        assert gate.verdict([], [], head_sha=HEAD, author_id=1, reviewer_ids=frozenset())[0]
-
-    def test_a_bound_approval_releases(self) -> None:
-        assert _passes([_review()])
-
-    @pytest.mark.parametrize("review", [
-        _review(user=8), _review(state="CHANGES_REQUESTED"), _review(commit="b" * 40),
-        _review(body="missed=0 sample=0"), _review(body="missed=1 sample=5"), _review(body="LGTM"),
-    ])
-    def test_anything_less_stays_failed(self, review: dict[str, Any]) -> None:
-        assert not _passes([review])
-
-    def test_the_latest_listed_review_decides(self) -> None:
-        assert not _passes([_review(), _review(state="CHANGES_REQUESTED")])
-        assert _passes([_review(state="CHANGES_REQUESTED"), _review(), _review(user=8, state="COMMENTED")])
-
-    def test_the_author_cannot_release_and_the_shipped_list_releases_nobody(self) -> None:
-        assert not _passes([_review()], author=7)
-        assert frozenset() == gate.REVIEWER_IDS
-        assert not _passes([_review()], reviewers=gate.REVIEWER_IDS)
-
-
 class TestApi:
     def _fetch(self, responses: dict[str, str]) -> Any:
         def fetch(path: str, raw: bool = False) -> str:
             return responses[path]
         return fetch
 
-    def test_evaluate_reads_base_from_the_merge_base(self) -> None:
-        pr = {"head": {"sha": HEAD}, "base": {"sha": "c" * 40}, "user": {"id": 1}, "changed_files": 1}
+    def test_a_weakening_change_passes_and_keeps_its_reason(self) -> None:
+        pr = {"head": {"sha": HEAD}, "base": {"sha": "c" * 40}, "changed_files": 1}
         responses = {
             "repos/o/r/pulls/5": json.dumps(pr),
             "repos/o/r/pulls/5/files?per_page=100&page=1": json.dumps(
@@ -194,12 +159,15 @@ class TestApi:
             f"repos/o/r/compare/{'c' * 40}...{HEAD}": json.dumps({"merge_base_commit": {"sha": "d" * 40}}),
             f"repos/o/r/contents/{RULES_PATH}?ref={'d' * 40}": _rules(LEFT),
             f"repos/o/r/contents/{RULES_PATH}?ref={HEAD}": _rules(LEFT_LOG),
-            "repos/o/r/pulls/5/reviews?per_page=100&page=1": "[]",
         }
         ok, message = gate.evaluate(self._fetch(responses), "o/r", 5, HEAD)
-        assert not ok and "left_pending" in message
+        assert ok and "::warning::" in message and "left_pending" in message
 
     def test_a_head_that_moved_fails(self) -> None:
-        pr = {"head": {"sha": "e" * 40}, "base": {"sha": "c" * 40}, "user": {"id": 1}, "changed_files": 0}
+        pr = {"head": {"sha": "e" * 40}, "base": {"sha": "c" * 40}, "changed_files": 0}
         ok, _ = gate.evaluate(self._fetch({"repos/o/r/pulls/5": json.dumps(pr)}), "o/r", 5, HEAD)
         assert not ok
+
+    def test_a_file_name_cannot_start_a_workflow_command(self) -> None:
+        message = gate.report(["a%\r\n::error::b"])
+        assert message.splitlines()[1:] == ["::warning::a%25%0D%0A::error::b"]

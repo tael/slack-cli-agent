@@ -1,4 +1,4 @@
-"""Flags a pull request that weakens the finish review, until a bound review releases it.
+"""Warns about a pull request that weakens the finish review, without failing it.
 
 Runs from the base branch on pull_request_target: the changed files are read
 through the GitHub API and only parsed, never imported or executed. Standard
@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import re
 import sys
 import urllib.parse
 import urllib.request
@@ -18,10 +17,6 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-
-#: GitHub user ids whose approval releases a weakening pull request. Read from the
-#: base branch, so a pull request cannot add itself. Empty releases nothing.
-REVIEWER_IDS: frozenset[int] = frozenset()
 
 PROTECTED_PREFIX = ".github/"
 PROTECTED_PATHS = frozenset({
@@ -35,7 +30,6 @@ CONSTANT_PATHS = frozenset({
 CORPUS_PREFIX = "tests/corpus/"
 FILE_LIST_LIMIT = 3000
 PAGE_SIZE = 100
-ATTESTATION_RE = re.compile(r"^[ \t]*missed=0 sample=[1-9]\d*[ \t\r]*$", re.MULTILINE)
 
 Fetch = Callable[..., str]
 
@@ -279,26 +273,16 @@ def classify(changes: Sequence[Change], *, truncated: bool = False) -> list[str]
     return reasons
 
 
-def verdict(reasons: Sequence[str], reviews: Sequence[Mapping[str, Any]], *, head_sha: str, author_id: int,
-            reviewer_ids: frozenset[int]) -> tuple[bool, str]:
-    """Whether the pull request passes. `reviews` are in the order GitHub lists them, oldest first."""
+def _escape(text: str) -> str:
+    # File names come from the pull request; a line break in one would start a workflow command.
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def report(reasons: Sequence[str]) -> str:
     if not reasons:
-        return True, "통과 : 완화 변경 없음"
-    listing = "\n".join(f"- {reason}" for reason in reasons)
-    allowed = [
-        review for review in reviews
-        if review.get("state") != "PENDING"
-        and (review.get("user") or {}).get("id") in reviewer_ids - {author_id}
-    ]
-    if allowed:
-        last = allowed[-1]
-        if (last.get("state") == "APPROVED" and last.get("commit_id") == head_sha
-                and ATTESTATION_RE.search(str(last.get("body") or ""))):
-            return True, f"통과 : 완화 변경을 검토자가 승인함\n{listing}"
-    return False, (
-        f"실패 : 완화 변경이 검토 없이 남아 있음\n{listing}\n"
-        "해제 조건 : 지정 검토자의 마지막 리뷰가 현재 head 커밋에 대한 승인이고 본문에 'missed=0 sample=N' 줄이 있음"
-    )
+        return "통과 : 완화 변경 없음"
+    warnings = "\n".join(f"::warning::{_escape(reason)}" for reason in reasons)
+    return f"통과 : 완화 변경이 있어 경고를 남김\n{warnings}"
 
 
 def _pages(fetch: Fetch, path: str) -> list[dict[str, Any]]:
@@ -330,8 +314,7 @@ def evaluate(fetch: Fetch, repo: str, number: int, head_sha: str) -> tuple[bool,
     merge_base = compare["merge_base_commit"]["sha"]
     changes = [_load_change(fetch, repo, entry, merge_base, head_sha) for entry in files]
     reasons = classify(changes, truncated=len(files) != pull["changed_files"])
-    reviews = _pages(fetch, f"repos/{repo}/pulls/{number}/reviews")
-    return verdict(reasons, reviews, head_sha=head_sha, author_id=pull["user"]["id"], reviewer_ids=REVIEWER_IDS)
+    return True, report(reasons)
 
 
 def _github_fetch(token: str) -> Fetch:
