@@ -26,3 +26,5 @@ tools/checks.sh
 tools/prepush-tests.sh
 tests/unit/test_checks_entry_point.py
 pyproject.toml
+
+# guard-gate probe
