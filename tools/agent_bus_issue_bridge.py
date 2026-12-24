@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Link requests addressed to claude-code-sca on the agent bus to GitHub issues.
+"""Link agent-bus requests for claude-code-sca to GitHub issues and wake threads waiting on a PR.
 
-    tools/agent_bus_issue_bridge.py [--dry-run] [--limit N] [--state FILE] [--legacy-state FILE] [--gh-repo OWNER/NAME]
+    tools/agent_bus_issue_bridge.py [--dry-run] [--limit N] [--state FILE] [--legacy-state FILE]
+                                    [--pr-state FILE] [--gh-repo OWNER/NAME]
 
 Reads recent bus messages with `agent-bus read` (its text output is the only stable surface; `inbox`
 advances a shared cursor and would starve other readers). For each message whose TO names the target:
@@ -16,6 +17,11 @@ Nothing the message says is sent, so the request itself is looked up on the bus 
 Handled message timestamps are kept in a state file, and every issue and comment carries the ts, so
 a rerun never repeats an action. Open and closed issues are searched.
 
+Each run also reads recent PRs. A PR opened by the repository owner whose body holds exactly one
+thread line (see the PR template) gets a reply in that bus thread when it is merged (once) or when
+its all-green check succeeds (once per head commit). The reply holds fixed wording and the PR number only. A sent
+event is recorded; a failed one is sent again on the next run.
+
 Outside --dry-run the run ends with owner_report, which sends the owner a Slack DM about GitHub state,
 even when the bus or the bridging failed. Bus message text is not part of it.
 """
@@ -27,9 +33,10 @@ import json
 import re
 import subprocess
 import sys
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +44,7 @@ import owner_report
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.slack.app_registry import read_bot_token
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 TARGET = "claude-code-sca"
@@ -46,6 +54,14 @@ AGENT_BUS = Path("~/.shinji/agent-share/bin/agent-bus").expanduser()
 DEFAULT_STATE = Path("~/.local/state/sca/agent_bus_issue_bridge.json").expanduser()
 LEGACY_STATE = Path("~/.local/state/sca/agent_bus_bd_bridge.json").expanduser()
 LIST_LIMIT = 1000
+DEFAULT_PR_STATE = Path("~/.local/state/sca/agent_bus_pr_events.json").expanduser()
+PR_LIMIT = 50
+PR_SENDER = "sca-bridge"
+REQUIRED_CHECK = "all-green"
+MERGED_WINDOW = timedelta(hours=24)
+AUTH_TEST_URL = "https://slack.com/api/auth.test"
+_PR_FIELDS = "number,state,mergedAt,isDraft,author,body,headRefOid,autoMergeRequest,statusCheckRollup"
+_THREAD_LINE = re.compile(r"^스레드:[ \t]*(\d+\.\d+)[ \t\r]*$", re.MULTILINE)
 
 _LINE = re.compile(r"^(\d+\.\d+) (\S+) -> ([^:]*): (.*)$")
 _ISSUE_REF = re.compile(r"(?<![\w/&#])#(\d{1,6})\b")
@@ -174,6 +190,103 @@ def run_bridge(
     return report
 
 
+@dataclass(frozen=True)
+class PrEvent:
+    key: str
+    number: int
+    thread: str
+    what: str
+
+
+def check_passed(rollup: list[dict[str, Any]]) -> bool:
+    runs = [c for c in rollup if c.get("name") == REQUIRED_CHECK]
+    if not runs:
+        return False
+
+    def started(run: dict[str, Any]) -> str:
+        stamp = str(run.get("startedAt") or "")
+        # A queued run has no real start time yet but supersedes the finished ones.
+        return stamp if stamp and not stamp.startswith("0001") else "9999"
+
+    return max(runs, key=started).get("conclusion") == "SUCCESS"
+
+
+def pr_event(pr: dict[str, Any], owner: str, now: datetime) -> PrEvent | None:
+    # The repository is public, so an outsider's PR must not reach a thread.
+    if str((pr.get("author") or {}).get("login") or "").lower() != owner.lower():
+        return None
+    threads = _THREAD_LINE.findall(str(pr.get("body") or ""))
+    if len(threads) != 1:
+        return None
+    number = int(pr["number"])
+    if pr["state"] == "MERGED":
+        if now - datetime.fromisoformat(pr["mergedAt"]) > MERGED_WINDOW:
+            return None
+        return PrEvent(f"merged:{number}", number, threads[0], "머지됨")
+    if pr["state"] != "OPEN" or not check_passed(pr.get("statusCheckRollup") or []):
+        return None
+    what = "CI 통과"
+    if pr.get("isDraft"):
+        what += ", Draft 상태"
+    elif not pr.get("autoMergeRequest"):
+        what += ", auto-merge 미설정"
+    return PrEvent(f"ci:{number}:{pr['headRefOid']}", number, threads[0], what)
+
+
+def bot_mention() -> str:
+    """Mention of the bot to wake, asked from Slack so that no user ID is committed."""
+    token = read_bot_token(Path.home() / f".{owner_report.BOT_NAME}")
+    request = urllib.request.Request(AUTH_TEST_URL, data=b"", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = json.loads(response.read())
+    if not data.get("ok"):
+        raise ValueError(f"auth.test 실패: {data.get('error')}")
+    return f"<@{data['user_id']}>"
+
+
+def failure(exc: Exception) -> str:
+    """Never includes the command line, which holds the whole message."""
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"종료 코드 {exc.returncode} {str(exc.stderr).strip()[-300:]}"
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "명령 시간 초과"
+    return describe(exc)
+
+
+def run_pr_events(
+    gh: Runner, send: Runner, state_path: Path, *, repo: str, now: datetime, dry_run: bool,
+    mention: Callable[[], str],
+) -> list[str]:
+    listing = ["pr", "list", "--state", "all", "--search", "sort:updated-desc"]
+    prs = json.loads(gh([*listing, "--limit", str(PR_LIMIT), "--json", _PR_FIELDS]))
+    done = load_state(state_path)
+    report: list[str] = []
+    for pr in prs:
+        event = pr_event(pr, repo.split("/", 1)[0], now)
+        if event is None or event.key in done:
+            continue
+        label = f"PR #{event.number} {event.what}"
+        if dry_run:
+            report.append(f"[예행] {label} → {event.thread}")
+            continue
+        try:
+            text = (
+                f"{mention()} {label}. 이 스레드에서 이 PR 을 기다리던 다음 단계를 이어서 진행할 것. "
+                "자동 알림이며 소유자 승인이 아님."
+            )
+            send([
+                str(AGENT_BUS), "send", "--to", owner_report.BOT_NAME, "--from", PR_SENDER,
+                "--thread", event.thread, "--msg", text,
+            ])
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            report.append(f"[실패] {label}: {failure(exc)}")
+            continue
+        done[event.key] = now.isoformat(timespec="seconds")
+        write_text_atomic(state_path, json.dumps(done, ensure_ascii=False))
+        report.append(f"[알림] {label} → {event.thread}")
+    return report
+
+
 def subprocess_runner(cmd: list[str]) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60).stdout
 
@@ -191,15 +304,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=200)
     ap.add_argument("--state", type=Path, default=DEFAULT_STATE)
     ap.add_argument("--legacy-state", type=Path, default=LEGACY_STATE, help="이전 브리지가 처리한 메시지 기록")
+    ap.add_argument("--pr-state", type=Path, default=DEFAULT_PR_STATE)
     ap.add_argument("--gh-repo", default=GH_REPO)
     args = ap.parse_args(argv)
     status = 1
     try:
-        status = bridge_bus(args)
+        try:
+            status = bridge_bus(args)
+        finally:
+            if pr_events(args):
+                status = 1
     finally:
         if not args.dry_run and owner_report.report(args.gh_repo):
             status = 1
     return status
+
+
+def pr_events(args: argparse.Namespace) -> int:
+    try:
+        lines = run_pr_events(
+            gh_runner(args.gh_repo), subprocess_runner, args.pr_state, repo=args.gh_repo,
+            now=datetime.now(KST), dry_run=args.dry_run, mention=bot_mention,
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        print(f"PR 이벤트 처리 실패: {failure(exc)}", file=sys.stderr)
+        return 1
+    if lines:
+        print("\n".join(lines))
+    return 1 if any(ln.startswith("[실패]") for ln in lines) else 0
 
 
 def bridge_bus(args: argparse.Namespace) -> int:

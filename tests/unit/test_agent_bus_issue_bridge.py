@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_bus_issue_bridge as bridge
 import owner_report
 from fake_gh import FakeGh, GhError
+
+from slack_cli_agent.core.timezones import KST
 
 REQUEST = "100.000001 tester -> claude-code-sca: 위임 작업을 남겨라 상세 설명"
 CITING = "100.000002 tester -> claude-code-sca: #12 진행 부탁"
@@ -144,7 +148,101 @@ def test_main_runs_only_bus_and_gh_and_fails_when_gh_does(
         return 0
 
     monkeypatch.setattr(owner_report, "report", report)
-    argv = ["--state", str(tmp_path / "s.json"), "--legacy-state", str(tmp_path / "old.json")]
+    argv = [
+        "--state", str(tmp_path / "s.json"), "--legacy-state", str(tmp_path / "old.json"),
+        "--pr-state", str(tmp_path / "pr.json"),
+    ]
     assert bridge.main(argv) == 1
-    assert programs == ["agent-bus", "gh"]
+    assert programs == ["agent-bus", "gh", "gh"]
     assert reported == [bridge.GH_REPO]
+
+
+NOW = datetime(2030, 1, 2, 12, 0, tzinfo=KST)
+
+
+def _pr(number: int = 7, **over: Any) -> dict[str, Any]:
+    return {
+        "number": number, "state": "MERGED", "mergedAt": (NOW - timedelta(hours=1)).isoformat(),
+        "isDraft": False, "author": {"login": "tael"}, "body": "요약\r\n스레드: 100.000001\r\n",
+        "headRefOid": "sha1", "autoMergeRequest": None, "statusCheckRollup": [], **over,
+    }
+
+
+def _open_pr(sha: str = "sha1", conclusion: str = "SUCCESS", **over: Any) -> dict[str, Any]:
+    checks = [
+        {"name": "all-green", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2030-01-01T00:00:00Z"},
+        {"name": "all-green", "status": "COMPLETED", "conclusion": conclusion, "startedAt": "2030-01-02T00:00:00Z"},
+    ]
+    return _pr(state="OPEN", mergedAt=None, headRefOid=sha, statusCheckRollup=checks, **over)
+
+
+def _events(
+    prs: list[dict[str, Any]], state: Path, sent: list[list[str]], *, fail: bool = False, dry_run: bool = False,
+) -> list[str]:
+    def send(cmd: list[str]) -> str:
+        if fail:
+            raise GhError("ratelimited")
+        sent.append(cmd)
+        return ""
+
+    return bridge.run_pr_events(
+        lambda cmd: json.dumps(prs), send, state, repo="tael/repo", now=NOW, dry_run=dry_run,
+        mention=lambda: "<@BOT>",
+    )
+
+
+def test_merged_pr_wakes_its_thread_once(tmp_path: Path) -> None:
+    sent: list[list[str]] = []
+    _events([_pr()], tmp_path / "pr.json", sent)
+    _events([_pr()], tmp_path / "pr.json", sent)
+    [cmd] = sent
+    assert cmd[1] == "send"
+    assert cmd[cmd.index("--from") + 1] == "sca-bridge"
+    assert cmd[cmd.index("--thread") + 1] == "100.000001"
+    text = cmd[cmd.index("--msg") + 1]
+    assert text.startswith("<@BOT> PR #7 머지됨.")
+    assert "소유자 승인이 아님" in text
+    assert "요약" not in text
+
+
+@pytest.mark.parametrize("over", [
+    {"author": {"login": "stranger"}},
+    {"body": "본문만"},
+    {"body": "스레드: 1.1\n스레드: 2.2"},
+    {"mergedAt": (NOW - timedelta(hours=25)).isoformat()},
+])
+def test_pr_outside_the_rules_is_ignored(tmp_path: Path, over: dict[str, Any]) -> None:
+    sent: list[list[str]] = []
+    assert _events([_pr(**over)], tmp_path / "pr.json", sent) == []
+    assert sent == []
+
+
+def test_ci_pass_is_sent_again_for_a_new_head(tmp_path: Path) -> None:
+    sent: list[list[str]] = []
+    state = tmp_path / "pr.json"
+    _events([_open_pr()], state, sent)
+    _events([_open_pr()], state, sent)
+    _events([_open_pr("sha2", isDraft=True)], state, sent)
+    _events([_open_pr("sha3", conclusion="FAILURE")], state, sent)
+    first, second = [c[c.index("--msg") + 1] for c in sent]
+    assert "CI 통과, auto-merge 미설정." in first
+    assert "CI 통과, Draft 상태." in second
+
+
+def test_failed_send_is_reported_and_retried(tmp_path: Path) -> None:
+    sent: list[list[str]] = []
+    state = tmp_path / "pr.json"
+    [line] = _events([_pr()], state, sent, fail=True)
+    assert line.startswith("[실패] PR #7")
+    assert "ratelimited" in line
+    assert not state.exists()
+    _events([_pr()], state, sent)
+    assert len(sent) == 1
+
+
+def test_pr_dry_run_sends_and_records_nothing(tmp_path: Path) -> None:
+    sent: list[list[str]] = []
+    state = tmp_path / "pr.json"
+    assert _events([_pr()], state, sent, dry_run=True) == ["[예행] PR #7 머지됨 → 100.000001"]
+    assert sent == []
+    assert not state.exists()
