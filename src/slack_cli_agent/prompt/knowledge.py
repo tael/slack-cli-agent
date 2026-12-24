@@ -8,6 +8,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .index_rows import MAX_WORD_ROWS, ROWS_MARK, match_rows, shown_row, split_rows
 from .trigger_match import any_trigger_matches
 
 # A knowledge file whose first line starts with this is loaded only if the
@@ -78,6 +79,8 @@ class KnowledgeDocument:
     selected: bool = False
     #: Channel knowledge or local overlay: judged first against the budget.
     pinned: bool = False
+    #: Index rows taken out of `text` (ROWS_MARK).
+    rows: tuple[str, ...] = ()
 
     @property
     def size(self) -> int:
@@ -181,6 +184,12 @@ class KnowledgeLoader:
         kept, omitted = _within_budget(documents, budget, skipped)
         return _render(kept, omitted, skipped), tuple(omitted)
 
+    def matching_index_rows(self, channel_slug: str, prompt: str = "", chat: bool = False) -> str:
+        """The index rows this request asks about, "" when none. Only documents
+        this request loads are searched."""
+        documents, _ = self.documents(channel_slug, prompt, chat=chat)
+        return _render_rows([doc for doc in documents if doc.rows], prompt)
+
     def documents(
         self, channel_slug: str, prompt: str = "", chat: bool = False,
     ) -> tuple[tuple[KnowledgeDocument, ...], tuple[Path, ...]]:
@@ -265,9 +274,9 @@ class KnowledgeLoader:
                 if triggers is not None and not always and not any_trigger_matches(triggers, low):
                     skipped.append(common)
                     continue
-                parts.append(KnowledgeDocument(
+                parts.append(_without_rows(KnowledgeDocument(
                     path=common, text=text, selected=triggers is not None and not always,
-                ))
+                )))
         parts.extend(after_common)
         if channel_slug:
             channel_file = directory / f"{channel_slug}.md"
@@ -301,11 +310,15 @@ LEARN_NOTE_COUNT_FIXED = "(학습 기록 N줄은 지침에서 뺐다"
 
 def _has_priority_mark(text: str) -> bool:
     """True when a leading run of `<!-- ... -->` lines holds the priority mark."""
+    return _has_leading_mark(text, PRIORITY_MARK)
+
+
+def _has_leading_mark(text: str, mark: str) -> bool:
     for line in text.lstrip().split("\n"):
         line = line.strip()
         if not (line.startswith("<!--") and line.endswith("-->")):
             return False
-        if line == PRIORITY_MARK:
+        if line == mark:
             return True
     return False
 
@@ -334,6 +347,42 @@ def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
         f"Grep 으로 {doc.path} 에서 키워드와 'learn:' 을 찾는다.)\n"
     )
     return dataclasses.replace(doc, text="\n".join(kept).rstrip() + "\n" + note)
+
+
+def _without_rows(doc: KnowledgeDocument) -> KnowledgeDocument:
+    """An index document without its rows, plus where to find them. Unchanged
+    when it is not marked or has no rows."""
+    if not _has_leading_mark(doc.text, ROWS_MARK):
+        return doc
+    kept, rows = split_rows(doc.text)
+    if not rows:
+        return doc
+    note = (
+        "\n\n(색인 행은 여기 싣지 않았다. 이번 요청에 맞는 행만 따로 싣는다. "
+        "맞는 행이 없거나 다른 말로 물었으면 \"노트 없음\" 으로 답하기 전에 "
+        f"Grep 으로 {doc.path.absolute()} 를 찾는다.)\n"
+    )
+    return dataclasses.replace(doc, text=kept.rstrip() + note, rows=rows)
+
+
+def _render_rows(documents: Sequence[KnowledgeDocument], prompt: str) -> str:
+    matches = [match_rows(doc.rows, prompt) for doc in documents]
+    ranked = sorted(
+        ((-score, d, row) for d, match in enumerate(matches) for row, score in match.partial),
+    )
+    blocks: list[str] = []
+    for d, (doc, match) in enumerate(zip(documents, matches, strict=True)):
+        picked = [*match.whole, *(row for _, owner, row in ranked[:MAX_WORD_ROWS] if owner == d)]
+        if picked:
+            lines = "\n".join(shown_row(doc.rows[row]) for row in picked)
+            blocks.append(f"{doc.path.absolute()} 의 행\n{lines}")
+    if not blocks:
+        return ""
+    cut = ranked[MAX_WORD_ROWS:]
+    if cut:
+        paths = ", ".join(str(documents[d].path.absolute()) for d in sorted({d for _, d, _ in cut}))
+        blocks.append(f"낱말만 겹치는 행 {len(cut)}개는 싣지 않았다. 필요하면 Grep 으로 {paths} 를 찾는다.")
+    return "# 이번 요청에 맞는 색인 행\n\n" + "\n\n".join(blocks)
 
 
 def _read_or_none(path: Path) -> str | None:

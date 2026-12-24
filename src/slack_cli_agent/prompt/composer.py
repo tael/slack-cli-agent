@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from .flow_sections import ContinuationSection, FlowSection, MainAckSection
+from .index_rows_section import KnowledgeRowsSection
 from .knowledge import (
     KNOWLEDGE_SELECTED,
     LEARN_MARK,
@@ -106,7 +107,10 @@ _SESSION_SECTIONS = (
 )
 #: Sections whose text follows this one message, so a resumed turn needs the
 #: current value: the header of every turn carries them.
-_TURN_SECTIONS = (TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection)
+_TURN_SECTIONS = (
+    TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection,
+    KnowledgeRowsSection,
+)
 
 
 #: What hoisting keeps out of the header's reach: ReviewFormatSection follows one message
@@ -223,6 +227,10 @@ class SystemPromptComposer:
         knowledge_text = "".join(
             parts[index] for index, section in deferred if isinstance(section, KnowledgeSection)
         )
+        # Index rows are knowledge too, so the reviewer sees what the model was given.
+        knowledge_text += "".join(
+            part for part, name in zip(parts, names, strict=True) if name == KnowledgeRowsSection.__name__
+        )
         for index, section in deferred:
             if parts[index].strip():
                 names[index] = type(section).__name__
@@ -328,8 +336,13 @@ class SystemPromptComposer:
             for section in self._sections
             if isinstance(section, KnowledgeSection) and self._placement(section) == SESSION
         )
+        # Without a header the rows are in the system prompt, already counted.
+        rows = "".join(
+            section.render(full) for section in self._sections
+            if full.request_header and isinstance(section, KnowledgeRowsSection)
+        )
         return "\n\n".join(
-            text for text in (self.moved_channel_knowledge(ctx), picked.strip()) if text
+            text for text in (self.moved_channel_knowledge(ctx), picked.strip(), rows.strip()) if text
         )
 
     def _format_value(self, ctx: CompositionContext) -> str:

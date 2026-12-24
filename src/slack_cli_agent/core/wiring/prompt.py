@@ -35,6 +35,7 @@ from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
 from ...prompt.composer import PromptComposer, SystemPromptComposer
 from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection
+from ...prompt.index_rows_section import KnowledgeRowsSection
 from ...prompt.knowledge import KnowledgeLoader
 from ...prompt.library import PromptLibrary
 from ...prompt.retrieval import RetrievalConfig
@@ -119,6 +120,7 @@ class PromptWiring:
             PresentPeopleSection(),
             ThreadCoordsSection(),
             AttachmentSection(),
+            KnowledgeRowsSection(),
             SilenceRuleSection(),
             # Documents picked by this request's `when:` words, last.
             KnowledgeSection(part="selected"),
