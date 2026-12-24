@@ -154,12 +154,25 @@ def priority(issue: Mapping[str, Any]) -> int:
 
 def candidates(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
     """Issues that may be claimed, in the order to try them."""
-    skipped = {WIP_LABEL, "epic", BLOCKED}
-    free = [
+    return _in_order([i for i in issues if WIP_LABEL not in names(i)], waiting)
+
+
+def abandonable(issues: list[dict[str, Any]], waiting: set[int], own_host: str) -> list[dict[str, Any]]:
+    """Issues another host holds, in the order to try taking them over.."""
+    held = [
+        i for i in issues
+        if WIP_LABEL in names(i) and any(n.startswith(HOST_PREFIX) and n != own_host for n in names(i))
+    ]
+    return _in_order(held, waiting)
+
+
+def _in_order(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
+    skipped = {"epic", BLOCKED}
+    workable = [
         i for i in issues
         if i["author_association"] in TRUSTED and not names(i) & skipped and i["number"] not in waiting
     ]
-    return sorted(free, key=lambda i: (priority(i), i["created_at"], i["number"]))
+    return sorted(workable, key=lambda i: (priority(i), i["created_at"], i["number"]))
 
 
 def linked_issues(pr: Mapping[str, Any]) -> set[int]:
@@ -387,12 +400,24 @@ class Manager:
             self._held = number
         return code == issue_claim.OK
 
+    def _take_over(self, issues: list[dict[str, Any]], waiting: set[int]) -> dict[str, Any] | None:
+        """An issue whose holder stopped renewing. The claim tool refuses any other kind of holder."""
+        for issue in abandonable(issues, waiting, HOST_PREFIX + self.config.alias):
+            if self._claim(issue["number"]):
+                log.info("이슈 #%s 를 다른 장비에서 이어받는다", issue["number"])
+                return issue
+        return None
+
     def _claim_next(self) -> tuple[dict[str, Any] | None, float]:
         issues = self.open_issues()
+        waiting = waiting_issues(self._open_prs())
+        # Before the cap: a takeover does not add to the count.
+        if left := self._take_over(issues, waiting):
+            return left, 0
         if wip_count(issues) >= WIP_CAP:
             log.info("wip 가 상한 %d건이다", WIP_CAP)
             return None, IDLE_SEC
-        for issue in candidates(issues, waiting_issues(self._open_prs())):
+        for issue in candidates(issues, waiting):
             number = issue["number"]
             if not self._claim(number):
                 continue

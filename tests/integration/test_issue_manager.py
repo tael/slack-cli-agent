@@ -248,6 +248,36 @@ def test_claim_refusal_moves_on_to_the_next_issue(manager: im.Manager, repo: Fak
     assert world.workspaces == [(2, "")] and holds(taken) == "im-other"
 
 
+def _held_elsewhere(repo: FakeRepo, number: int, *labels: str, lease: bool = True, idle: float) -> Issue:
+    issue = repo.add(number, *labels)
+    issue_claim.run(["claim", str(number), *(["--lease"] if lease else [])], repo, ELSEWHERE)
+    issue.pass_minutes(idle)
+    issue.writes.clear()
+    return issue
+
+
+@pytest.mark.parametrize("busy", [0, 5])
+def test_an_expired_lease_of_another_host_is_taken_over_first_even_at_the_cap(
+    manager: im.Manager, repo: FakeRepo, world: World, busy: int,
+) -> None:
+    left = _held_elsewhere(repo, 1, "P2", idle=31)
+    repo.add(2, "P1")
+    for number in range(10, 10 + busy):
+        repo.add(number, "wip")
+    close_on_exit(world, left)
+    assert manager.round() == im.MIN_GAP_SEC
+    assert world.workspaces == [(1, "")]
+
+
+@pytest.mark.parametrize(("lease", "idle"), [(True, 29), (False, 600)])
+def test_a_live_lease_and_a_plain_claim_are_left_alone(
+    manager: im.Manager, repo: FakeRepo, world: World, lease: bool, idle: float,
+) -> None:
+    issue = _held_elsewhere(repo, 1, lease=lease, idle=idle)
+    assert manager.round() == im.IDLE_SEC
+    assert holds(issue) == "im-other" and not issue.writes and world.runs() == 0
+
+
 def test_unknown_claim_result_ends_the_round(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     repo.add(1)
     repo.add(2)
