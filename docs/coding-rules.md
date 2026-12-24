@@ -29,6 +29,9 @@
 | --- | --- | --- | --- | --- |
 | DOC-1 | `docs/coding-rules.md` 표에 기재한 장치 경로가 실제로 존재하도록 유지한다. | 규칙 표에 장치 경로를 추가하거나 수정할 때 실제 파일 경로를 적는다. | `tests/unit/test_rules_doc.py` (표 파싱 후 경로 존재 확인) | 기존 |
 | DOC-2 | `AGENTS.md` 줄 수를 150줄 이하로 유지한다. | `AGENTS.md`에는 명령, 금지 사항, 규칙 색인만 두고 상세 규칙은 `docs/coding-rules.md`에 적는다. | `tests/unit/test_rules_doc.py` | 기존 |
+| DOC-3 | 문서의 상대 링크가 실제 파일을 가리킨다. | 문서를 옮기거나 지울 때 그 문서를 가리키는 링크를 함께 고친다. | `tools/check_docs.py` (policy 검사) | 기존 |
+| DOC-4 | 새 문서는 `README.md`·`AGENTS.md`에서 이어지는 문서에 링크하고, 코드 위치를 `파일:줄`로 적지 않는다. | [DOCS.md](../DOCS.md)의 작성 기준을 따른다. 기준선은 `--update`로 낮추기만 한다. | `tools/check_docs.py`, `tools/docs_baseline.json` (policy 검사, 래칫) | 기존 |
+| DOC-5 | 문서의 위치·변경·삭제 기준을 지킨다. | [DOCS.md](../DOCS.md)를 따른다. | PR 템플릿, `docs/code-review-rules.md` | 문서만 |
 
 ### CODE
 
@@ -86,6 +89,7 @@
 ## 장치가 없는 규칙과 그 이유
 
 - `TEST-5` (실패 테스트 먼저 작성, 운영 경로 확인): 코드나 테스트 실행 결과만으로 실패 테스트 선행 여부와 운영 경로 확인 여부를 자동 판정할 수 없다. 이 때문에 `문서만` 상태로 두고 PR 템플릿의 `Evidence` 칸 기재로 확인한다.
+- `DOC-5` (문서 위치·변경·삭제 기준): 내용이 현재 동작과 맞는지, 주제가 겹치는지는 자동으로 판정할 수 없다. PR 템플릿과 AI 리뷰에서 확인한다.
 
 ## 상세 규약
 

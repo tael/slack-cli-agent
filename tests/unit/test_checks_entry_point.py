@@ -37,6 +37,7 @@ TOOL_NAMES = (
     "check_module_length",
     "check_blocked_literals",
     "check_guard_tally_map",
+    "check_docs",
 )
 POLICY_CHECKERS = (
     "check_kst",
@@ -49,6 +50,7 @@ POLICY_CHECKERS = (
     "check_import_cycles",
     "check_blocked_literals",
     "check_guard_tally_map",
+    "check_docs",
 )
 
 

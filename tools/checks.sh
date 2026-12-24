@@ -10,7 +10,7 @@
 #   identifiers  non-ASCII identifiers
 #   policy       KST and atomic-write single source, complexity, module length, test wait,
 #                argument count and function-level import ratchets, import cycles,
-#                the guard fire-tally map,
+#                the guard fire-tally map, document links and reachability,
 #                and the generic private-string scan of the tracked tree
 #   literals     staged lines against the private-string list outside the repo
 #   commit-msg   commit message file given as the argument, no attribution lines
@@ -104,7 +104,7 @@ case "$cmd" in
     # Every checker runs even when an earlier one fails, so one run lists all
     # violations. A missing tool still exits 69 at once.
     policy_status=0
-    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_args_and_imports check_broad_except check_import_cycles check_blocked_literals check_guard_tally_map; do
+    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_args_and_imports check_broad_except check_import_cycles check_blocked_literals check_guard_tally_map check_docs; do
       # check_complexity shells out to ruff, so ruff is the tool whose absence it reports.
       probe=python
       [ "$checker" = check_complexity ] && probe=ruff

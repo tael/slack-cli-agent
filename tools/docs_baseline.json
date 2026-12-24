@@ -1,0 +1,30 @@
+{
+  "unreachable": [
+    "docs/agy-실측.md",
+    "docs/browser-합성클릭-입력전달.md",
+    "docs/guard-gate.md",
+    "docs/instruction-budget.md",
+    "docs/keypad-pin.md",
+    "docs/measurements/sca-38x3-cache-read.md",
+    "docs/mid-turn-steering.md",
+    "docs/skill-ids.md",
+    "docs/stream-json-engine.md",
+    "docs/감사-kind-대응표.md",
+    "docs/단계-실행-설계.md",
+    "docs/엔진-자격-격리.md",
+    "docs/웹콘솔-계획.md",
+    "docs/입출력-절차-v2-설계.md",
+    "docs/입출력-절차-적용-계획.md",
+    "docs/종료-검수-규칙표와-재작성-예산.md",
+    "docs/진행-표시-엔진별.md",
+    "docs/차단-도구-셀프해소.md",
+    "docs/캐치업-미발동-5why.md"
+  ],
+  "line_citations": {
+    "docs/마메치-기능-흡수-대조.md": 3,
+    "docs/엔진-보장-축.md": 32,
+    "docs/입출력-절차-v2-설계.md": 20,
+    "docs/입출력-절차-적용-계획.md": 17,
+    "docs/캐치업-미발동-5why.md": 2
+  }
+}
