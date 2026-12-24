@@ -64,3 +64,10 @@ def test_falls_back_to_dm_when_admin_post_fails(tool, tmp_path, monkeypatch, fai
     tool.main(["x", "bot", "hi"])
     assert [c[0] for c in calls] == ["chat.postMessage", "conversations.open", "chat.postMessage"]
     assert calls[-1][1]["channel"] == "D1"
+
+
+def test_dm_option_skips_admin_channel(tool, tmp_path, monkeypatch):
+    _profile(tmp_path, troubleshoot_channel="C9")
+    calls = _fake(tool, monkeypatch, [{"ok": True, "channel": {"id": "D1"}}, {"ok": True}])
+    tool.main(["x", "--dm", "bot", "hi"])
+    assert [c[0] for c in calls] == ["conversations.open", "chat.postMessage"]

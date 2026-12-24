@@ -4,7 +4,9 @@
 Used outside the bot process. Same rule as the worker and supervisor: the admin channel first, the owner
 DM when it is unset or the post fails.
 
-    tools/notify-owner.py <bot-name> <text>
+    tools/notify-owner.py [--dm] <bot-name> <text>
+
+--dm skips the admin channel and sends to the owner DM.
 
 Unlike the bot's own owner-notification path there is no retry and no pending store. A send failure is
 reported only by exit code; the caller logs it.
@@ -34,13 +36,16 @@ def call(method: str, data: dict[str, str], token: str) -> dict:
 
 
 def main(argv: list[str]) -> None:
+    dm_only = argv[1:2] == ["--dm"]
+    if dm_only:
+        argv = [argv[0], *argv[2:]]
     if len(argv) < 3:
         print(__doc__)
         raise SystemExit(2)
     name, text = argv[1], argv[2]
     profile = json.loads((default_profile_write_dir() / f"{name}.json").read_text(encoding="utf-8"))
     owner = profile.get("owner_user_id")
-    admin = str(profile.get("troubleshoot_channel") or "")
+    admin = "" if dm_only else str(profile.get("troubleshoot_channel") or "")
     if not owner and not admin:
         raise SystemExit(f"{name} 프로필에 troubleshoot_channel 도 owner_user_id 도 없다")
     token = read_bot_token(Path.home() / f".{name}")

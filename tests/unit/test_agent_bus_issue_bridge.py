@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_bus_issue_bridge as bridge
+import owner_report
 from fake_gh import FakeGh, GhError
 
 REQUEST = "100.000001 tester -> claude-code-sca: 위임 작업을 남겨라 상세 설명"
@@ -135,7 +136,15 @@ def test_main_runs_only_bus_and_gh_and_fails_when_gh_does(
             raise GhError("HTTP 401")
         return REQUEST
 
+    reported: list[str] = []
     monkeypatch.setattr(bridge, "subprocess_runner", fake)
+
+    def report(repo: str) -> int:
+        reported.append(repo)
+        return 0
+
+    monkeypatch.setattr(owner_report, "report", report)
     argv = ["--state", str(tmp_path / "s.json"), "--legacy-state", str(tmp_path / "old.json")]
     assert bridge.main(argv) == 1
     assert programs == ["agent-bus", "gh"]
+    assert reported == [bridge.GH_REPO]

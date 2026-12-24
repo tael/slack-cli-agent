@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Report GitHub state to the owner's DM: exceptions at once, three lines a day, finished epics.
+
+    tools/owner_report.py [--dry-run] [--state FILE] [--gh-repo OWNER/NAME]
+
+Called at the end of agent_bus_issue_bridge.py. --dry-run prints every message that would go out,
+including the daily one at any hour, and neither sends nor writes state.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.storage.atomic_file import write_text_atomic
+
+BOT_NAME = "shinji"
+GH_REPO = "tael/slack-cli-agent"
+DEFAULT_STATE = Path("~/.local/state/sca/owner_report.json").expanduser()
+NOTIFY_TOOL = Path(__file__).resolve().parent / "notify-owner.py"
+STALE_AFTER = timedelta(hours=24)
+DAILY_HOUR = 9
+
+# The repository is public: only these authors' titles, links, action lines and ETAs are used.
+_TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+_ACTION = re.compile(r"^[ \t>*-]*소유자 조치[ \t*]*:[ \t*]*(.*)$", re.MULTILINE)
+_ETA = re.compile(r"\bETA[ \t:*]*(\d{1,2}:\d{2}(?:[ \t]*(?:→|->)[ \t]*\d{1,2}:\d{2})*)")
+
+_POST = "body createdAt authorAssociation"
+_ISSUE = "number title url updatedAt authorAssociation labels(first: 30) { nodes { name } }"
+
+Gh = Callable[[list[str]], str]
+Send = Callable[[str], None]
+Snapshot = dict[str, list[dict[str, Any]]]
+State = dict[str, Any]
+
+
+def fetch(gh: Gh, repo: str, closed_since: datetime) -> Snapshot:
+    """Everything a run judges, in one GraphQL call unless a list runs past one page."""
+    owner, name = repo.split("/", 1)
+    since = json.dumps(closed_since.isoformat(timespec="seconds"))
+    wanted = {
+        "open": ("issues", "states: OPEN", f"{_ISSUE} {_POST} comments(last: 100) {{ nodes {{ {_POST} }} }}"),
+        "prs": ("pullRequests", "states: OPEN", "number title url updatedAt body authorAssociation author { login }"),
+        "closed": ("issues", f"states: CLOSED, filterBy: {{since: {since}}}", f"{_ISSUE} closedAt stateReason"),
+        "epics": ("issues", 'states: CLOSED, labels: ["epic"]', f"{_ISSUE} stateReason"),
+    }
+    found: Snapshot = {key: [] for key in wanted}
+    cursors: dict[str, str | None] = dict.fromkeys(wanted)
+    while cursors:
+        parts = []
+        for key, cursor in cursors.items():
+            connection, args, fields = wanted[key]
+            after = f", after: {json.dumps(cursor)}" if cursor else ""
+            parts.append(
+                f"{key}: {connection}(first: 100, {args}{after}) "
+                f"{{ pageInfo {{ hasNextPage endCursor }} nodes {{ {fields} }} }}"
+            )
+        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ {" ".join(parts)} }} }}'
+        data = json.loads(gh(["api", "graphql", "-f", f"query={query}"]))["data"]["repository"]
+        for key in list(cursors):
+            found[key] += data[key]["nodes"]
+            page = data[key]["pageInfo"]
+            if page["hasNextPage"]:
+                cursors[key] = page["endCursor"]
+            else:
+                del cursors[key]
+    return found
+
+
+def clean(text: str, limit: int) -> str:
+    """One line, cut, then escaped so it cannot form a Slack mention or link."""
+    line = " ".join(text.split())
+    if len(line) > limit:
+        line = line[: limit - 1] + "…"
+    return line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def describe(item: dict[str, Any], limit: int | None, text: str = "", *, head: str = "") -> str:
+    """Number, title and link of an item; an untrusted author's title and link are left out."""
+    trusted = item.get("authorAssociation") in _TRUSTED
+    title = clean(item["title"], limit) if trusted and limit else ""
+    parts = [head or f"#{item['number']}", title, text, item["url"] if trusted else ""]
+    return " ".join(part for part in parts if part)
+
+
+def labels(item: dict[str, Any]) -> set[str]:
+    return {node["name"] for node in item["labels"]["nodes"]}
+
+
+def when(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp).astimezone(KST)
+
+
+def trusted_posts(issue: dict[str, Any]) -> list[dict[str, Any]]:
+    return [p for p in [issue, *issue["comments"]["nodes"]] if p.get("authorAssociation") in _TRUSTED]
+
+
+def action_line(issue: dict[str, Any]) -> str:
+    found = [m.strip() for p in trusted_posts(issue) for m in _ACTION.findall(p["body"] or "")]
+    return next((line for line in reversed(found) if line), "")
+
+
+def eta_after(value: str, written: datetime) -> datetime | None:
+    hour, minute = map(int, value.split(":"))
+    if hour > 23 or minute > 59:
+        return None
+    due = written.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return due if due >= written.replace(second=0, microsecond=0) else due + timedelta(days=1)
+
+
+def etas(issue: dict[str, Any]) -> list[datetime]:
+    """One deadline per post that states one, oldest post first."""
+    deadlines: list[datetime] = []
+    for post in trusted_posts(issue):
+        values = [
+            re.split(r"→|->", match)[-1].strip()
+            for line in (post["body"] or "").splitlines() if "ETA 오차" not in line
+            for match in _ETA.findall(line)
+        ]
+        due = eta_after(values[-1], when(post["createdAt"])) if values else None
+        if due:
+            deadlines.append(due)
+    return deadlines
+
+
+def is_stale(item: dict[str, Any], now: datetime) -> bool:
+    return now - when(item["updatedAt"]) >= STALE_AFTER
+
+
+def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], State]:
+    """Lines not yet sent, and the state entries to record once they are."""
+    lines: list[str] = []
+    blocked: dict[str, str] = {}
+    stale: dict[str, str] = {}
+    eta: dict[str, str] = {}
+    for issue in snapshot["open"]:
+        key, names = str(issue["number"]), labels(issue)
+        if "status:blocked" in names:
+            action = action_line(issue)
+            if state.get("blocked", {}).get(key) != action:
+                if action:
+                    text = describe(issue, None, clean(action, 200))
+                else:
+                    text = describe(issue, 80, "조치 문구 미기재")
+                lines.append(f"[조치 필요] {text}")
+                blocked[key] = action
+        if "status:in-progress" not in names or "epic" in names:
+            continue
+        if is_stale(issue, now) and state.get("stale", {}).get(key) != issue["updatedAt"]:
+            lines.append(f"[정체] {describe(issue, 80, '24시간 이상 갱신 없음')}")
+            stale[key] = issue["updatedAt"]
+        last = etas(issue)[-2:]
+        if len(last) == 2 and all(due < now for due in last):
+            due = last[-1].isoformat(timespec="minutes")
+            if state.get("eta", {}).get(key) != due:
+                lines.append(f"[ETA 2회 경과] {describe(issue, 80, f'마지막 ETA {last[-1]:%m-%d %H:%M}')}")
+                eta[key] = due
+    for pr in snapshot["prs"]:
+        key = str(pr["number"])
+        if (pr["author"] or {}).get("login", "").startswith("dependabot") or "머지 보류" in (pr["body"] or ""):
+            continue
+        if is_stale(pr, now) and state.get("stale", {}).get(key) != pr["updatedAt"]:
+            lines.append(f"[정체] {describe(pr, 80, '24시간 이상 갱신 없음', head=f'PR #{key}')}")
+            stale[key] = pr["updatedAt"]
+    return lines, {"blocked": blocked, "stale": stale, "eta": eta}
+
+
+def unblocked_forgotten(snapshot: Snapshot, state: State) -> State:
+    """Drops issues no longer blocked, so blocking them again reports again."""
+    still = {str(i["number"]) for i in snapshot["open"] if "status:blocked" in labels(i)}
+    return {**state, "blocked": {k: v for k, v in state.get("blocked", {}).items() if k in still}}
+
+
+def finished_epics(snapshot: Snapshot, known: Iterable[int], gh: Gh, repo: str) -> list[dict[str, Any]]:
+    done = []
+    for epic in snapshot["epics"]:
+        if epic["stateReason"] != "COMPLETED" or epic["number"] in known:
+            continue
+        path = f"repos/{repo}/issues/{epic['number']}/sub_issues?per_page=100"
+        subs = json.loads(gh(["api", "--paginate", path]))
+        if all(sub["state"] == "closed" for sub in subs):
+            done.append(epic)
+    return done
+
+
+def summary_line(label: str, items: list[dict[str, Any]]) -> str:
+    line = f"{label} {len(items)}건"
+    if not items:
+        return line
+    shown = ", ".join(describe({**i, "url": ""}, 40) for i in items[:3])
+    more = f" 외 {len(items) - 3}건" if len(items) > 3 else ""
+    return f"{line}: {shown}{more}"
+
+
+def daily_since(state: State, now: datetime) -> datetime:
+    return datetime.fromisoformat(state["daily_at"]) if state.get("daily_at") else now - timedelta(hours=24)
+
+
+def daily_text(snapshot: Snapshot, since: datetime) -> str:
+    closed = sorted(
+        (i for i in snapshot["closed"] if i["stateReason"] == "COMPLETED" and when(i["closedAt"]) > since),
+        key=lambda i: i["closedAt"], reverse=True,
+    )
+    blocked = [i for i in snapshot["open"] if "status:blocked" in labels(i)]
+    working = [i for i in snapshot["open"] if "status:in-progress" in labels(i)]
+    return "\n".join([
+        summary_line("끝난 것", closed),
+        summary_line("탤 님 필요", blocked),
+        summary_line("진행 중", working),
+    ])
+
+
+def daily_due(state: State, now: datetime) -> bool:
+    return now.hour >= DAILY_HOUR and state.get("daily_date") != now.date().isoformat()
+
+
+def load_state(path: Path) -> State | None:
+    """None before the first run. A damaged file raises rather than resending everything."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(data, dict):
+        raise ValueError(f"상태 파일 형식이 다르다: {path}")
+    return data
+
+
+def run(
+    gh: Gh, send: Send, state_path: Path, now: datetime, *, repo: str = GH_REPO, dry_run: bool = False,
+) -> list[str]:
+    """Sends what is due and records only what was sent. Returns the log lines."""
+    loaded = load_state(state_path)
+    state = loaded or {}
+    since = daily_since(state, now)
+    snapshot = fetch(gh, repo, since)
+    state = unblocked_forgotten(snapshot, state)
+    known = list(state.get("epics", []))
+    if loaded is None:
+        known = [e["number"] for e in snapshot["epics"]]
+    finished = finished_epics(snapshot, known, gh, repo)
+    lines, sent = alerts(snapshot, state, now)
+    lines += [f"[완료] {describe(e, 80)}" for e in finished]
+    state["epics"] = known
+
+    if dry_run:
+        return [
+            "[예행] 즉시 알림", *(lines or ["(없음)"]),
+            "[예행] 일일 보고", daily_text(snapshot, since),
+        ]
+
+    def save() -> None:
+        write_text_atomic(state_path, json.dumps(state, ensure_ascii=False))
+
+    save()
+    log: list[str] = []
+    if lines:
+        send("\n".join(lines))
+        for field, entries in sent.items():
+            state[field] = {**state.get(field, {}), **entries}
+        state["epics"] = known + [e["number"] for e in finished]
+        save()
+        log.append(f"[보고] 즉시 알림 {len(lines)}건")
+    if daily_due(state, now):
+        send(daily_text(snapshot, since))
+        state["daily_date"] = now.date().isoformat()
+        state["daily_at"] = now.isoformat(timespec="seconds")
+        save()
+        log.append("[보고] 일일 보고")
+    return log
+
+
+def run_command(cmd: list[str]) -> str:
+    return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=120).stdout
+
+
+def gh_command(cmd: list[str]) -> str:
+    return run_command(["gh", *cmd])
+
+
+def send_dm(text: str) -> None:
+    run_command([sys.executable, str(NOTIFY_TOOL), "--dm", BOT_NAME, text])
+
+
+def report(repo: str = GH_REPO, state_path: Path = DEFAULT_STATE, *, dry_run: bool = False) -> int:
+    try:
+        lines = run(gh_command, send_dm, state_path, datetime.now(KST), repo=repo, dry_run=dry_run)
+    except subprocess.CalledProcessError as exc:
+        # The command line holds the whole message, so only the exit code and stderr are logged.
+        print(f"소유자 보고 실패: 종료 코드 {exc.returncode} {str(exc.stderr).strip()[-300:]}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
+        detail = "명령 시간 초과" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+        print(f"소유자 보고 실패: {detail}", file=sys.stderr)
+        return 1
+    if lines:
+        print("\n".join(lines))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    ap.add_argument("--gh-repo", default=GH_REPO)
+    args = ap.parse_args(argv)
+    return report(args.gh_repo, args.state, dry_run=args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

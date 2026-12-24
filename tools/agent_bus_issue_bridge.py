@@ -14,7 +14,10 @@ The repository is public: titles and bodies hold fixed wording, the message ts a
 Nothing the message says is sent, so the request itself is looked up on the bus by ts.
 
 Handled message timestamps are kept in a state file, and every issue and comment carries the ts, so
-a rerun never repeats an action. Open and closed issues are searched. Nothing is posted to Slack.
+a rerun never repeats an action. Open and closed issues are searched.
+
+Outside --dry-run the run ends with owner_report, which sends the owner a Slack DM about GitHub state,
+even when the bus or the bridging failed. Bus message text is not part of it.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import owner_report
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.core.timezones import KST
@@ -188,6 +193,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--legacy-state", type=Path, default=LEGACY_STATE, help="이전 브리지가 처리한 메시지 기록")
     ap.add_argument("--gh-repo", default=GH_REPO)
     args = ap.parse_args(argv)
+    status = 1
+    try:
+        status = bridge_bus(args)
+    finally:
+        if not args.dry_run and owner_report.report(args.gh_repo):
+            status = 1
+    return status
+
+
+def bridge_bus(args: argparse.Namespace) -> int:
     try:
         bus_text = subprocess_runner([str(AGENT_BUS), "read", "--limit", str(args.limit)])
     except (OSError, subprocess.SubprocessError) as exc:
