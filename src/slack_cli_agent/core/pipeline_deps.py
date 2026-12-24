@@ -76,8 +76,8 @@ class PlanOptions:
     # Lets the request row carry the classification; None leaves the row
     # without plan_* fields.
     plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None = None
-    # (engine, session id, cwd the engine ran in) -> plan file path.
-    plan_file: Callable[[str, str, Path | None], Path | None] | None = None
+    # (engine, session id, cwd the engine ran in) -> session transcript path.
+    transcript_file: Callable[[str, str, Path | None], Path | None] | None = None
     plan_prestart: bool = False
     # False sets SCA_PLAN_NOWAIT: worker calls do not wait for a running prestart.
     plan_prestart_wait: bool = True

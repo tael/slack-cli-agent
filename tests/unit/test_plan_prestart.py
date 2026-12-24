@@ -313,7 +313,7 @@ class _Host(PlanStageMixin):
     def __init__(self, *, on: bool = True, engine: str = "claude", spec_missing: bool = False) -> None:
         self._engine = _Engine(engine, spec_missing=spec_missing)  # type: ignore[assignment]
         self._plan_prestart = on
-        self._plan_file = None
+        self._transcript_file = None
         self._plan_workflows: Any = {}
         self._plan_intake = False
         self._plan_result: Any = None

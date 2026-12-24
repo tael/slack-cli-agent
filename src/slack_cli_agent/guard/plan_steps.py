@@ -46,9 +46,11 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard.claude_call import result_event
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard.claude_call import result_event
 
 from slack_cli_agent.guard import order_match, payment_config
 from slack_cli_agent.storage.atomic_file import write_text_atomic
@@ -382,7 +384,7 @@ def _call_replanner(prompt: str) -> list[dict[str, Any]]:
     model = os.environ.get(module.PLAN_MODEL_ENV) or module.DEFAULT_MODEL
     schema = {"type": "object", "properties": {"steps": STEP_SCHEMA}, "required": ["steps"]}
     proc = module._call_claude(prompt, model, REPLAN_TIMEOUT_SEC, schema)
-    result = module.result_event(proc.stdout or "")
+    result = result_event(proc.stdout or "")
     if not isinstance(result, dict) or result.get("is_error"):
         raise StepError("재계획 호출이 실패했다")
     out = result.get("structured_output")

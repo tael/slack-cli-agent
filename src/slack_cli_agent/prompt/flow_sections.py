@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-from ..guard import plan_agent
 from ..guard.plan_start import BRANCH_RULE, SHORT_RULE
 from .sections import CompositionContext, PromptSection, flow_applies
 from .turn_reach import SingleLoopAware
@@ -25,15 +24,6 @@ FLOW_MAIN_ONLY_LINES = (
 #: Step 3 lines of a single-loop turn (guard/main_direct), followed by the
 #: worker list of flow_delegation_note.md.
 _DIRECT_LOOKUPS = (
-    "- 의존이 없는 조회는 첫 응답에 전부 묶어 메인이 직접 부른다. Read, Grep, Glob, 조회용 Bash, 웹과 MCP 조회가 "
-    "여기에 든다. 원천이 셋이면 한 응답에 도구 호출 셋 이상을 함께 낸다. "
-    "한 원천을 다 본 뒤 다음 원천으로 넘어가지 않는다\n"
-    "- 앞 결과가 있어야 정해지는 조회만 다음 응답으로 미룬다. 요청을 채울 만큼 나오면 바로 답한다\n"
-    "- 작업자는 읽을 파일이 많거나 오래 걸리는 조사, 쓰기, 커밋·푸시처럼 실행이 필요한 일에만 부른다. "
-    "명령 몇 번으로 끝나는 조회는 맡기지 않는다\n"
-)
-#: The same rules on a lean turn (SingleLoopAware.lean), where PARALLEL_TOOL_CALLS_NOTE is left out too.
-_DIRECT_LOOKUPS_LEAN = (
     "- 의존이 없는 조회(Read, Grep, Glob, 조회용 Bash, 웹, MCP)는 첫 응답에 전부 묶어 메인이 직접 부른다. "
     "원천이 셋이면 한 응답에 도구 호출 셋 이상을 낸다\n"
     "- 앞 결과가 있어야 정해지는 조회만 다음 응답으로 미룬다. 요청을 채울 만큼 나오면 바로 답한다\n"
@@ -52,12 +42,7 @@ _DIRECT_RULES = (
     "- 작업자 고르기\n"
 )
 FLOW_MAIN_DIRECT_LINES = _DIRECT_LOOKUPS + _DIRECT_RULES
-FLOW_MAIN_DIRECT_LINES_LEAN = _DIRECT_LOOKUPS_LEAN + _DIRECT_RULES
 _WORKER_LINE = re.compile(r'^\s+- .*subagent_type="\w+"')
-
-#: Slot in flow_note.md for PLANNER_FIRST_LINE; a state-dir copy without it gets the line appended.
-PLANNER_SLOT = "PLANNER_FIRST"
-PLANNER_FIRST_LINE = plan_agent.PLANNER_FIRST_LINE
 
 #: Type lines of the flow note (package or state-dir copy) rewritten from the
 #: planner's own definitions, so a copy cannot keep an older meaning of short.
@@ -89,22 +74,17 @@ def registered_lines(text: str, workers: tuple[str, ...]) -> str:
     )
 
 
-def single_loop_lines(delegation_note: str, *, lean: bool = False) -> str:
+def single_loop_lines(delegation_note: str) -> str:
     """The single-loop step 3: its own rules, then the note's one-line worker entries."""
     workers = [line for line in delegation_note.splitlines() if _WORKER_LINE.match(line)]
-    rules = FLOW_MAIN_DIRECT_LINES_LEAN if lean else FLOW_MAIN_DIRECT_LINES
-    return rules + "".join(f"{line}\n" for line in workers)
+    return FLOW_MAIN_DIRECT_LINES + "".join(f"{line}\n" for line in workers)
 
 
 class FlowSection(SingleLoopAware, PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
-    The note tells the model to follow the plan the planner subagent makes
-    (guard/plan_agent) and plan_gate injects, and hands
-    every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
-    delegation lines (flow_delegation_note.md) only on a turn whose tool list
-    has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
-    the same flow_applies.
+    The delegation lines (flow_delegation_note.md) are given only on a turn whose
+    tool list has Agent or Task (ctx.delegation).
     `enabled` comes from the profile setting `plan_flow`, `main_direct` from `main_direct_reads`.
     """
 
@@ -127,16 +107,9 @@ class FlowSection(SingleLoopAware, PromptSection):
             if ctx.delegation else FLOW_MAIN_ONLY_LINES
         )
         if self.single_loop(ctx):
-            lines = single_loop_lines(lines, lean=self.lean(ctx))
+            lines = single_loop_lines(lines)
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
-        slot = f"<<{PLANNER_SLOT}>>\n"
-        if not ctx.plan_agent:
-            note = note.replace(slot, "")
-        elif slot in note:
-            note = note.replace(slot, PLANNER_FIRST_LINE)
-        else:
-            note = note.rstrip("\n") + "\n" + PLANNER_FIRST_LINE
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 
@@ -160,7 +133,7 @@ class MainAckSection(PromptSection):
 #: What a resumed auto-resume turn is told: no new plan, no repeated delegation.
 CONTINUATION_NOTE = (
     "\n\n이번 턴은 직전 턴이 남긴 일을 이어받는 자동 이어받기 턴이다.\n"
-    "- 계획을 새로 세우지 않는다. planner 를 부르지 않는다\n"
+    "- 계획을 새로 세우지 않는다.\n"
     "- 직전 턴에서 이미 끝난 조회·위임 결과는 이 대화 위에 있다. "
     "같은 작업자나 같은 조회를 다시 시작하지 않고 그 결과를 그대로 쓴다\n"
     "- 남은 일은 직전 답이 미룬 항목과 아직 끝나지 않은 갈래다. 하나도 빠뜨리지 않고 그것만 한다\n"

@@ -12,7 +12,8 @@ import pytest
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
-from slack_cli_agent.guard import finish_hook, main_direct, pending_ledger, plan_short, plan_start
+from slack_cli_agent.guard import finish_hook, main_direct, pending_ledger, plan_start, short_call
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
 
 pytestmark = pytest.mark.usefixtures("quality_rules_block")
@@ -23,18 +24,18 @@ ANSWER = "확인 못 함. 이 효과 측정부터 할지, 다른 일을 먼저 �
 
 @pytest.mark.parametrize("text", ["신지", "안녕?", "hi", "<@U1> 신지!", "안녕하세요.", "Hello"])
 def test_bare_call_or_greeting(text: str) -> None:
-    assert plan_short.is_call_only(text, NAMES)
+    assert short_call.is_call_only(text, NAMES)
 
 
 @pytest.mark.parametrize("text", ["신지 로그 봐줘", "느려", "안녕 신지", "", "<@U1>", "?"])
 def test_anything_else_keeps_the_planner(text: str) -> None:
-    assert not plan_short.is_call_only(text, NAMES)
+    assert not short_call.is_call_only(text, NAMES)
 
 
 def test_start_records_short_without_planner(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv(plan_start.PLAN_GATE_ENV, "1")
-    monkeypatch.setenv(plan_start.AGENT_DELEGATION_ENV, "1")
-    monkeypatch.setenv(plan_short.SHORT_CALL_ENV, "1")
+    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
+    monkeypatch.setenv(short_call.SHORT_CALL_ENV, "1")
     transcript = str(tmp_path / "t.jsonl")
     assert plan_start.start({"transcript_path": transcript, "prompt": "신지"}) == "short"
     plan = json.loads(plan_start.plan_path(transcript).read_text(encoding="utf-8"))
@@ -50,7 +51,7 @@ def test_only_a_single_loop_main_turn_drops_the_earlier_plan(
     tmp_path, monkeypatch, extra: dict[str, str], direct: str, kept: bool,
 ) -> None:
     monkeypatch.delenv(plan_start.PLAN_GATE_ENV, raising=False)
-    monkeypatch.setenv(plan_start.AGENT_DELEGATION_ENV, "1")
+    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
     monkeypatch.setenv(main_direct.MAIN_DIRECT_ENV, direct)
     transcript = str(tmp_path / "t.jsonl")
     plan = plan_start.plan_path(transcript)
@@ -83,12 +84,12 @@ DIRECTIVE_TEXTS = [
 
 @pytest.mark.parametrize("text", FEEDBACK_TEXTS)
 def test_short_complaint_is_feedback(text: str) -> None:
-    assert plan_short.kind(text, NAMES) == plan_short.FEEDBACK
+    assert short_call.kind(text, NAMES) == short_call.FEEDBACK
 
 
 @pytest.mark.parametrize("text", DIRECTIVE_TEXTS)
 def test_directive_or_unsure_keeps_the_planner(text: str) -> None:
-    assert plan_short.kind(text, NAMES) == ""
+    assert short_call.kind(text, NAMES) == ""
 
 
 @pytest.mark.parametrize(("text", "has_context"), [("느려", True), ("신지", False)])
@@ -96,12 +97,12 @@ def test_hook_tells_only_a_complaint_to_answer_directly(
     tmp_path, monkeypatch, capsys, text: str, has_context: bool,
 ) -> None:
     monkeypatch.setenv(plan_start.PLAN_GATE_ENV, "1")
-    monkeypatch.setenv(plan_start.AGENT_DELEGATION_ENV, "1")
-    monkeypatch.setenv(plan_short.SHORT_CALL_ENV, plan_short.kind(text, NAMES))
+    monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
+    monkeypatch.setenv(short_call.SHORT_CALL_ENV, short_call.kind(text, NAMES))
     data = {"transcript_path": str(tmp_path / "t.jsonl"), "prompt": text}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(data)))
     assert plan_start.main(["plan_start"]) == 0
-    assert (plan_short.FEEDBACK_CONTEXT[:8] in capsys.readouterr().out) is has_context
+    assert (short_call.FEEDBACK_CONTEXT[:8] in capsys.readouterr().out) is has_context
 
 
 def _pipeline(awaiting: bool) -> Any:
@@ -111,8 +112,8 @@ def _pipeline(awaiting: bool) -> Any:
 
 
 @pytest.mark.parametrize(("text", "awaiting", "files", "expected"), [
-    ("신지", False, (), {plan_short.SHORT_CALL_ENV: plan_short.CALL}),
-    ("느려", False, (), {plan_short.SHORT_CALL_ENV: plan_short.FEEDBACK}),
+    ("신지", False, (), {short_call.SHORT_CALL_ENV: short_call.CALL}),
+    ("느려", False, (), {short_call.SHORT_CALL_ENV: short_call.FEEDBACK}),
     ("느려", True, (), {}),
     ("느려", False, ("a.png",), {}),
     ("고쳐", False, (), {}),
@@ -122,16 +123,16 @@ def test_pipeline_short_call_env(text: str, awaiting: bool, files: tuple[str, ..
     assert EngineEnvMixin._short_call_env(_pipeline(awaiting), (ctx, False)) == expected
 
 
-@pytest.mark.parametrize(("flag", "expected"), [({}, True), ({plan_short.SHORT_CALL_ENV: "1"}, False)])
+@pytest.mark.parametrize(("flag", "expected"), [({}, True), ({short_call.SHORT_CALL_ENV: "1"}, False)])
 def test_prestart_skipped_for_short_call(flag: dict[str, str], expected: bool) -> None:
     pipeline: Any = SimpleNamespace(_plan_prestart=True, _engine=SimpleNamespace(serving_name=lambda: "claude"))
-    env = {plan_start.PLAN_GATE_ENV: "1", plan_start.AGENT_DELEGATION_ENV: "1", **flag}
+    env = {plan_start.PLAN_GATE_ENV: "1", AGENT_DELEGATION_ENV: "1", **flag}
     assert PlanStageMixin._plan_prestart_applies(pipeline, env) is expected
 
 
 def test_the_flag_reaches_the_hooks_through_the_engine_environment() -> None:
-    env = ClaudeEnvironmentPolicy("bot").build({plan_short.SHORT_CALL_ENV: plan_short.FEEDBACK})
-    assert env[plan_short.SHORT_CALL_ENV] == plan_short.FEEDBACK
+    env = ClaudeEnvironmentPolicy("bot").build({short_call.SHORT_CALL_ENV: short_call.FEEDBACK})
+    assert env[short_call.SHORT_CALL_ENV] == short_call.FEEDBACK
 
 
 BLOCKED_ANSWER = (
@@ -144,7 +145,7 @@ LEFT_ITEMS = ("- 아직 안 된 것 : #715(이어받기 때 재계획 생략)는
 def _stop(tmp_path, monkeypatch, flag: str, capsys) -> str:
     for key, value in {
         "TURN_TIER": "owner_trusted", "FINISH_HOOK_STATE_DIR": str(tmp_path),
-        plan_short.SHORT_CALL_ENV: flag, "SCA_FINISH_VERIFY": "0",
+        short_call.SHORT_CALL_ENV: flag, "SCA_FINISH_VERIFY": "0",
     }.items():
         monkeypatch.setenv(key, value)
     pending_ledger.write(tmp_path, "s1", LEFT_ITEMS)
@@ -159,11 +160,11 @@ def _stop(tmp_path, monkeypatch, flag: str, capsys) -> str:
 
 
 def test_stop_allows_the_feedback_reply_and_keeps_the_open_items(tmp_path, monkeypatch, capsys) -> None:
-    assert _stop(tmp_path, monkeypatch, plan_short.FEEDBACK, capsys) == ""
+    assert _stop(tmp_path, monkeypatch, short_call.FEEDBACK, capsys) == ""
     assert pending_ledger.read(tmp_path, "s1") == LEFT_ITEMS
 
 
-@pytest.mark.parametrize("flag", ["", plan_short.CALL])
+@pytest.mark.parametrize("flag", ["", short_call.CALL])
 def test_stop_still_blocks_the_same_reply_on_other_turns(tmp_path, monkeypatch, capsys, flag: str) -> None:
     reason = json.loads(_stop(tmp_path, monkeypatch, flag, capsys))["reason"]
     assert "확인이나 다음 단계를 사람에게 미뤘다" in reason
@@ -181,4 +182,4 @@ def test_left_work_is_not_owed_on_a_feedback_turn(feedback: bool, blocked: bool)
 
 @pytest.mark.parametrize("text", ["꺼줘", "왜?"])
 def test_directives_and_questions_are_not_feedback(text: str) -> None:
-    assert plan_short.kind(text, NAMES) == ""
+    assert short_call.kind(text, NAMES) == ""

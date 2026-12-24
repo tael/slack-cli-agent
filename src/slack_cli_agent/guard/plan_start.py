@@ -35,12 +35,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard.claude_call import run_claude
+    from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, run_claude
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard.claude_call import run_claude
+    from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, run_claude
 from slack_cli_agent.config.planner_workers import FANOUT_RULE, MEANS_RULE, SOURCE_RULE, WORKER_ROLES, selectable
-from slack_cli_agent.guard import lite_change, plan_short
+from slack_cli_agent.guard import lite_change, plan_short, short_call
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, delegation_from_env
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -48,12 +49,6 @@ HOOK_SCRIPT = Path(__file__).resolve()
 PLAN_GATE_ENV = "PLAN_GATE"
 #: Set inside the finish-review verify claude (finish_review.VERIFY_NESTED_ENV).
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
-#: For a one-shot `claude -p` judge. Each runs once per session, so the CLI's
-#: default 1-hour cache write (billed at twice the input rate) is never read
-#: back, and the auto-memory index of the work directory is not its input.
-ONE_SHOT_JUDGE_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-#: Set by the pipeline when this turn's tool list has Agent or Task.
-AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 PLAN_MODEL_ENV = "SCA_PLAN_MODEL"
 DEFAULT_MODEL = "haiku"
 #: The prompt carries thread history before the request itself, so the end matters most.
@@ -133,11 +128,6 @@ def delegate_line(workers: tuple[str, ...]) -> str:
         return _DELEGATE_WITH_WORKERS
     roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
     return "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. " + f"{roles}\n{SOURCE_RULE}"
-
-
-def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    raw = (env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")
-    return str(raw).strip() not in ("", "0")
 
 
 def workflow_candidates(env: dict[str, str] | os._Environ[str] | None = None) -> dict[str, str]:
@@ -660,7 +650,7 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def start(data: dict[str, Any]) -> str:
-    if not enabled() or not delegation_enabled():
+    if not enabled() or not delegation_from_env():
         return plan_short.off(data, (plan_path, injected_path, context_path))
     if data.get("agent_id"):
         return "subagent"
@@ -718,25 +708,6 @@ def _clean_refine(value: Any) -> dict[str, Any] | None:
         else:
             moved.append(item["from"])
     return {"refined": refined.strip(), "resolved": kept, "unresolved": [*unresolved, *moved]}
-
-
-def result_event(stdout: str) -> dict[str, Any] | None:
-    """The result object of a CLI ``--output-format json`` run.
-
-    The CLI emits either a single result object or an array of events ending
-    in one (engine/claude.py _result_event has the same rule; this hook stays
-    stdlib-only, so it keeps its own copy).
-    """
-    try:
-        result = json.loads(stdout)
-    except ValueError:
-        return None
-    if isinstance(result, list):
-        result = next(
-            (e for e in reversed(result) if isinstance(e, dict) and e.get("type") == "result"),
-            None,
-        )
-    return result if isinstance(result, dict) else None
 
 
 def valid_plan(plan: Any) -> dict[str, Any] | None:
@@ -1023,7 +994,7 @@ def main(argv: list[str]) -> int:
             if start(data) == "agent":
                 # By name: plan_agent and plan_prestart reach this module back (import cycle otherwise).
                 parts.append(importlib.import_module("slack_cli_agent.guard.plan_agent").prompt_context(data))
-            parts.append(plan_short.context())
+            parts.append(short_call.context())
         context = "\n\n".join(p for p in parts if p)
         if context:
             print(json.dumps({
@@ -1042,7 +1013,7 @@ def _waiting_context(data: dict[str, Any]) -> str:
         ledger = module.read(path)
         step = module.waiting_approval(ledger) if ledger else None
         if step and ledger.get("turn") != os.environ.get("TURN_ID"):
-            who = "호출로 executor 에게 승인 기록부터 맡긴다. executor 는" if delegation_enabled() else "도구 호출로"
+            who = "호출로 executor 에게 승인 기록부터 맡긴다. executor 는" if delegation_from_env() else "도구 호출로"
             return (
                 f"[승인 대기 단계] 이 스레드에 소유자 승인을 기다리는 단계가 있다 : {step['n']}. {step['do']}\n"
                 f"- 이번 말이 승인이면 첫 {who} `{module.command_prefix(path)} approve` 를 부른다\n"

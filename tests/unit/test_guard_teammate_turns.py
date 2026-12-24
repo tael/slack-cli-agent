@@ -13,7 +13,6 @@ import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook, hookkit
-from slack_cli_agent.guard.pretool import delegation_guard
 
 pytestmark = pytest.mark.usefixtures("quality_rules_block")
 
@@ -165,12 +164,12 @@ class TestTurnKeyAndRetryDetection:
 class TestDelegationRequestRecords:
     def test_teammate_rows_are_dropped_with_meta_rows(self) -> None:
         rows = _rows()
-        kept = delegation_guard.request_records(rows)
+        kept = hookkit.request_records(rows)
         assert len(kept) == len(rows) - 2
 
     def test_rows_without_teammates_are_untouched(self) -> None:
         rows = [_user("a"), {"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback:"}}]
-        assert delegation_guard.request_records(rows) == rows[:1]
+        assert hookkit.request_records(rows) == rows[:1]
 
 
 class TestAgentTeamsFlagOff:

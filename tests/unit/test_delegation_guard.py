@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.guard.pretool import delegation_guard as dg
 from slack_cli_agent.guard.pretool import plan_gate as pg
@@ -116,7 +118,7 @@ class TestVerdict:
         log.call(JIRA)
         feedback = {"role": "user", "content": "Stop hook feedback:\n근거 없음"}
         log.records.append({"type": "user", "isMeta": True, "message": feedback})
-        records = dg.request_records(log.records)
+        records = hookkit.request_records(log.records)
         assert dg.judge(responses_since_prompt(records, dg.MARKER), "new", SNOW, {}, _plan()) == "deny_budget"
 
     def test_earlier_agent_in_same_response_counts_too(self) -> None:
@@ -171,7 +173,7 @@ class TestHook:
 
     def test_delegation_turn_emits_rejection(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
-        monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
+        monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
         out = json.loads(_run(monkeypatch, capsys, self._data(transcript)))["hookSpecificOutput"]
         assert out["permissionDecision"] == "deny"
         assert out["permissionDecisionReason"].startswith(dg.MARKER)
@@ -181,12 +183,12 @@ class TestHook:
         self, monkeypatch: Any, capsys: Any, transcript: Path, gate: str, delegation: str,
     ) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, gate)
-        monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, delegation)
+        monkeypatch.setenv(AGENT_DELEGATION_ENV, delegation)
         assert _run(monkeypatch, capsys, self._data(transcript)) == ""
 
     def test_does_not_see_calls_of_worker_itself(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
-        monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
+        monkeypatch.setenv(AGENT_DELEGATION_ENV, "1")
         assert _run(monkeypatch, capsys, self._data(transcript, agent_id="w1")) == ""
 
     def test_engine_guard_is_in_dispatcher(self) -> None:

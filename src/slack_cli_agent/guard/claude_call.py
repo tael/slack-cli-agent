@@ -10,6 +10,7 @@ loaded by name, and only when a call uses it.
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 import os
 import subprocess
@@ -23,6 +24,11 @@ log = logging.getLogger(__name__)
 
 SDK_CALLS_ENV = "SCA_CLAUDE_SDK"
 SDK_CALL_MODULE = "slack_cli_agent.engine.claude_sdk_call"
+
+#: For a one-shot `claude -p` judge. Each runs once per session, so the CLI's
+#: default 1-hour cache write (billed at twice the input rate) is never read
+#: back, and the auto-memory index of the work directory is not its input.
+ONE_SHOT_JUDGE_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
 class HelperProcess(Protocol):
@@ -89,3 +95,22 @@ def run_claude(
     process = sdk(cmd, env=os.environ if env is None else env, timeout=timeout)
     out, err = process.communicate(input_text)
     return subprocess.CompletedProcess(cmd, process.returncode, out, err)
+
+
+def result_event(stdout: str) -> dict[str, Any] | None:
+    """The result object of a CLI ``--output-format json`` run.
+
+    The CLI emits either a single result object or an array of events ending
+    in one (engine/claude_result has the same rule; hooks stay stdlib-only, so
+    they use this copy).
+    """
+    try:
+        result = json.loads(stdout)
+    except ValueError:
+        return None
+    if isinstance(result, list):
+        result = next(
+            (e for e in reversed(result) if isinstance(e, dict) and e.get("type") == "result"),
+            None,
+        )
+    return result if isinstance(result, dict) else None

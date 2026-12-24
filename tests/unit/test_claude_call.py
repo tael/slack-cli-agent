@@ -208,6 +208,6 @@ def test_planner_and_patch_notes_take_the_switch_from_their_own_environment(
 ) -> None:
     for key, value in {**env, "ANSWER": '{"type": "short"}'}.items():
         monkeypatch.setenv(key, value)
-    planned = plan_start.result_event(plan_start._call_claude("p", "haiku", 10, {}).stdout)
+    planned = claude_call.result_event(plan_start._call_claude("p", "haiku", 10, {}).stdout)
     assert planned is not None and planned["structured_output"] == {"type": "short"}
     assert patch_notes.run_model("p", 10) == '{"type": "short"}\n'

@@ -412,18 +412,3 @@ class TestWiring:
 
     def test_engine_environment_allowlist(self):
         assert fr.PLAN_OUTPUT_CHECK_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
-
-    @pytest.mark.parametrize(("intake", "value", "expected"), [
-        (True, "record", "record"), (True, "block", "block"), (True, "block_form", "block_form"),
-        (True, "", None),
-        (True, "bogus", None), (False, "block", None),
-    ])
-    def test_environment_loads_only_record_block_when_with_intake(self, tmp_path, intake, value, expected):
-        from planner_reply import plan_env
-        from test_pipeline import build_pipeline, ok_response
-
-        pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
-        pipeline._plan_gate_responses = 3
-        pipeline._plan_intake = intake
-        pipeline._plan_output_check = value
-        assert plan_env(pipeline).get(fr.PLAN_OUTPUT_CHECK_ENV) == expected

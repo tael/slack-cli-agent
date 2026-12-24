@@ -30,6 +30,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.guard.delegation import delegation_from_env
+
 try:
     from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
     from slack_cli_agent.guard.posttool import plan_agent_result
@@ -289,7 +291,7 @@ def _compact_context(transcript: str) -> str:
     parts = [WORKER_DELIVERED_REASON]
     if plan_gate.intake_inject_from_env() and plan_gate.has_compact_intake(plan):
         parts.append(plan_gate.render_compact(plan))
-    if steps := plan_gate.steps_text(transcript, plan, plan_gate.delegation_from_env()):
+    if steps := plan_gate.steps_text(transcript, plan, delegation_from_env()):
         parts.append(steps)
     return "\n\n".join(parts)
 

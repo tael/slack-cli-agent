@@ -19,6 +19,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.guard.pretool.plan_gate import PLAN_GATE_ENV
 from slack_cli_agent.prompt.library import PromptLibrary
 
@@ -54,14 +55,6 @@ def _engine() -> ClaudeEngine:
 def _child_env(request: EngineRequest) -> dict[str, Any]:
     policy = ClaudeEnvironmentPolicy(profile_name="example", home_dir=None)
     return policy.build({"PATH": "/usr/bin", **request.engine_env})
-
-
-def test_owner_turn_receives_agents_and_plan_gate_together(tmp_path: Path) -> None:
-    owner, _ = _requests(tmp_path)
-    assert "Agent" in owner.tools.names
-    cmd = _engine().build_command(owner)
-    assert "--agents" in cmd
-    assert _child_env(owner).get(PLAN_GATE_ENV) == "3"
 
 
 def test_base_tools_turn_receives_neither(tmp_path: Path) -> None:
@@ -158,9 +151,9 @@ def plan_start_workers() -> tuple[str, ...]:
 def test_planner_only_lets_registered_workers_be_chosen() -> None:
     from slack_cli_agent.guard import plan_start
 
-    env = {plan_start.AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
+    env = {AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
     assert plan_start.registered_workers(env) == ("lookup", "analyst")
-    assert plan_start.registered_workers({plan_start.AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
+    assert plan_start.registered_workers({AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
     line = plan_start.delegate_line(("lookup", "analyst"))
     assert "lookup" in line and "coder" not in line
     assert plan_start.delegate_line(plan_start.WORKERS) == plan_start._DELEGATE_WITH_WORKERS

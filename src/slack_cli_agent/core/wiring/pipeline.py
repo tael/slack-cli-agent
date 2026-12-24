@@ -18,6 +18,7 @@ from ...engine.transcript import (
 from ...guard import lite_change
 from ...guard.figurative import FigurativeGuard
 from ...guard.payment_config import PaymentGuardConfig
+from ...guard.plan_start import plan_path
 from ...observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
@@ -77,7 +78,7 @@ class PipelineWiring:
                     plan_skills_dir=app._profile.paths.skills, plan_intake_schema=app._settings.plan_intake_schema,
                     plan_output_check=app._settings.plan_output_check,
                     # The plan file's workflow classification goes to the request row (record only).
-                    plan_result=app._read_plan_result, plan_file=app._plan_file_path,
+                    plan_result=app._read_plan_result, transcript_file=app._transcript_file_path,
                     plan_prestart=app._settings.plan_prestart, plan_effort=app._settings.plan_effort,
                     plan_prestart_wait=app._settings.plan_prestart_wait,
                     lite_open=app._settings.lite_open, main_direct_reads=app._settings.main_direct_reads,
@@ -278,11 +279,11 @@ class PipelineWiring:
     ) -> dict[str, Any] | None:
         """The planner's plan file (guard/plan_start) for a session, or None."""
         app = self._app
-        path = app._plan_file_path(engine, session_id, workdir)
+        path = app._transcript_file_path(engine, session_id, workdir)
         if path is None:
             return None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(plan_path(str(path)).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return data if isinstance(data, dict) else None

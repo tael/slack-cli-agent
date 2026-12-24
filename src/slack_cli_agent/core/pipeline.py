@@ -237,7 +237,7 @@ class RequestPipeline(
         self._plan_intake_schema = plan.plan_intake_schema
         self._plan_output_check = plan.plan_output_check
         self._plan_result = plan.plan_result
-        self._plan_file = plan.plan_file
+        self._transcript_file = plan.transcript_file
         self._intake_ack = ack.intake_ack
         self._intake_ack_after_sec = ack.intake_ack_after_sec
         self._main_ack = ack.main_ack
@@ -536,7 +536,7 @@ class RequestPipeline(
                     ctx.channel, config, tier,
                     advisor_active=self._advisor_active(ctx, principal, config, delegation),
                 ),
-                **self._plan_gate_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools, tier),
+                **self._flow_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools, tier),
                 **self._verify_cap_env(tier), **self._steering_env(tier),
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn
@@ -1300,7 +1300,6 @@ class RequestPipeline(
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
-            plan_agent=delegation and self._planner_named(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
             owner_top_level=self._owner_top_level(ctx, principal),
             request_header=request_header,

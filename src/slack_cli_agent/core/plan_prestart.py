@@ -23,6 +23,8 @@ from typing import Any, Protocol
 from ..guard import lite_change, plan_agent
 from ..guard import plan_prestart as hook
 from ..guard import plan_start as ps
+from ..guard.claude_call import result_event
+from ..guard.delegation import delegation_from_env
 from ..storage.atomic_file import write_text_atomic
 from .oneshot_claude import OneShotResult
 
@@ -45,7 +47,7 @@ def parse_outcome(result: OneShotResult) -> tuple[str, dict[str, Any] | None]:
         return "timeout", None
     if result.error:
         return "error:" + result.error, None
-    event = ps.result_event(result.stdout)
+    event = result_event(result.stdout)
     if event is None:
         return "bad_output", None
     if event.get("is_error") or result.returncode not in (0, None):
@@ -59,7 +61,7 @@ def planner_call(
 ) -> tuple[str, dict[str, Any]]:
     """The planner prompt and JSON schema for a turn's engine env, the way the hook reads them from its own."""
     env = dict(turn_env)
-    delegation = ps.delegation_enabled(env)
+    delegation = delegation_from_env(env)
     workflows = ps.workflow_candidates(env)
     intake = ps.intake_enabled(env)
     refine = ps.refine_mode(env)

@@ -13,6 +13,7 @@ from slack_cli_agent.auth.tools import ToolPolicy
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import plan_start as ps
+from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, delegation_from_env
 from slack_cli_agent.guard.posttool import parallel_nudge as pn
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
@@ -140,8 +141,8 @@ class TestPlanStartPlanner:
         assert "lookup" in ps.planner_prompt(True)
 
     def test_chosen_by_an_environment_variable(self) -> None:
-        assert ps.delegation_enabled({DELEGATION_ENV: "1"}) is True
-        assert ps.delegation_enabled({}) is False
+        assert delegation_from_env({DELEGATION_ENV: "1"}) is True
+        assert delegation_from_env({}) is False
 
     def test_the_module_constant_is_no_delegation(self) -> None:
         assert ps.schema(False) == ps.SCHEMA and ps.planner_prompt(False) == ps.PLANNER_PROMPT
@@ -253,7 +254,7 @@ class TestPipelineDelegation:
 
     def test_is_in_the_environment_allowlist(self) -> None:
         assert DELEGATION_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
-        assert pg.AGENT_DELEGATION_ENV == ps.AGENT_DELEGATION_ENV == DELEGATION_ENV
+        assert AGENT_DELEGATION_ENV == DELEGATION_ENV
         assert pn.AGENT_DELEGATION_ENV == DELEGATION_ENV
 
 

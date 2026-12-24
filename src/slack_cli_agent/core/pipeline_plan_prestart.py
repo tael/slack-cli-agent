@@ -10,8 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..guard.delegation import AGENT_DELEGATION_ENV
 from ..guard.plan_agent import EFFORT_ENV, PRESTART_ENV, recorded_status
-from ..guard.plan_short import short_call
 from ..guard.plan_start import (
     DEFAULT_MODEL,
     PLAN_MODEL_ENV,
@@ -22,11 +22,11 @@ from ..guard.plan_start import (
     strip_request_header,
     workflow_candidates,
 )
-from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, PLAN_GATE_ENV, intake_view
+from ..guard.pretool.plan_gate import PLAN_GATE_ENV, intake_view
+from ..guard.short_call import short_call
 from ..reliability.restart import TURN_ID_ENV
 from .errors import ConfigError
 from .oneshot_claude import OneShotClaude, claude_executable
-from .pipeline_ack import _transcript_of_plan
 from .plan_prestart import TIMEOUT_SEC, PlanPrestart, planner_call
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ PRESTART_ENGINE = "claude"
 class PlanStageMixin:
     _engine: Engine
     _plan_prestart: bool
-    _plan_file: Callable[[str, str, Path | None], Path | None] | None
+    _transcript_file: Callable[[str, str, Path | None], Path | None] | None
     _plan_workflows: Mapping[str, str]
     _plan_intake: bool
     _plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None
@@ -110,9 +110,9 @@ class PlanStageMixin:
         if not (workflow_candidates(env) or intake_enabled(env) or refine_mode(env)):
             return ""
         session = turn.request.session_id
-        if self._plan_file is None or not session:
+        if self._transcript_file is None or not session:
             return ""
-        transcript = _transcript_of_plan(self._plan_file(self._engine.serving_name(), session, turn.workdir))
+        transcript = self._transcript_file(self._engine.serving_name(), session, turn.workdir)
         return recent_context(str(transcript), request) if transcript is not None else ""
 
     @staticmethod

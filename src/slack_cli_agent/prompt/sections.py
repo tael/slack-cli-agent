@@ -154,7 +154,6 @@ class CompositionContext:
     delegation: bool = False
     #: Subagent names the profile registers; FlowSection drops delegation lines naming others, () keeps all.
     workers: tuple[str, ...] = ()
-    plan_agent: bool = False
     continuation: bool = False
     #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
     main_ack: bool = False
@@ -876,7 +875,7 @@ class ParallelToolCallsSection(SingleLoopAware, PromptSection):
     leaves it out: FlowSection says it."""
 
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return not ctx.aside and not ctx.is_chat and (ctx.watch_check or not self.lean(ctx))
+        return not ctx.aside and not ctx.is_chat and (ctx.watch_check or not self.single_loop(ctx))
 
     def render(self, ctx: CompositionContext) -> str:
         return ctx._library_or_raise().text("PARALLEL_TOOL_CALLS_NOTE")

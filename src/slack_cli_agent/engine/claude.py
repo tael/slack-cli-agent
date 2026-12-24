@@ -51,7 +51,7 @@ from ..auth.principal import TrustLevel
 from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
-from ..guard import main_direct, plan_agent
+from ..guard import main_direct
 from ..observability.progress_hook import HOOK_SCRIPT
 from ..prompt.sections import is_silent
 from .base import (
@@ -79,7 +79,7 @@ from .claude_result import event_list, result_event
 from .claude_sdk import SdkTurnMixin
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
-from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
+from .guard_hooks import guard_hook_settings
 from .shared_skills import ensure_skill_discovery_link
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
@@ -412,8 +412,6 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
             return []
         mcp = tuple(name for name in request.tools.names if name.startswith("mcp__"))
         payload = {name: entry.cli_entry(with_skill=SKILL_TOOL in builtins, mcp=mcp) for name, entry in agents.items()}
-        if planner := plan_agent.planner_entry(request.engine_env):
-            payload[plan_agent.PLANNER_NAME] = planner
         return ["--agents", json.dumps(payload, ensure_ascii=False)]
 
     @classmethod
@@ -673,7 +671,7 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
         # Always on, regardless of progress_log: these are engine built-ins,
         # not a per-request feature toggle.
         return merge_settings(
-            merged, guard_hook_settings(), plan_agent_hook_settings(request.engine_env),
+            merged, guard_hook_settings(),
             NO_ATTRIBUTION_SETTINGS, self._langfuse_hook_settings(merged),
         )
 

@@ -411,9 +411,9 @@ class RuntimeSettings:
     # approval stays blocked until the next owner turn approves. Passed as
     # SCA_PLAN_STEPS and SCA_PLAN_SKILLS.
     plan_steps: bool = False
-    # When on, the plan's ack is posted once to the thread while the engine runs. The
-    # trigger is elapsed time since the request began, not the plan's type guess.
-    # Needs plan_intake. 0 seconds posts as soon as the plan arrives.
+    # When on, a delegating turn on the plan flow gets one ack in the thread while the engine runs.
+    # The plan's own ack needs plan_intake too; its trigger is elapsed time since the request began,
+    # and 0 seconds posts as soon as the plan arrives.
     intake_ack: bool = False
     intake_ack_after_sec: float = 0
     # When on, a turn that posts an intake ack asks the claude main model for an `ACK:` line
@@ -447,7 +447,7 @@ class RuntimeSettings:
     route_active: tuple[str, ...] = ()
     # The ingress process posts the first reply from its own haiku call right after the request
     # is stored (core/fast_ack); the planner and main acks stay as the fallback. Needs
-    # intake_ack and plan_intake, which decide the requests it applies to.
+    # intake_ack, which decides the requests it applies to.
     fast_ack: bool = False
     # Seconds before that call is killed and the request is left to the other ack sources.
     fast_ack_timeout_sec: float = 6.0

@@ -43,7 +43,6 @@ from ..engine.transcript import (
     SessionTranscriptReader,
     TranscriptReaderRegistry,
 )
-from ..guard import plan_start
 from ..guard.mentions import (
     PeerExchangeLimiter,
 )
@@ -802,8 +801,8 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
     ) -> None:
         self._pipeline_wiring.notify_command_failures(engine, session_id, workdir, start, origin_channel, origin_ts)
 
-    def _plan_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
-        """The plan file of a session. The transcript dir follows the cwd the
+    def _transcript_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
+        """The transcript of a session. Its dir follows the cwd the
         engine actually ran in, which is the channel workdir, not always work_root."""
         if workdir is None or workdir.resolve() == Path(self._profile.work_root).resolve():
             reader: Any = self.transcript_reader(engine)
@@ -812,7 +811,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             reader = self._transcript_readers.create(spec.type if spec is not None else engine, workdir, spec=spec)
         find = getattr(reader, "find_transcript_path", None) or getattr(reader, "transcript_path", None)
         path = find(session_id) if find else None
-        return plan_start.plan_path(str(path)) if path is not None else None
+        return Path(path) if path is not None else None
 
     def _read_plan_result(
         self, engine: str, session_id: str, workdir: Path | None = None,

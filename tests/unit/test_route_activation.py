@@ -87,24 +87,6 @@ class TestPipelineBranch:
 
         return pipeline._plan_gate_env(tier, None, self._TOOLS, (make_ctx(text=text), False))
 
-    def test_an_activated_lookup_opens_lite_for_that_turn_only(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, [WEB_LOOKUP])
-        assert self._env(pipeline, "오늘 서울 날씨 알려줘")[LITE_OPEN_ENV] == "1"
-        assert LITE_OPEN_ENV not in self._env(pipeline, "이 함수가 왜 느린지 설명해 줘")
-
-    def test_nothing_is_added_when_the_profile_lists_no_workflow(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, [])
-        assert LITE_OPEN_ENV not in self._env(pipeline, "오늘 서울 날씨 알려줘")
-
-    def test_a_long_report_with_a_keyword_falls_back_to_the_default_path(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, [WEB_LOOKUP])
-        assert LITE_OPEN_ENV not in self._env(pipeline, "시세 " + "가" * 200)
-
-    def test_a_turn_without_the_plan_flow_gets_no_branch_env(self, tmp_path: Path) -> None:
-        pipeline, _ = self._pipeline(tmp_path, [WEB_LOOKUP])
-        pipeline._can_delegate = lambda _tools: False
-        assert self._env(pipeline, "오늘 서울 날씨 알려줘") == {}
-
     def test_the_request_row_names_the_requested_branch(self, tmp_path: Path) -> None:
         from test_pipeline import make_ctx
 

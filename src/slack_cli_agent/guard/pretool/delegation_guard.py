@@ -39,14 +39,16 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, main_direct, plan_agent
-    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.delegation import delegation_from_env
+    from slack_cli_agent.guard.hookkit import Response, Use, request_records
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, main_direct, plan_agent
-    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.delegation import delegation_from_env
+    from slack_cli_agent.guard.hookkit import Response, Use, request_records
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
@@ -102,16 +104,6 @@ def _split(responses: list[Response], tool_use_id: str | None) -> tuple[list[Res
         if tool_use_id and tool_use_id in ids:
             return responses[:index], response.uses[:ids.index(tool_use_id)]
     return responses, []
-
-
-def request_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Drops the user lines Claude Code writes for hook feedback (isMeta,
-    such as "Stop hook feedback:"). They are not a new request, and taking
-    them for one would forget the Agent calls the main already made."""
-    return [
-        r for r in records
-        if not (r.get("type") == "user" and (r.get("isMeta") or hookkit.is_teammate_message(r)))
-    ]
 
 
 def judge(
@@ -187,7 +179,7 @@ def decide(
     # PLAN_GATE: the plan injection stays.
     if os.environ.get(GUARD_ENV, "").strip() == "0":
         return "off", None
-    if plan_gate.threshold_from_env() <= 0 or not plan_gate.delegation_from_env():
+    if plan_gate.threshold_from_env() <= 0 or not delegation_from_env():
         return "off", None
     if main_direct.enabled():
         return "single_loop", None

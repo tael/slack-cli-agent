@@ -22,12 +22,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 try:
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
+    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
-    from slack_cli_agent.guard.pretool.delegation_guard import request_records
+    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard.delegation import AGENT_TOOLS
+    from slack_cli_agent.guard.hookkit import request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "vault_write_guard"
@@ -99,7 +101,7 @@ def current_request(call: hookkit.Call) -> str | None:
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    if call.tool_name not in plan_agent.AGENT_TOOLS or call.tool_input.get("subagent_type") != VAULT_WORKER:
+    if call.tool_name not in AGENT_TOOLS or call.tool_input.get("subagent_type") != VAULT_WORKER:
         return None
     request = current_request(call)
     if request is None or wants_save(request):

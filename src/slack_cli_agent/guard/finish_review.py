@@ -44,7 +44,7 @@ from typing import Any
 from slack_cli_agent.core.markers import strip_control_tags
 from slack_cli_agent.guard import finish_checks, vocab
 from slack_cli_agent.guard import review_rules as rules
-from slack_cli_agent.guard.claude_call import run_claude
+from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event, run_claude
 from slack_cli_agent.guard.finish_checks import (
     _CURRENT_SLACK_LINE_RE,
     _DOC_PATH_RE,
@@ -106,7 +106,6 @@ from slack_cli_agent.guard.finish_checks import (
     turn_from_transcript_rows,
     unable_unlooked,
 )
-from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.pretool.plan_gate import GUIDE_RULE, OUTPUT_DROP, OUTPUT_KEEP, guide_section, intake_view
 
 __all__ = [

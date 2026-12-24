@@ -157,17 +157,15 @@ def test_slack_read_schemas_are_loaded_up_front_only_on_a_single_loop_turn() -> 
 
 
 class TestLeanTurn:
-    """A single-loop turn with no planner states the batching rule once, in the flow note."""
+    """A single-loop turn states the batching rule once, in the flow note."""
 
     def test_the_parallel_note_is_left_out_and_the_flow_note_says_it_short(self) -> None:
         ctx = _ctx("owner")
         assert ParallelToolCallsSection(True).applies_to(ctx) is False
         text = FlowSection(main_direct=True).render(ctx)
-        assert flow_sections.FLOW_MAIN_DIRECT_LINES_LEAN in text
-        assert flow_sections.FLOW_MAIN_DIRECT_LINES not in text
+        assert flow_sections.FLOW_MAIN_DIRECT_LINES in text
 
     @pytest.mark.parametrize(("main_direct_on", "tier", "kwargs"), [
-        (True, "owner", {"plan_agent": True}),
         (False, "owner", {}),  # what the wiring passes when plan_flow is off
         (True, "operator", {}),
         (True, "owner", {"watch_check": True}),
@@ -176,12 +174,3 @@ class TestLeanTurn:
         self, main_direct_on: bool, tier: str, kwargs: dict[str, Any],
     ) -> None:
         assert ParallelToolCallsSection(main_direct_on).applies_to(_ctx(tier, **kwargs)) is True
-
-    def test_a_turn_with_a_planner_keeps_the_full_lines(self) -> None:
-        text = FlowSection(main_direct=True).render(_ctx("owner", plan_agent=True))
-        assert flow_sections.FLOW_MAIN_DIRECT_LINES in text
-
-    @pytest.mark.parametrize("lean", [True, False])
-    def test_single_loop_lines_picks_the_variant(self, lean: bool) -> None:
-        expected = flow_sections.FLOW_MAIN_DIRECT_LINES_LEAN if lean else flow_sections.FLOW_MAIN_DIRECT_LINES
-        assert flow_sections.single_loop_lines("", lean=lean) == expected

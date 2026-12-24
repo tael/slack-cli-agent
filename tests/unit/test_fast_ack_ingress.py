@@ -29,7 +29,7 @@ from slack_cli_agent.core.fast_ack_wiring import ack_claims_for, fast_ack_for
 from slack_cli_agent.core.pipeline_ack import AckTarget
 from slack_cli_agent.core.spawn import InlineTaskSpawner
 from slack_cli_agent.engine.runner import EngineRunner
-from slack_cli_agent.guard.plan_short import FEEDBACK, SHORT_CALL_ENV
+from slack_cli_agent.guard.short_call import FEEDBACK, SHORT_CALL_ENV
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.listener import EventListener
 
@@ -108,16 +108,14 @@ class TestIngressStart:
 def _pipeline(tmp_path: Path, channels: dict[str, ChannelConfig] | None, **knobs: Any) -> Any:
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path, channels=channels)
     pipeline._plan_gate_responses = knobs.get("gate", 3)
-    pipeline._plan_intake = knobs.get("intake", True)
     pipeline._intake_ack = knobs.get("on", True)
-    pipeline._plan_file = (lambda *_a: tmp_path / "s.plan.json") if knobs.get("plan_file", True) else None
     pipeline._can_delegate = lambda _tools: knobs.get("delegates", True)
     return pipeline, deps
 
 
 class TestApplicabilityMatchesTheWorker:
     @pytest.mark.parametrize("knobs", [
-        {}, {"on": False}, {"intake": False}, {"gate": 0}, {"plan_file": False}, {"delegates": False},
+        {}, {"on": False}, {"gate": 0}, {"delegates": False},
     ])
     @pytest.mark.parametrize("channel", [None, ChannelConfig(channel_id="C1", intake_ack=False),
                                          ChannelConfig(channel_id="C1", chat="active"),

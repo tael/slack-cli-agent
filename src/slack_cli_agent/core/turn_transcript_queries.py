@@ -30,7 +30,7 @@ class TurnTranscriptQueries:
         def _engine_spec_for(self, engine: str) -> EngineSpec | None: ...
 
     def _footer_reader(self, engine: str, workdir: Path | None) -> Any:
-        """The transcript dir follows the cwd the engine ran in, as in _plan_file_path."""
+        """The transcript dir follows the cwd the engine ran in, as in _transcript_file_path."""
         if workdir is None or workdir.resolve() == Path(self._profile.work_root).resolve():
             return self.transcript_reader(engine)
         spec = self._engine_spec_for(engine)
