@@ -37,6 +37,7 @@ from ..observability.audit import (
 )
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.reactions import ReactionMarker
+from .watch_report import bare_done_report, progress_report, still_detail, watch_title
 from .watchbackoff import check_gap_sec
 from .watchjobs import WatchJob, WatchJobPort
 from .watchresult import WatchOutcome, WatchResultReader
@@ -279,7 +280,13 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
     return (
         "다음 백그라운드 작업이 끝났는지 지금 확인해라. 조회만 하고 새로 시키지 않는다.\n\n"
         f"지켜보는 작업 : {description}\n\n"
-        "아직 끝나지 않았으면 다른 말 없이 답변 끝에 " + WATCH_STILL_TAG + " 만 붙여라.\n"
+        "아직 끝나지 않았으면 아래 보고 형식을 쓰지 말고 정확히 아래 두 줄을 쓴 뒤 "
+        + WATCH_STILL_TAG + " 를 붙여라.\n"
+        "작업 : <무엇을 하는 일인지 한 구절>\n"
+        "남은 일 : <충족되지 않은 조건과 지금 값>\n"
+        "조회 수단이 없어 확인하지 못한 조건은 \"남은 일 : <조건> 확인 못 함(<이유>)\" 으로 쓴다. "
+        "두 줄은 스레드에 공개된다. 경로, 비밀값, 파일 내용과 대화 내용은 옮기지 말고 "
+        "공개해도 되는 말로만 쓴다.\n"
         "성공이든 실패든 끝났으면, 그 결과를 알리는 완료 보고 문구를 평소 답변 형식으로 쓰고 "
         "맨 끝에 " + WATCH_DONE_TAG + " 를 붙여라.\n"
         + REPORT_FORMAT + "\n\n"
@@ -290,6 +297,8 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
         "종료됐는지를 프로세스 목록으로 확인한다. 아래에 '프로세스 조회' 절이 있으면 "
         "그 값이 프로세스 목록이다. pid 파일이나 요청 파일 상태만으로 "
         "재기동 완료라고 쓰지 않는다\n"
+        "- 아래에 'GitHub 조회' 절이 있으면 그 값은 이번 턴에 조회한 결과로 인정한다. "
+        "'조회 실패' 로 적힌 항목은 확인하지 못한 것이다\n"
         "- 보고에는 조건마다 확인한 값을 적는다. 확인하지 않은 범위를 완료라고 쓰지 않는다"
     )
 
@@ -558,7 +567,12 @@ class WatchJobChecker:
         )
         next_at = now + gap
         last = job.reports_sent + 1 >= self._settings.watch_progress_max_reports
-        body = _progress_report(_unmet_line(still_body), format_watch_time(next_at, now), last=last)
+        work, remaining = still_detail(still_body)
+        work = work or watch_title(job.condition)
+        if not still_body and work:
+            # Only the RUNNING path posts without a reply: the exit status is not written yet.
+            remaining = "백그라운드 작업 종료 대기"
+        body = progress_report(work, remaining, format_watch_time(next_at, now), last=last)
         if not self._post_report(job.id, job.channel, job.thread_ts, body, job.msg_ts):
             return
         self._queue.mark_progress_reported(job.id, next_at)
@@ -604,7 +618,7 @@ class WatchJobChecker:
         # A reply that is nothing but the done tag leaves an empty body, and an
         # empty body posts nothing at all. The job is marked done either way, so
         # without this the watch just disappears from the thread.
-        body = _strip_tags(raw_body) or _bare_done_report(outcome)
+        body = _strip_tags(raw_body) or bare_done_report(outcome, watch_title(job.condition))
 
         if checked_at is not None and self._superseded(job, body, checked_at):
             self._queue.mark_done(job.id)
@@ -845,50 +859,6 @@ def _strip_tags(raw_body: str) -> str:
     for tag in (WATCH_DONE_TAG, WATCH_STILL_TAG):
         body = body.replace(tag, "")
     return body.strip()
-
-
-_UNMET_RE = re.compile(r"미충족|미반영|반영되지 않|남은 (?:일|조건)|아직")
-_UNMET_MAX = 100
-
-
-def _unmet_line(still_body: str) -> str:
-    """First line of the still reply that names what is not met yet. Empty when
-    the reply is only the tag or has no such line."""
-    for raw in _strip_tags(still_body).splitlines():
-        line = raw.strip().lstrip("-*>• ").strip()
-        if line and _UNMET_RE.search(line):
-            return line[:_UNMET_MAX]
-    return ""
-
-
-def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
-    """Omits job.condition for the same reason as _bare_done_report: it can
-    carry pulled-in thread or file content. The thread says what is watched."""
-    text = "진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다."
-    if unmet:
-        text += f"\n미충족 : {unmet}"
-    if last:
-        return text + "\n중간 보고는 이번이 마지막이고, 끝나면 완료 보고를 올립니다."
-    return text + f"\n다음 확인은 {next_shown} 입니다."
-
-
-def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
-    """Deliberately omits job.condition. The condition can carry content pulled
-    from a linked thread or a file, and this goes to a channel thread — unlike
-    the give-up report, which goes to the owner alone. The thread itself says
-    what was being watched.
-
-    A failed exit with an empty report would otherwise read as success.
-    """
-    header = (
-        "*지켜보던 작업이 실패로 끝났습니다*"
-        if outcome is WatchOutcome.FAILED
-        else "*지켜보던 작업이 끝났습니다*"
-    )
-    return (
-        f"{header}\n\n"
-        "확인 응답에 내용이 없어 결과를 옮기지 못했습니다. 직접 확인이 필요합니다."
-    )
 
 
 class GiveUpReason(StrEnum):

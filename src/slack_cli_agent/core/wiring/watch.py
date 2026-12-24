@@ -14,6 +14,7 @@ from ...config.channel import channel_slug as slug_for
 from ...engine.base import CallOrigin, EngineRequest, EngineResponse
 from ...engine.tool_selection import ToolSelection
 from ...prompt.sections import CompositionContext
+from ...reliability.watch_github import github_status_note
 from ...reliability.watch_processes import process_snapshot_note
 from ...reliability.watchjobs import WatchJob, WatchJobQueue
 from ...reliability.watchresult import WatchOutcome, WatchResultReader
@@ -165,6 +166,7 @@ class WatchWiring:
             own_pid_files=(app._profile.state_dir / "worker.pid", app._profile.state_dir / "ingress.pid"),
             registered_at=job.created_at,
         )
+        prompt += github_status_note(job.condition, job.trust)
         watch_tools = ToolSelection.from_names(
             app.tool_policy().tool_list_for(
                 principal, prompt=prompt, readonly=True, skills_enabled=False,

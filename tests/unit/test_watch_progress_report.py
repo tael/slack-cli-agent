@@ -91,9 +91,8 @@ class TestInterimReport:
 
         assert len(pub.posts) == 1
         text = pub.posts[0][2]
-        assert text.startswith("진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다.")
+        assert text.startswith("진행 중입니다.\n남은 일 : 프로세스 B 가 아직 안 뜸\n")
         assert "배포 확인" not in text
-        assert "미충족 : 프로세스 B 가 아직 안 뜸" in text
         assert "다음 확인은 " in text and text.endswith(" 입니다.")
         assert WATCH_STILL_TAG not in text
         row = _job(queue)
@@ -110,7 +109,9 @@ class TestInterimReport:
         _checker(queue, clock, pub).check_once()
 
         assert len(pub.posts) == 1
-        assert "미충족" not in pub.posts[0][2]
+        text = pub.posts[0][2]
+        assert text.startswith("진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다.")
+        assert "남은 일" not in text and "배포 확인" not in text
 
     def test_does_not_post_before_the_deadline(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", report_due_at=T0 + 5000)
@@ -163,6 +164,62 @@ class TestInterimReport:
         assert calls == []
         assert len(pub.posts) == 1
         assert _job(queue)["checks"] == 0
+
+
+def _late_post(queue, clock, condition, response=None, outcome=WatchOutcome.UNKNOWN) -> str:
+    queue.enqueue("C1", "1.1", condition, report_due_at=T0, run_id="r1")
+    pub = _Publisher()
+    clock.now = T0 + 400
+    _checker(queue, clock, pub, response=response, outcome=outcome).check_once()
+    assert len(pub.posts) == 1
+    return pub.posts[0][2]
+
+
+class TestProgressDetail:
+    def test_two_lines_of_the_still_reply_are_posted(self, queue, clock) -> None:
+        reply = "작업 : sca PR 2건 머지와 운영 반영\n남은 일 : #857 필수 체크 대기\n"
+        text = _late_post(queue, clock, "PR 857 확인", _still(reply))
+
+        assert text.startswith(
+            "진행 중입니다. 작업 : sca PR 2건 머지와 운영 반영\n남은 일 : #857 필수 체크 대기\n다음 확인은 "
+        )
+        assert "[[" not in text
+
+    def test_each_line_is_capped(self, queue, clock) -> None:
+        text = _late_post(queue, clock, "x", _still("작업 : " + "가" * 500 + "\n남은 일 : " + "나" * 500))
+
+        assert max(len(line) for line in text.splitlines()) < 230
+
+    def test_tag_only_reply_shows_the_title_not_the_condition(self, queue, clock) -> None:
+        text = _late_post(queue, clock, "운영 반영 | /secret/path 의 boot.json 확인")
+
+        assert text.startswith("진행 중입니다. 작업 : 운영 반영\n")
+        assert "secret" not in text
+
+    @pytest.mark.parametrize("condition", ["/secret/path 확인", "가" * 41 + " | 확인", "a\nb | 확인"])
+    def test_without_a_title_the_condition_stays_private(self, queue, clock, condition) -> None:
+        text = _late_post(queue, clock, condition)
+
+        assert "작업 :" not in text and condition.split(" | ")[0] not in text
+
+    def test_running_shows_the_title_without_calling_the_engine(self, queue, clock) -> None:
+        text = _late_post(queue, clock, "전체 시험 실행 | /tmp/x.log 확인", outcome=WatchOutcome.RUNNING)
+
+        assert text.startswith("진행 중입니다. 작업 : 전체 시험 실행\n남은 일 : 백그라운드 작업 종료 대기\n")
+        assert _job(queue)["checks"] == 0
+
+    def test_empty_done_report_carries_the_title(self, queue, clock) -> None:
+        queue.enqueue("C1", "1.1", "운영 반영 | /secret/path 확인", run_id="r1")
+        pub = _Publisher()
+        clock.now = T0 + 400
+        done = EngineResponse(
+            ok=True, body="", session_id=None, model_actual=None, elapsed=0.0, turns=None,
+            usage=None, failure_reason=None, failure_detail=NO_DETAIL,
+        )
+        _checker(queue, clock, pub, response=done, outcome=WatchOutcome.FAILED).check_once()
+
+        assert "실패" in pub.posts[0][2] and "작업 : 운영 반영" in pub.posts[0][2]
+        assert "secret" not in pub.posts[0][2]
 
 
 class TestRegisteredValue:
