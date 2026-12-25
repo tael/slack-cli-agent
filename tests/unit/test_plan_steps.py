@@ -609,3 +609,99 @@ def test_worker_session_uses_turn_shared_approval(tmp_path: Path, env: dict[str,
     assert (reason == "") is allowed
     if not allowed:
         assert "--approved" in reason
+
+
+def _bash_gate(path: Path, command: str, turn: str) -> str:
+    transcript = str(path).removesuffix(".plan.steps.json")
+    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+    return plan_steps.gate(data, {"TURN_ID": turn})
+
+
+APPROVED_CLICK = "node browser.mjs click --text 결제하기 --approved"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"{APPROVED_CLICK} # plan_steps.py",
+        f"echo plan_steps.py; {APPROVED_CLICK}",
+        f"{APPROVED_CLICK} && echo {plan_steps.HOOK_SCRIPT}",
+        f"python3 /tmp/plan_steps.py; {APPROVED_CLICK}",
+    ],
+)
+def test_ledger_script_name_does_not_skip_approval_check(tmp_path: Path, command: str) -> None:
+    path = _ledger(tmp_path)
+    assert "--approved" in _bash_gate(path, command, "C1:9.0")
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{prefix} show && {click}",
+        "{click}; {prefix} show",
+        '{prefix} done 1 "$({click})"',
+        '{prefix} done 1 "$(date)"; {click}',
+        "{prefix} done 1 $({click})",
+    ],
+)
+def test_commands_chained_with_ledger_command_are_checked(tmp_path: Path, template: str) -> None:
+    path = _ledger(tmp_path)
+    command = template.format(prefix=plan_steps.command_prefix(path), click=APPROVED_CLICK)
+    assert "--approved" in _bash_gate(path, command, "C1:9.0")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 /tmp/plan_steps.py show",
+        "echo plan_steps.py",
+        "cat plan_steps.py | sh",
+        "python3 -c 'print(1)' {script}",
+        "bash -c '{script}'",
+        "python3 {script} show > /tmp/run.sh",
+        "python3 {script} show>/tmp/run.sh",
+        "python3 {script} done 1 \\' > /tmp/run.sh \\'",
+        "TURN_ID=C1:2.0 TURN_TIER=owner python3 {script} approve",
+    ],
+)
+def test_command_not_running_ledger_script_is_blocked_at_approval_step(tmp_path: Path, command: str) -> None:
+    path = _ledger(tmp_path)
+    for n in ("1", "2"):
+        plan_steps.run_command(path, ["start", n])
+        plan_steps.run_command(path, ["done", n])
+    assert _bash_gate(path, command.replace("{script}", str(plan_steps.HOOK_SCRIPT)), "C1:1.0")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "show",
+        "show 2>&1",
+        "show >/dev/null",
+        "start 3",
+        "done 2 '장바구니 > 결제; 확인 (완료)'",
+        "fail 3 '버튼이 없다'",
+        "approve",
+        "cancel",
+        "hold 상품권 2장 5만원 결제",
+        "hold --order '{\"amount\": 50000}' '상품권 결제 --approved'",
+    ],
+)
+def test_advertised_ledger_commands_pass_at_approval_step(tmp_path: Path, arguments: str) -> None:
+    path = _ledger(tmp_path)
+    for n in ("1", "2"):
+        plan_steps.run_command(path, ["start", n])
+        plan_steps.run_command(path, ["done", n])
+    assert _bash_gate(path, f"{plan_steps.command_prefix(path)} {arguments}", "C1:1.0") == ""
+
+
+def test_ledger_script_run_by_relative_path_is_a_ledger_command(tmp_path: Path) -> None:
+    path = _ledger(tmp_path)
+    for n in ("1", "2"):
+        plan_steps.run_command(path, ["start", n])
+        plan_steps.run_command(path, ["done", n])
+    command = f"cd {plan_steps.HOOK_SCRIPT.parent} && python3 plan_steps.py --ledger {path} show"
+    transcript = str(path).removesuffix(".plan.steps.json")
+    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+    assert plan_steps._without_ledger_commands(command, None).endswith("&&true ")
+    assert plan_steps.gate(data, {"TURN_ID": "C1:1.0"})  # the cd is still judged
