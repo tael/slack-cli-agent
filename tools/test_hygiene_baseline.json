@@ -40,9 +40,6 @@
   "tests/unit/test_commit_msg_hook.py": {
     "subprocess": 2
   },
-  "tests/unit/test_dedup_helpers.py": {
-    "subprocess": 1
-  },
   "tests/unit/test_deploy_script.py": {
     "subprocess": 10
   },
