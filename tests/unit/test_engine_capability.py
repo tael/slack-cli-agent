@@ -805,6 +805,22 @@ class TestAllowlistAxisAlsoChecksMcpBlockUnit:
         )
         assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
+    @pytest.mark.parametrize("name", ["jira", "mcp__jira__*"])
+    def test_whole_server_request_is_server_scoped_in_either_form(self, tmp_path: Path, name: str) -> None:
+        assurance = self._guarantee(tmp_path, ["Read", name], {"jira": {"command": "jira-mcp"}})
+        assert assurance.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
+
+    @pytest.mark.parametrize("name", ["jira", "mcp__jira__*"])
+    def test_whole_server_request_carries_the_same_tool_arguments(self, tmp_path: Path, name: str) -> None:
+        profile = profile_with(
+            {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
+            tmp_path=tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}, "github": {"command": "gh-mcp"}},
+        )
+        footprint = ClaudeEngine(profile, SETTINGS).footprint_for(request(tools=ToolSelection.allow(["Read", name])))
+        assert footprint.tools_allowed == ("Read", "mcp__jira__*", "ToolSearch")
+        assert footprint.tools_builtin == ("Read", "ToolSearch")
+        assert footprint.tools_disallowed == ("mcp__github__*",)
+
     def test_server_scope_cannot_meet_exact_allowlist_requirement(self, tmp_path: Path) -> None:
         assurance = self._guarantee(
             tmp_path, ["mcp__jira__jira_search"], {"jira": {"command": "jira-mcp"}}
