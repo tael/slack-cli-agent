@@ -1,10 +1,10 @@
-"""conversations_replies over one thread, served oldest-first as Slack's API
-reference documents.
+"""conversations_replies over one thread, paged the way Slack serves it.
 
-Every page opens with the parent, which counts toward `limit`; the replies
-follow oldest first, with a cursor for the rest. `oldest` bounds the replies
-and is exclusive unless `inclusive` is set, and an `oldest` with more than 6
-decimals reads back empty, as it does on Slack.
+Every page is in ascending order and opens with the parent, which does not
+count toward `limit`. Without `oldest` the first page holds the newest replies
+and the cursor walks back; with `oldest` the first page starts right after that
+bound and the cursor walks forward. `oldest` is exclusive unless `inclusive` is
+set, and an `oldest` with more than 6 decimals reads back empty.
 """
 
 from __future__ import annotations
@@ -33,9 +33,13 @@ class ThreadRepliesClient:
         self.replies_calls.append(kwargs)
         parent = [m for m in self.messages if m["ts"] == kwargs["ts"]]
         replies = self._replies(kwargs["ts"], kwargs.get("oldest"), bool(kwargs.get("inclusive")))
-        start = int(kwargs.get("cursor") or 0)
-        end = start + int(kwargs.get("limit") or 1000) - len(parent)
-        page = parent + replies[start:end]
+        served = int(kwargs.get("cursor") or 0)
+        limit = int(kwargs.get("limit") or 1000)
+        end = served + limit
+        if kwargs.get("oldest") is None:
+            page = parent + replies[max(0, len(replies) - end):len(replies) - served]
+        else:
+            page = parent + replies[served:end]
         resp: dict[str, Any] = {"ok": True, "messages": page, "has_more": end < len(replies)}
         if end < len(replies):
             resp["response_metadata"] = {"next_cursor": str(end)}
