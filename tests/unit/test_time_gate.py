@@ -23,6 +23,12 @@ def test_marked_tests_are_exempt(marker: str) -> None:
     assert time_gate.over_budget(30.0, {marker}, 1.0) is None
 
 
+def test_a_call_that_only_waited_for_a_cpu_passes_but_a_busy_one_fails() -> None:
+    assert time_gate.over_budget(13.8, set(), 5.0, cpu_sec=0.3) is None
+    assert time_gate.over_budget(13.8, set(), 5.0, cpu_sec=4.0) is not None
+    assert time_gate.over_budget(13.8, set(), 5.0, cpu_sec=None) is not None
+
+
 def test_the_load_factor_widens_the_budget() -> None:
     assert time_gate.over_budget(2.5, set(), 3.0) is None
     assert time_gate.over_budget(3.5, set(), 3.0) is not None
@@ -48,6 +54,7 @@ def conftest_hook(request: pytest.FixtureRequest) -> Any:
 
 class _Item:
     def __init__(self, *marks: str) -> None:
+        self.stash: Any = {}
         self._marks = [SimpleNamespace(name=name) for name in marks]
 
     def iter_markers(self) -> list[Any]:
@@ -82,6 +89,12 @@ def test_the_conftest_hook_ignores_setup_and_an_already_failed_call(conftest_hoo
 
 def test_a_call_within_budget_stays_passed(conftest_hook: Any) -> None:
     assert _run_hook(conftest_hook, _Item(), duration=0.01).outcome == "passed"
+
+
+def test_the_conftest_hook_passes_a_stalled_call_with_little_cpu(conftest_hook: Any) -> None:
+    item = _Item()
+    item.stash = {conftest_hook.__globals__["_CALL_CPU"]: 0.1}
+    assert _run_hook(conftest_hook, item).outcome == "passed"
 
 
 def test_the_env_factor_is_the_value_captured_at_import(monkeypatch: pytest.MonkeyPatch) -> None:
