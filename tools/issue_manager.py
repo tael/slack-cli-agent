@@ -51,7 +51,7 @@ from issue_pick import (
     scope_files,
     wip_count,
 )
-from issue_ports import Config, Deferred, Ports, Run
+from issue_ports import Config, Deferred, Ports, Run, Unit
 from issue_prompt import PROMPT
 from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
@@ -66,7 +66,7 @@ from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 # Moved to issue_pick and issue_ports; tests and callers still read them here.
 __all__ = [
-    "BLOCKED", "PRIORITIES", "Config", "Deferred", "Manager", "Ports", "Run",
+    "BLOCKED", "PRIORITIES", "Config", "Deferred", "Manager", "Ports", "Run", "Unit",
     "abandonable", "candidates", "names", "priority", "wip_count",
 ]
 
@@ -85,6 +85,8 @@ JITTER_SEC = 60
 STAMP_SEC = 60
 WIP_CAP = 5
 MAX_FAILURES = 3
+# Ends a pick or a run without counting against the issue.
+_DEFERRALS = (Deferred, FetchFailed, GhFailed, subprocess.TimeoutExpired)
 
 _DEPLOY_MARK = re.compile(r"<!-- sca-after-deploy: #(\d+) -->")
 NEEDS_PREFIX = "needs-host:"
@@ -116,9 +118,10 @@ class Manager:
     def __init__(self, config: Config, ports: Ports) -> None:
         self.config, self.ports = config, ports
         self.stopping = False
-        self._held: int | None = None
-        self._stdout = Path(os.devnull)
-        # The issue this round took on for a stall, and why.
+        # Claims this process holds, and the units made from them that have not ended.
+        self._claims: set[int] = set()
+        self._running: dict[int, Unit] = {}
+        # The issue the latest pick took on for a stall, and why.
         self._stall: tuple[int, str] | None = None
         self._backoff = 0.0
         self._stamping = False
@@ -148,10 +151,14 @@ class Manager:
             self._pause(delay)
         return 0
 
-    def _count_crash(self, number: int) -> None:
+    def _count_crash(self, numbers: list[int]) -> None:
         """A daemon that died with a run in flight counts as a failed attempt; a signal or a new checkout never does."""
-        if number and issue_claim.read_issue(self.ports.gh, number)[0] == "open":
-            self._fail(number, "데몬 비정상 종료")
+        for number in numbers:
+            try:
+                if issue_claim.read_issue(self.ports.gh, number)[0] == "open":
+                    self._fail(number, "데몬 비정상 종료")
+            except (GhFailed, subprocess.TimeoutExpired):
+                log.exception("이슈 #%s 의 비정상 종료를 기록하지 못했다", number)
 
     def _pause(self, seconds: float) -> None:
         """Sleeps in slices, since a signal does not cut a sleep short."""
@@ -175,34 +182,57 @@ class Manager:
 
     def round(self) -> float:
         """One round; returns the seconds to rest before the next one."""
+        unit, rest = self.next_unit()
+        return rest if unit is None else self.run_unit(unit)
+
+    def next_unit(self) -> tuple[Unit | None, float]:
+        """Claims the next issue to work on; without one, the seconds to rest."""
         self._stamped = float("-inf")
         self._stamp()
         self._stall = None
         try:
-            return self._round()
-        except (Deferred, FetchFailed, GhFailed, subprocess.TimeoutExpired) as exc:
-            until = exc.until if isinstance(exc, Deferred) else None
-            delay = max(until - self.ports.time(), MIN_GAP_SEC) if until else self._next_backoff()
-            log.warning("회차를 미룬다 (%s), %d초 뒤 다시 한다", type(exc).__name__ if not str(exc) else exc, delay)
-            if self._held is not None:
-                self._release(self._held, NEXT_DEFERRED)
-            return delay
+            issue, rest = self._next_issue()
+        except _DEFERRALS as exc:
+            return None, self._postpone(exc, self._claims.copy() - set(self._running))
+        if issue is None:
+            return None, rest
+        number = issue["number"]
+        stall = self._stall[1] if self._stall and self._stall[0] == number else ""
+        unit = self._running[number] = Unit(issue, stall)
+        return unit, rest
 
-    def _round(self) -> float:
+    def run_unit(self, unit: Unit) -> float:
+        """Runs one claimed issue to its judgement; returns the seconds to rest. Touches no other unit."""
+        try:
+            return self._work(unit)
+        except _DEFERRALS as exc:
+            return self._postpone(exc, self._claims & {unit.number})
+        finally:
+            self._running.pop(unit.number, None)
+
+    def _postpone(self, exc: Exception, claimed: set[int]) -> float:
+        until = exc.until if isinstance(exc, Deferred) else None
+        delay = max(until - self.ports.time(), MIN_GAP_SEC) if until else self._next_backoff()
+        log.warning("회차를 미룬다 (%s), %d초 뒤 다시 한다", type(exc).__name__ if not str(exc) else exc, delay)
+        for number in claimed:
+            self._release(number, NEXT_DEFERRED)
+        return delay
+
+    def _next_issue(self) -> tuple[dict[str, Any] | None, float]:
         if not shutil.which(self.config.claude):
             raise Deferred("claude 실행 파일이 없다")
         issue_host.guard_quietly(self.ports.ensure_hooks)
         issue_stall.settle(self._stalls_file, self.ports.gh, self.config.sid, self._comments, self.open_issues)
-        issue_host.sweep_quietly(self.ports.sweep, lambda: {int(i["number"]) for i in self.open_issues()})
-        issue = self._resume()
-        if issue is None:
-            busy = self._triage()
-            if self.stopping:
-                return 0
-            issue, rest = self._claim_next(busy)
-            if issue is None:
-                return rest
-        return self._work(issue)
+        # A run may close its issue before it ends, so its worktree is kept as if the issue were open.
+        issue_host.sweep_quietly(
+            self.ports.sweep, lambda: {int(i["number"]) for i in self.open_issues()} | set(self._running),
+        )
+        if issue := self._resume():
+            return issue, 0
+        busy = self._triage()
+        if self.stopping:
+            return None, 0
+        return self._claim_next(busy)
 
     # -- triage
 
@@ -280,7 +310,7 @@ class Manager:
     def _release(self, number: int, next_step: str) -> None:
         if self._claim_tool("release", str(number), "--next", next_step) == issue_claim.UNKNOWN:
             log.warning("이슈 #%s 를 release 하지 못했다. 다음 회차에 이어서 확인한다", number)
-        self._held = None
+        self._claims.discard(number)
 
     # -- picking
 
@@ -291,6 +321,8 @@ class Manager:
     def _resume(self) -> dict[str, Any] | None:
         for issue in self._mine(self.open_issues()):
             number = issue["number"]
+            if number in self._running:
+                continue
             code = self._claim_tool("check", str(number))
             if code == issue_claim.UNKNOWN:
                 raise Deferred(f"이슈 #{number} 를 누가 맡는지 확인하지 못했다")
@@ -313,7 +345,7 @@ class Manager:
         if code == issue_claim.UNKNOWN:
             raise Deferred(f"이슈 #{number} claim 결과를 확인하지 못했다")
         if code == issue_claim.OK:
-            self._held = number
+            self._claims.add(number)
         return code == issue_claim.OK
 
     def _unsuited(self, issue: Mapping[str, Any]) -> bool:
@@ -347,7 +379,7 @@ class Manager:
             return None, IDLE_SEC
         issues = self.open_issues()
         prs = self._open_prs()
-        waiting = waiting_issues(prs, self.ports.time()) | busy | issue_triage.held_back(issues)
+        waiting = waiting_issues(prs, self.ports.time()) | busy | issue_triage.held_back(issues) | set(self._running)
         # Before the cap: a takeover does not add to the count.
         if left := self._take_over(issues, waiting):
             return left, 0
@@ -462,7 +494,8 @@ class Manager:
         full = wip_count(issues) >= WIP_CAP
         fronts = [
             i for i in issues
-            if i["number"] in stalled and i["number"] not in busy and i["author_association"] in TRUSTED
+            if i["number"] in stalled and i["number"] not in busy | set(self._running)
+            and i["author_association"] in TRUSTED
         ]
         for issue in sorted(fronts, key=lambda i: (priority(i), i["created_at"], i["number"])):
             number, holds_slot = issue["number"], WIP_LABEL in names(issue)
@@ -560,8 +593,8 @@ class Manager:
 
     # -- running
 
-    def _work(self, issue: dict[str, Any]) -> float:
-        number = issue["number"]
+    def _work(self, unit: Unit) -> float:
+        number = unit.number
         if self._failures(number) >= MAX_FAILURES:
             self._block(number)
             return MIN_GAP_SEC
@@ -573,7 +606,7 @@ class Manager:
             log.exception("이슈 #%s 작업 공간 준비 실패", number)
             self._fail(number, "작업 공간 준비 실패")
             return MIN_GAP_SEC
-        context = self._write_context(issue, prs)
+        context = self._write_context(unit, prs)
         if self.stopping:
             return 0
         head = self.ports.head()
@@ -585,14 +618,14 @@ class Manager:
         self._backoff = 0.0
         return MIN_GAP_SEC
 
-    def _write_context(self, issue: dict[str, Any], prs: list[dict[str, Any]]) -> Path:
-        number = issue["number"]
+    def _write_context(self, unit: Unit, prs: list[dict[str, Any]]) -> Path:
+        issue, number = unit.issue, unit.number
         parts = [f"# 이슈 #{number}", issue.get("body") or ""]
         parts += [f"---\n{c['body']}" for c in self._comments(number)]
         parts += pr_notes(number, prs, self.ports.time())
         parts += self._overlap_notes(issue, prs)
-        if self._stall and self._stall[0] == number:
-            parts.append(issue_stall.note(self._stall[1]))
+        if unit.stall:
+            parts.append(issue_stall.note(unit.stall))
         path = self.config.state_dir / "context" / f"issue-{number}.md"
         with os.fdopen(private_file(path), "w", encoding="utf-8") as handle:
             handle.write("\n\n".join(parts) + "\n")
@@ -606,9 +639,14 @@ class Manager:
             PROMPT.format(number=number, context=context, alias=self.config.alias),
         ]
         log.info("이슈 #%s claude 실행", number)
-        run = self._spawn(cmd, workdir, f"issue-{number}-{session}", lambda proc: self._watch(number, proc))
+        name = f"issue-{number}-{session}"
+        out = self._log_file(name, ".json")
+        run = self._spawn(cmd, workdir, name, lambda proc: self._watch(number, proc, out))
         log.info("이슈 #%s claude 종료 (%s, 종료 코드 %s)", number, run.end, run.returncode)
         return run
+
+    def _log_file(self, name: str, suffix: str) -> Path:
+        return (self.config.state_dir / "logs" / name).with_suffix(suffix)
 
     def _spawn(
         self, cmd: list[str], cwd: Path, name: str, watch: Callable[[subprocess.Popen[bytes]], str],
@@ -617,8 +655,8 @@ class Manager:
         env = {k: v for k, v in self.config.env.items() if k not in _DROPPED_ENV}
         tmp = issue_host.run_tmp(self.config.state_dir, name)
         env |= {SESSION_ENV: self.config.sid, HOST_ENV: self.config.alias, "TMPDIR": str(tmp)}
-        base = self.config.state_dir / "logs" / name
-        out, err, record = base.with_suffix(".json"), base.with_suffix(".err"), self.config.state_dir / "child.json"
+        out, err = self._log_file(name, ".json"), self._log_file(name, ".err")
+        record = issue_host.record_path(self.config.state_dir, name)
         with (
             stdin.open("rb") as given, os.fdopen(private_file(out), "wb") as stdout,
             os.fdopen(private_file(err), "wb") as stderr,
@@ -628,14 +666,13 @@ class Manager:
             )
             try:
                 write_text_atomic(record, json.dumps(child_record(proc.pid, name)))
-                self._stdout = out
                 end = watch(proc)
             finally:
                 self._terminate_group(proc.pid, proc)
                 issue_host.finish_run(record, tmp)
         return Run(end, out.read_text(errors="replace"), err.read_text(errors="replace"), proc.returncode)
 
-    def _watch(self, number: int, proc: subprocess.Popen[bytes]) -> str:
+    def _watch(self, number: int, proc: subprocess.Popen[bytes], stdout: Path) -> str:
         """Waits for the child while renewing the claim; returns why the wait ended."""
         started = renewed = self.ports.clock()
         next_renew = started + RENEW_SEC
@@ -647,7 +684,7 @@ class Manager:
             if self.stopping:
                 return "stopped"
             now = self.ports.clock()
-            if not answered_at and issue_linger.answered(self._stdout):
+            if not answered_at and issue_linger.answered(stdout):
                 answered_at = now
             if answered_at and now - answered_at >= issue_linger.AFTER_ANSWER_SEC:
                 return "lingering"
@@ -664,16 +701,21 @@ class Manager:
             if now - renewed >= RENEW_GIVE_UP_SEC:
                 return "renew_dead"
 
-    def reap_orphan(self) -> int:
-        """Ends a child a killed daemon left, guarding against a reused pid. Returns its issue, 0 if none."""
-        record = self.config.state_dir / "child.json"
-        pgid, started, number = read_record(record)
-        if pgid > 1 and started and start_time(pgid) == started:
-            log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
-            self._terminate_group(pgid, None)
-        issue_host.sweep_run_tmp(self.config.state_dir, record, alive=pgid > 1 and start_time(pgid) == started)
-        record.unlink(missing_ok=True)
-        return number
+    def reap_orphan(self) -> list[int]:
+        """Ends the children a killed daemon left, guarding against a reused pid. Returns their issues."""
+        numbers, alive = [], set()
+        for record in issue_host.child_records(self.config.state_dir):
+            pgid, started, number = read_record(record)
+            if pgid > 1 and started and start_time(pgid) == started:
+                log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
+                self._terminate_group(pgid, None)
+            if pgid > 1 and start_time(pgid) == started:
+                alive.add(issue_host.run_name(record))
+            record.unlink(missing_ok=True)
+            if number:
+                numbers.append(number)
+        issue_host.sweep_run_tmp(self.config.state_dir, alive)
+        return numbers
 
     def _terminate_group(self, pgid: int, proc: subprocess.Popen[bytes] | None) -> None:
         issue_host.terminate_group(pgid, proc, self.ports.clock, self.ports.sleep, GRACE_SEC)
@@ -690,7 +732,7 @@ class Manager:
             self._release(number, NEXT_BLOCKED)
         elif run.end == "lost" and WIP_LABEL in labels:
             log.warning("이슈 #%s 는 더 이상 이 세션의 것이 아니다", number)
-            self._held = None
+            self._claims.discard(number)
         elif run.end == "renew_dead":
             raise Deferred("claim 갱신에 계속 실패했다")
         else:

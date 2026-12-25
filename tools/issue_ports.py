@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import outside_text
 from owner_report import Gh
@@ -50,6 +51,19 @@ class Ports:
     sweep: Callable[[set[int]], object] = lambda _open: None
     free_bytes: Callable[[], int] = lambda: sys.maxsize
     ensure_hooks: Callable[[], object] = lambda: None
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One claimed issue about to be run, with what belongs to that run alone."""
+
+    issue: dict[str, Any]
+    # Why the issue was taken on as a stall; empty for any other run.
+    stall: str = ""
+
+    @property
+    def number(self) -> int:
+        return int(self.issue["number"])
 
 
 @dataclass(frozen=True)
