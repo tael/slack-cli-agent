@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 
+import pytest
 from test_worker import ctx, make_worker
 
 from slack_cli_agent.core.context import RequestContext
@@ -107,3 +108,48 @@ def test_shutdown_completes_a_stopped_job_instead_of_requeueing_it(database) -> 
     assert queue.counts().get(JobStatus.COMPLETED.value) == 1
     assert queue.counts().get(JobStatus.QUEUED.value) == 1
     assert ("add", "C1", "1.1", "black_square_for_stop") in client.calls
+
+
+@pytest.mark.parametrize(
+    ("restart_requested", "expected_mark"), [(False, "black_square_for_stop"), (True, "white_check_mark")],
+)
+def test_shutdown_marks_merged_messages_like_the_representative(
+    database, monkeypatch: pytest.MonkeyPatch, restart_requested: bool, expected_mark: str,
+) -> None:
+    handler = EngineLikeHandler()
+    handler.prepare("1.2")
+    worker, queue, client = make_worker(database=database, handler=handler)
+    queue.enqueue(ctx("1.1", "1.0"))
+    queue.enqueue(ctx("1.2", "1.0"))
+    thread = run_in_thread(worker)
+    assert handler.entered["1.2"].wait(WAIT_SEC)
+    worker._heartbeat_wait = lambda stop, _sec: stop.wait(WAIT_SEC)
+    if restart_requested:
+        monkeypatch.setattr(worker, "_requester_job", lambda: next(iter(worker._running.values())))
+    else:
+        assert queue.request_stop("C1", "1.0", "U1") is True
+
+    worker.shutdown()
+
+    handler.released.set()
+    thread.join(WAIT_SEC)
+    for ts in ("1.1", "1.2"):
+        assert [call[3] for call in client.calls if call[0] == "add" and call[2] == ts][-1] == expected_mark
+    assert ("remove", "C1", "1.1", "hourglass") in client.calls
+
+
+def test_shutdown_leaves_merged_messages_of_a_requeued_job_unmarked(database) -> None:
+    handler = EngineLikeHandler()
+    handler.prepare("1.2")
+    worker, queue, client = make_worker(database=database, handler=handler)
+    queue.enqueue(ctx("1.1", "1.0"))
+    queue.enqueue(ctx("1.2", "1.0"))
+    thread = run_in_thread(worker)
+    assert handler.entered["1.2"].wait(WAIT_SEC)
+
+    worker.shutdown()
+
+    handler.released.set()
+    thread.join(WAIT_SEC)
+    assert queue.counts().get(JobStatus.QUEUED.value) == 1
+    assert not any(call[2] == "1.1" for call in client.calls)

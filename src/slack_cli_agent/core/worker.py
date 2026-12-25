@@ -545,10 +545,18 @@ class Worker:
         if not self._queue.stop_requested(job.id, job.lease):
             return False
         if self._queue.complete(job.id, True, "", lease=job.lease):
-            channel, ts = job.context.channel, reaction_ts(job.context)
-            self._markers.clear_processing(channel, ts)
-            self._markers.mark_silent(channel, ts, USER_STOPPED_REASON)
+            self._mark_ended(job, lambda channel, ts: self._markers.mark_silent(channel, ts, USER_STOPPED_REASON))
         return True
+
+    def _mark_ended(self, job: Job, mark: _Mark) -> None:
+        """Final mark for a job completed at shutdown, and for the messages merged into it."""
+        channel, own = job.context.channel, reaction_ts(job.context)
+        self._markers.clear_processing(channel, own)
+        mark(channel, own)
+        with self._lock:
+            buried = self._skip_groups.pop(job.context.key, [])
+        for target in self._absorbed_by(job.context, buried):
+            mark(channel, target)
 
     def reclaim(self) -> ReclaimResult:
         # The jobs this process is handling are excluded: their heartbeat looks stale
@@ -764,8 +772,7 @@ class Worker:
                     self._requester_grace_sec,
                 )
                 if self._queue.complete(job.id, True, "", lease=job.lease):
-                    self._markers.clear_processing(job.context.channel, reaction_ts(job.context))
-                    self._markers.mark_done(job.context.channel, reaction_ts(job.context))
+                    self._mark_ended(job, self._markers.mark_done)
                 continue
             if not self._queue.requeue(job.id, lease=job.lease):
                 continue
