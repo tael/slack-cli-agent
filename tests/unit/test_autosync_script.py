@@ -291,6 +291,45 @@ def test_restarts_the_supervisor_once_every_bot_runs_the_commit(tmp_path: Path) 
     assert (tmp_path / ".local" / "state" / "sca-autosync" / "supervisor-bot").read_text().strip() == new
 
 
+def _service_manager_failing_bot_restart(tmp_path: Path) -> tuple[str, Path]:
+    """A launchctl/systemctl that fails to restart .bot's supervisor while the returned file exists."""
+    broken = tmp_path / "restart-broken"
+    broken.touch()
+    script = tmp_path / "service-manager.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f"  kickstart*local.bot.* | restart*local.bot.*) [ ! -e {broken} ];;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return str(script), broken
+
+
+@pytest.mark.slow
+def test_a_failed_supervisor_restart_is_retried_without_holding_other_bots(tmp_path: Path) -> None:
+    ops, bot, _, new = _setup(tmp_path)
+    _boot(bot, new)
+    shutil.copytree(bot, tmp_path / ".other")
+    manager, broken = _service_manager_failing_bot_restart(tmp_path)
+    state = tmp_path / ".local" / "state" / "sca-autosync"
+
+    failed = _run(tmp_path, ops, launchctl=manager)
+
+    assert "bot 감독 재기동 실패" in failed.stdout
+    assert "bot 감독을" not in failed.stdout
+    assert not (state / "supervisor-bot").exists()
+    assert (state / "supervisor-other").read_text(encoding="utf-8").strip() == new
+
+    broken.unlink()
+    retried = _run(tmp_path, ops, launchctl=manager)
+
+    assert "bot 감독을" in retried.stdout
+    assert "other 감독을" not in retried.stdout
+    assert (state / "supervisor-bot").read_text(encoding="utf-8").strip() == new
+
+
 @pytest.mark.slow
 def test_a_pinned_rollback_keeps_the_checkout(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
