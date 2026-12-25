@@ -61,6 +61,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.issues: dict[int, Issue] = {}
         self.prs: list[dict[str, Any]] = []
+        self.merged: list[dict[str, Any]] = []
         self.down = False
         self.calls: list[list[str]] = []
         self.fail: Callable[[list[str]], bool] = lambda cmd: False
@@ -75,6 +76,8 @@ class FakeRepo:
             raise issue_claim.GhFailed("HTTP 502")
         text = " ".join(cmd)
         if cmd[:2] == ["pr", "list"]:
+            if "merged" in cmd:
+                return json.dumps(self.merged)
             return json.dumps(self.prs)
         if "pulls?state=open" in text:
             return "[[]]"
@@ -101,6 +104,7 @@ class World:
     def __init__(self, tmp_path: Path) -> None:
         self.now = 1_900_000_000.0
         self.head = "aaa"
+        self.history: dict[str, set[str]] = {}
         self.slept: list[float] = []
         self.on_sleep: Callable[[], None] = lambda: None
         self.on_wait: Callable[[], None] | None = None
@@ -167,7 +171,8 @@ def build(world: World, repo: FakeRepo, tmp_path: Path) -> im.Manager:
     )
     ports = im.Ports(
         gh=repo, clock=world.clock, time=world.clock, sleep=world.sleep, wait=world.wait,
-        head=lambda: world.head, workspace=world.workspace, jitter=lambda limit: limit / 2,
+        head=lambda: world.head, contains=lambda head, commit: commit in world.history.get(head, set()),
+        workspace=world.workspace, jitter=lambda limit: limit / 2,
         triage=lambda ask, stopping: world.triage(ask, stopping),
     )
     return im.Manager(config, ports)
@@ -481,6 +486,81 @@ def test_a_pr_that_needs_work_is_picked_up_again(
     assert world.workspaces == [(1, "" if broken.get("isCrossRepository") else "feat/x")]
 
 
+def ask_for_deploy(world: World, issue: Issue, pr_number: int = 50) -> None:
+    """The run leaves the comment its prompt describes and ends with the issue open."""
+    def comment() -> None:
+        template = re.search(r"`(<!-- sca-after-deploy: [^`]*-->)`", (world.fake / "argv").read_text())
+        assert template
+        issue.say(re.sub(r"<[^!>][^>]*>", str(pr_number), template[1]) + "\n운영 반영 뒤 확인이 남았다")
+
+    world.on_exit = comment
+
+
+def merged(repo: FakeRepo, number: int = 50) -> None:
+    repo.merged.append({"number": number, "mergeCommit": {"oid": "fix"}})
+
+
+def test_a_check_after_deploy_waits_without_failures_and_resumes(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    """Merged but not yet deployed, with the later part waiting on this one."""
+    first = repo.add(1, "P1")
+    later = repo.add(2, "P1", body="<!-- sca-part: 9/4 after=1 -->")
+    merged(repo)
+    ask_for_deploy(world, first)
+    for _ in range(4):
+        manager.round()
+    assert world.runs() == 1 and not marks(first) and "status:blocked" not in first.labels
+    assert holds(first) == "" and not later.writes
+
+    world.head = "bbb"
+    world.history["bbb"] = {"fix"}
+    close_on_exit(world, first)
+    manager.round()
+    close_on_exit(world, later)
+    manager.round()
+    assert [number for number, _ in world.workspaces] == [1, 1, 2]
+
+
+def test_asking_again_for_a_deployed_commit_is_a_failure(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    merged(repo)
+    world.history["aaa"] = {"fix"}
+    ask_for_deploy(world, issue)
+    manager.round()
+    assert len(marks(issue)) == 1
+
+
+def test_a_deploy_wait_on_an_unmerged_pr_is_a_failure(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    ask_for_deploy(world, issue)
+    manager.round()
+    assert len(marks(issue)) == 1
+
+
+def test_a_deploy_wait_by_an_outsider_is_ignored(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    merged(repo)
+    issue.say("<!-- sca-after-deploy: #50 -->", author="NONE")
+    close_on_exit(world, issue)
+    manager.round()
+    assert world.runs() == 1
+
+
+@pytest.mark.parametrize("holder", [ME, ELSEWHERE])
+def test_a_held_issue_waiting_for_deploy_is_not_run(
+    manager: im.Manager, repo: FakeRepo, world: World, holder: dict[str, str],
+) -> None:
+    issue = repo.add(1)
+    assert issue_claim.run(["claim", "1", "--lease"], repo, holder) == 0
+    issue.say("<!-- sca-after-deploy: #50 -->")
+    issue.pass_minutes(31)
+    merged(repo)
+    manager.round()
+    assert world.runs() == 0 and not marks(issue)
+    assert holds(issue) == ("" if holder is ME else "im-other")
+
+
 def test_restart_resumes_its_own_claim_before_picking(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     repo.add(1, "P1")
     mine = repo.add(2)
@@ -607,6 +687,18 @@ def test_workspace_starts_from_main_or_the_remote_branch(tmp_path: Path) -> None
     git(other, "commit", "-q", "--allow-empty", "-m", "newer")
     git(other, "push", "-q", "origin", "HEAD:im/issue-2")
     assert git(workspace(2, ""), "log", "-1", "--format=%s") == "newer"
+
+
+@pytest.mark.slow
+def test_checkout_contains_only_what_its_head_reaches(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "fix")
+    fix = git(tmp_path, "rev-parse", "HEAD")
+    assert im.checkout_contains(tmp_path, fix, base) and im.checkout_contains(tmp_path, fix, fix)
+    assert not im.checkout_contains(tmp_path, base, fix)
+    assert not im.checkout_contains(tmp_path, base, "0" * 40)
 
 
 def stamp_report(tmp_path: Path, hours: float | None) -> list[str]:

@@ -62,6 +62,7 @@ BLOCKED = "status:blocked"
 PRIORITIES = ("P1", "P2")
 BRANCH_PREFIX = "im/issue-"
 _LINKED = re.compile(r"\b(?:refs|closes|fixes|resolves)\s+#(\d+)", re.IGNORECASE)
+_DEPLOY_MARK = re.compile(r"<!-- sca-after-deploy: #(\d+) -->")
 _FAIL_MARK = "<!-- sca-attempt-fail: "
 _BLOCK_MARK = "<!-- sca-attempt-block: "
 # A user settings file is not loaded, so attribution is turned off here.
@@ -75,6 +76,7 @@ NEXT_RETRY = "다음 회차에 다시 시도한다"
 NEXT_CAP = "동시 진행 상한에 자리가 나면 다시 맡는다"
 NEXT_BLOCKED = "소유자 조치 뒤 status:blocked 를 떼면 다시 맡는다"
 NEXT_PR = "열린 PR 이 머지되거나 검사가 실패하면 다시 맡는다"
+NEXT_DEPLOY = "머지한 변경이 운영 체크아웃에 반영되면 다시 맡는다"
 NEXT_DEFERRED = "일시 장애가 풀리면 이어서 한다"
 BLOCK_COMMENT = (
     f"이슈 매니저가 {MAX_FAILURES}회 실패해 멈춘다.\n"
@@ -89,6 +91,11 @@ PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
 - push, 머지, 종결 직전에 python3 tools/issue_claim.py check {number} 를 실행하고 종료 코드가 0 이 아니면 멈춘다
 - 서로 독립인 작업은 서브에이전트로 병렬 처리한다
 - 끝까지 처리해 이슈를 닫는다. 막히면 status:blocked 로 둔다
+- 이 이슈의 성공 기준을 마쳤고 남은 확인이 다른 열린 이슈의 성공 기준에 있으면,
+  그 이슈 번호를 댓글로 남기고 이 이슈를 닫는다
+- 운영 반영 뒤에만 할 수 있는 확인이 남았고 이를 맡은 다른 이슈가 없으면, 아래 줄로 시작하는 댓글을 남기고
+  닫지 않은 채 끝낸다. 반영된 뒤 다시 맡는다. status:blocked 로 두지 않는다
+  `<!-- sca-after-deploy: #<머지된 PR 번호> -->`
 """
 
 log = logging.getLogger("issue_manager")
@@ -129,6 +136,7 @@ class Ports:
     sleep: Callable[[float], None]
     wait: Callable[[subprocess.Popen[bytes], float], None]
     head: Callable[[], str]
+    contains: Callable[[str, str], bool]
     workspace: Callable[[int, str], Path]
     jitter: Callable[[float], float]
     triage: Callable[[outside_text.Ask, Callable[[], bool]], set[int]]
@@ -436,6 +444,8 @@ class Manager:
                 continue
             if BLOCKED in names(issue):
                 self._release(number, NEXT_BLOCKED)
+            elif self._awaits_deploy(number, self.ports.head()):
+                self._release(number, NEXT_DEPLOY)
             elif number in waiting_issues(self._open_prs()):
                 self._release(number, NEXT_PR)
             elif self._claim(number):
@@ -454,7 +464,7 @@ class Manager:
     def _take_over(self, issues: list[dict[str, Any]], waiting: set[int]) -> dict[str, Any] | None:
         """An issue whose holder stopped renewing. The claim tool refuses any other kind of holder."""
         for issue in abandonable(issues, waiting, HOST_PREFIX + self.config.alias):
-            if self._claim(issue["number"]):
+            if not self._awaits_deploy(issue["number"], self.ports.head()) and self._claim(issue["number"]):
                 log.info("이슈 #%s 를 다른 장비에서 이어받는다", issue["number"])
                 return issue
         return None
@@ -470,13 +480,24 @@ class Manager:
             return None, IDLE_SEC
         for issue in candidates(issues, waiting):
             number = issue["number"]
-            if not self._claim(number):
+            if self._awaits_deploy(number, self.ports.head()) or not self._claim(number):
                 continue
             if wip_count(self.open_issues()) > WIP_CAP:
                 self._release(number, NEXT_CAP)
                 return None, self.ports.jitter(JITTER_SEC)
             return issue, 0
         return None, IDLE_SEC
+
+    def _awaits_deploy(self, number: int, head: str) -> bool:
+        """A run asked to come back once a merged PR is deployed, and `head` does not have it yet."""
+        asked = [found[1] for c in self._comments(number) if (found := _DEPLOY_MARK.match(c["body"] or ""))]
+        if not asked:
+            return False
+        # Listed, not read by number: a wrong number must not fail every round.
+        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "merged", "--base", "main", "--limit", "200"]
+        merged = json.loads(self.ports.gh([*cmd, "--json", "number,mergeCommit"]))
+        commit = next((p["mergeCommit"]["oid"] for p in merged if p["number"] == int(asked[-1])), "")
+        return bool(commit) and not self.ports.contains(head, commit)
 
     # -- running
 
@@ -495,11 +516,12 @@ class Manager:
         context = self._write_context(issue)
         if self.stopping:
             return 0
+        head = self.ports.head()
         run = self._execute(number, workdir, context)
         # The claim is kept on a stop: the next start resumes it.
         if self.stopping:
             return 0
-        self._judge(number, run)
+        self._judge(number, run, head)
         self._backoff = 0.0
         return MIN_GAP_SEC
 
@@ -616,7 +638,7 @@ class Manager:
 
     # -- judging
 
-    def _judge(self, number: int, run: Run) -> None:
+    def _judge(self, number: int, run: Run, head: str) -> None:
         """GitHub state decides; the claude output only tells a limit or login failure apart."""
         state, labels = issue_claim.read_issue(self.ports.gh, number)
         if state != "open":
@@ -630,14 +652,19 @@ class Manager:
         elif run.end == "renew_dead":
             raise Deferred("claim 갱신에 계속 실패했다")
         else:
-            self._judge_open(number, run)
+            self._judge_open(number, run, head)
 
-    def _judge_open(self, number: int, run: Run) -> None:
+    def _judge_open(self, number: int, run: Run, head: str) -> None:
         if run.end == "exited":
             self._raise_if_interrupted(run)
         if number in waiting_issues(self._open_prs()):
             log.info("이슈 #%s 는 PR 머지를 기다린다", number)
             self._release(number, NEXT_PR)
+            return
+        # Judged against the head the run started with, so asking again after the deploy counts as a failure.
+        if self._awaits_deploy(number, head):
+            log.info("이슈 #%s 는 운영 반영을 기다린다", number)
+            self._release(number, NEXT_DEPLOY)
             return
         exited = "실행 오류" if run.returncode else "미종결"
         category = {"timeout": "시간 초과", "lost": "스스로 해제"}.get(run.end, exited)
@@ -686,7 +713,8 @@ class Manager:
         issues = self.open_issues()
         mine = [i["number"] for i in self._mine(issues)]
         waiting = waiting_issues(self._open_prs()) | issue_triage.held_back(issues)
-        order = [i["number"] for i in candidates(issues, waiting)]
+        head = self.ports.head()
+        order = [i["number"] for i in candidates(issues, waiting) if not self._awaits_deploy(i["number"], head)]
         new = [t.number for t in issue_triage.Triage(self.ports.gh, self.config.sid).unmarked(issues)]
         print(f"[예행] wip {wip_count(issues)}/{WIP_CAP}")
         print("[예행] 재개 대상: " + (" ".join(f"#{n}" for n in mine) or "없음"))
@@ -702,6 +730,12 @@ def wait_child(proc: subprocess.Popen[bytes], seconds: float) -> None:
 def checkout_head(checkout: Path) -> str:
     cmd = ["git", "-C", str(checkout), "rev-parse", "HEAD"]
     return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+
+
+def checkout_contains(checkout: Path, head: str, commit: str) -> bool:
+    """False also for a commit this checkout has not fetched."""
+    cmd = ["git", "-C", str(checkout), "merge-base", "--is-ancestor", commit, head]
+    return subprocess.run(cmd, capture_output=True, check=False, timeout=60).returncode == 0
 
 
 def install_signals(manager: Manager) -> None:
@@ -720,7 +754,9 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
     )
     ports = Ports(
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
-        head=lambda: checkout_head(checkout), workspace=GitWorkspace(checkout, state_dir / "worktrees"),
+        head=lambda: checkout_head(checkout),
+        contains=lambda head, commit: checkout_contains(checkout, head, commit),
+        workspace=GitWorkspace(checkout, state_dir / "worktrees"),
         jitter=lambda limit: random.uniform(0, limit),
         triage=issue_triage.Triage(gh_or_fail, config.sid).run,
     )

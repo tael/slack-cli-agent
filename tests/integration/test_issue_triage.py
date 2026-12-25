@@ -315,7 +315,9 @@ PARTS = [
 
 def test_a_split_makes_ordered_parts_and_holds_back_the_waiting_ones(hub: Hub) -> None:
     hub.issue(1, "P1")
-    triage(hub, Model({**P2, "parts": PARTS}))
+    splitter = Model({**P2, "parts": PARTS})
+    triage(hub, splitter)
+    assert "뒤 순번 항목의 결과 없이" in splitter.prompts[0]
     assert set(hub.items) == {1, 2, 3, 4} and hub.subs[1] == [2, 3, 4]
     assert hub.labels(1) == {"P1", "epic"} and hub.labels(2) == {"P1"}
     assert hub.items[4]["body"].startswith("<!-- sca-part: 1/3 after=2,3 -->\n상위 이슈: #1\n선행 이슈: #2, #3")
