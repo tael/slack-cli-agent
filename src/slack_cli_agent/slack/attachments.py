@@ -39,6 +39,27 @@ class SavedAttachment:
 
 Downloader = Callable[[str, str], DownloadResult]
 
+_NAME_MAX_BYTES = 255
+
+
+def _fit_name(name: str, prefix: str = "") -> str:
+    """Returns `prefix + name`, shortening the stem so it fits the filesystem's byte limit.
+
+    The extension is kept; only the stem loses trailing characters.
+    """
+    budget = _NAME_MAX_BYTES - len(prefix.encode())
+    if len(name.encode()) <= budget:
+        return prefix + name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem or len(ext.encode()) + 1 > budget // 2:
+        stem, ext = name, ""
+    else:
+        ext = dot + ext
+    room = budget - len(ext.encode())
+    while len(stem.encode()) > room:
+        stem = stem[:-1]
+    return prefix + stem + ext
+
 
 class AttachmentStore:
     def __init__(
@@ -79,8 +100,12 @@ class AttachmentStore:
             # The sanitizer never emits '+', so a renamed copy cannot hit another file's name.
             # The default macOS filesystem ignores case and Unicode normalization, so Image.png
             # and image.png, or NFC and NFD spellings of one name, would be stored as one file.
+            name = _fit_name(name)
             key = unicodedata.normalize("NFC", name).casefold()
-            dest = where / (f"{index}+{name}" if key in used else name)
+            if key in used:
+                name = _fit_name(name, f"{index}+")
+                key = unicodedata.normalize("NFC", name).casefold()
+            dest = where / name
             used.add(key)
             try:
                 result = self._downloader(url, token)

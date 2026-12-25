@@ -54,3 +54,43 @@ def test_names_one_filesystem_treats_as_equal_get_distinct_files(tmp_path: Path,
     # Distinct even where the filesystem ignores case and normalization, as macOS does by default.
     assert len({unicodedata.normalize("NFC", p.name).casefold() for p in paths}) == 2
     assert [p.read_bytes() for p in paths] == [b"one", b"two"]
+
+
+def _long_name(unit: str, total_bytes: int, ext: str = ".png") -> str:
+    count = (total_bytes - len(ext.encode())) // len(unit.encode())
+    stem = unit * count
+    return stem + "a" * (total_bytes - len(stem.encode()) - len(ext.encode())) + ext
+
+
+@pytest.mark.parametrize("unit", ["a", "가"])
+def test_max_length_names_stay_within_limit_and_keep_extension(tmp_path: Path, unit: str) -> None:
+    name = _long_name(unit, 255)
+    store = _store(tmp_path, {"https://slack/F1": b"one", "https://slack/F2": b"two"})
+    event = {"ts": "1700000000.0", "files": [
+        {"id": "F1", "name": name, "url_private_download": "https://slack/F1", "size": 3},
+        {"id": "F2", "name": name, "url_private_download": "https://slack/F2", "size": 3},
+    ]}
+
+    files, missed = store.download(event)
+
+    assert missed == 0
+    assert [f["id"] for f in files] == ["F1", "F2"]
+    paths = [Path(f["local_path"]) for f in files]
+    assert [p.read_bytes() for p in paths] == [b"one", b"two"]
+    assert all(len(p.name.encode()) <= 255 and p.suffix == ".png" for p in paths)
+    assert paths[0] != paths[1]
+
+
+def test_shortened_names_do_not_collide_with_each_other(tmp_path: Path) -> None:
+    base = "a" * 300
+    store = _store(tmp_path, {"https://slack/F1": b"one", "https://slack/F2": b"two"})
+    event = {"ts": "1700000000.0", "files": [
+        {"id": "F1", "name": base + "x.png", "url_private_download": "https://slack/F1", "size": 3},
+        {"id": "F2", "name": base + "y.png", "url_private_download": "https://slack/F2", "size": 3},
+    ]}
+
+    files, _ = store.download(event)
+
+    paths = [Path(f["local_path"]) for f in files]
+    assert [p.read_bytes() for p in paths] == [b"one", b"two"]
+    assert all(len(p.name.encode()) <= 255 for p in paths)
