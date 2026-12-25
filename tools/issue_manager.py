@@ -34,6 +34,7 @@ import issue_triage
 import issue_waiting
 import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
+from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
 from issue_waiting import Wait
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
 
@@ -876,7 +877,34 @@ class Manager:
         else:
             self._release(number, NEXT_RETRY)
 
+    def _diagnose(self, number: int) -> None:
+        """Posts why the attempts failed, once per block, from the failure records, comments and linked PRs."""
+        comments = self._comments(number)
+        bodies = [c["body"] or "" for c in comments]
+        marked = [b for b in bodies if b.startswith((_FAIL_MARK, _BLOCK_MARK, DIAG_MARK))]
+        if marked and marked[-1].startswith(DIAG_MARK):
+            return
+        causes = [b.split(FAIL_LINE, 1)[1].strip() for b in bodies if b.startswith(_FAIL_MARK) and FAIL_LINE in b]
+        causes = causes[-MAX_FAILURES:]
+        others = sum(1 for b in bodies if not b.startswith("<!-- sca-"))
+        try:
+            prs = [p for p in self._linked_prs() if number in linked_issues(p)]
+        except (GhFailed, subprocess.TimeoutExpired, ValueError):
+            log.exception("이슈 #%s 연결 PR 을 읽지 못해 PR 없이 진단한다", number)
+            prs = []
+        verdict, ground = diagnose(causes, prs)
+        lines = report(self.config.sid, (verdict, ground), causes, others, len(prs))
+        issue_claim.post(self.ports.gh, number, "\n".join(lines))
+        log.warning("이슈 #%s 진단: %s", number, verdict)
+
+    def _linked_prs(self) -> list[dict[str, Any]]:
+        fields = "number,state,body,headRefName,isCrossRepository,statusCheckRollup"
+        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "all", "--limit", "200", "--json", fields]
+        found: list[dict[str, Any]] = json.loads(self.ports.gh(cmd))
+        return found
+
     def _block(self, number: int) -> None:
+        self._diagnose(number)
         # Label first: the block comment restarts the count, so it must not land alone.
         issue_claim.ensure_label(self.ports.gh, BLOCKED, "소유자 조치가 있어야 진행 가능")
         self.ports.gh(["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", BLOCKED])
