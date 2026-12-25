@@ -5,6 +5,7 @@
 #   SCA_HOST_ALIAS=<alias> tools/register-issue-manager.sh [--print]
 #
 # The daemon needs no bot: owner reports go out through tools/agent_bus_issue_bridge.py.
+# Sets core.hooksPath of this checkout to .beads/hooks when unset.
 # --print writes the service file to stdout and changes nothing. SCA_GH_REPO, when set here,
 # is passed on to rehearse against a practice repository.
 set -euo pipefail
@@ -77,6 +78,11 @@ TimeoutStopSec=180
 WantedBy=default.target
 EOF
 }
+
+# Commit and push checks live in the tracked hooks, which git runs only through this setting.
+if [ "$PRINT" = 0 ] && [ -z "$(git -C "$CO" config --local core.hooksPath)" ]; then
+  git -C "$CO" config --local core.hooksPath .beads/hooks
+fi
 
 if [ "$PRINT" = 0 ] && ! [ -x "$PYTHON" ]; then
   echo "$PYTHON 이 없다. 이 체크아웃에서 uv sync 를 먼저 돌린다" >&2
