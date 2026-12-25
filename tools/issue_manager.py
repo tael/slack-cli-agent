@@ -197,6 +197,7 @@ class Manager:
         self._backoff = 0.0
         self._stamping = False
         self._stamped = float("-inf")
+        self._stalls_file = config.state_dir / "stalls.json"
         self._claim_env = {"CLAUDECODE": "1", SESSION_ENV: config.sid, HOST_ENV: config.alias}
 
     # -- loop
@@ -259,6 +260,7 @@ class Manager:
     def _round(self) -> float:
         if not shutil.which(self.config.claude):
             raise Deferred("claude 실행 파일이 없다")
+        issue_stall.settle(self._stalls_file, self.ports.gh, self.config.sid, self._comments, self.open_issues)
         issue = self._resume()
         if issue is None:
             busy = self._triage()
@@ -498,12 +500,14 @@ class Manager:
             reason, why = stalled[number]
             if (full and not holds_slot) or self._unsuited(issue) or self._backing_off(number):
                 continue
-            if not issue_stall.due(self._comments(number), reason, self.ports.time()):
+            comments = self._comments(number)
+            if not issue_stall.due(comments, reason, self.ports.time()):
                 continue
             if not self._claim(number, "--stalled"):
                 continue
             # Posted first, so that a try given up or cut short still counts.
-            issue_claim.post(self.ports.gh, number, issue_stall.comment(self.config.sid, reason))
+            issue_stall.remember(self._stalls_file, number)
+            issue_claim.post(self.ports.gh, number, issue_stall.comment(self.config.sid, reason, comments))
             if not holds_slot and wip_count(self.open_issues()) > WIP_CAP:
                 self._release(number, NEXT_CAP)
                 continue

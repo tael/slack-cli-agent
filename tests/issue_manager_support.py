@@ -39,6 +39,12 @@ class Issue(FakeGh):
         super().say(body, author)
         self.comments[-1]["id"] = self.number * 1000 + len(self.comments)
 
+    def __call__(self, cmd: list[str]) -> str:
+        reply = super().__call__(cmd)
+        if cmd[0] == "api" and cmd[-1].endswith(f"/issues/{self.number}"):
+            return json.dumps({**json.loads(reply), "body": self.body})
+        return reply
+
     def listing(self) -> dict[str, Any]:
         return {
             "number": self.number, "author_association": self.author, "body": self.body,

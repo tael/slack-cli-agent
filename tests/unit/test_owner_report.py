@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
+import issue_stall
 import owner_report
 
 from slack_cli_agent.core.timezones import KST
@@ -333,3 +334,23 @@ def test_failed_triage_send_is_retried(tmp_path: Path) -> None:
     sent: list[str] = []
     _run(gh, tmp_path / "s.json", sent)
     assert sent == ["[점검] #1 우선순위 P2 지정"]
+
+
+def test_a_stall_and_its_end_are_each_reported_once(tmp_path: Path) -> None:
+    def stall(comment_id: int, body: str, author: str = "OWNER") -> dict[str, Any]:
+        return {**_mark(1, "", author=author), "id": comment_id, "body": body}
+
+    first = issue_stall.comment("im-box", "status:blocked", [])
+    again = issue_stall.comment("im-box", "status:blocked", [{"body": first}])
+    end = f"{issue_stall.END_MARK}im-box -->\n{owner_report.STALL_END_RESULT}이슈를 종결했다"
+    gh = FakeGh(_issue(1))
+    gh.comments = [stall(1, first), stall(2, again), stall(3, first, "NONE")]
+    sent: list[str] = []
+    _run(gh, tmp_path / "s.json", sent)
+    gh.comments.append(stall(4, end))
+    for minutes in (5, 10):
+        _run(gh, tmp_path / "s.json", sent, NOW + timedelta(minutes=minutes))
+    assert sent == [
+        "[정지] #1 title 1 status:blocked https://example.test/1",
+        "[정지 해소] #1 title 1 이슈를 종결했다 https://example.test/1",
+    ]

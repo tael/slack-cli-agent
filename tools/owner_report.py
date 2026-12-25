@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Report GitHub state: blocked issues to the owner's DM; other exceptions, triage results, three lines a day
-and finished epics to the board channel.
+"""Report GitHub state: blocked issues to the owner's DM; other exceptions, triage results, stalls, three lines
+a day and finished epics to the board channel.
 
     tools/owner_report.py [--dry-run] [--state FILE] [--gh-repo OWNER/NAME]
 
@@ -50,6 +50,10 @@ TRIAGE_MARK = re.compile(
     r"(?P<state>open|plan|done|split|ci|hold|moved) -->"
 )
 _TRIAGE_RESULT = "점검 결과: "
+# The comments tools/issue_stall.py leaves when it takes on a stall and once it is over.
+_STALL_MARK = re.compile(r"<!-- sca-stall(?:-end)?: [A-Za-z0-9._-]{4,64}(?: [0-9a-f]{12})? -->")
+STALL_RESULT = "정지: "
+STALL_END_RESULT = "정지 해소: "
 
 _POST = "body createdAt authorAssociation"
 _ISSUE = "number title url updatedAt authorAssociation labels(first: 30) { nodes { name } }"
@@ -248,10 +252,25 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
     return urgent, lines, {"blocked": blocked, "stale": stale, "eta": eta, "idle": idle}
 
 
-def triage_results(
+def tool_result(body: str) -> tuple[str, str, bool] | None:
+    """The tag and text to report from a tool's comment, and whether it is on a pull request."""
+    lines = body.splitlines()
+    if len(lines) < 2:
+        return None
+    if mark := TRIAGE_MARK.fullmatch(lines[0]):
+        if mark["state"] in ("done", "split") and lines[1].startswith(_TRIAGE_RESULT):
+            return "점검", lines[1].removeprefix(_TRIAGE_RESULT), mark["key"] != "issue"
+    elif _STALL_MARK.fullmatch(lines[0]):
+        for tag, prefix in (("정지", STALL_RESULT), ("정지 해소", STALL_END_RESULT)):
+            if lines[1].startswith(prefix):
+                return tag, lines[1].removeprefix(prefix), False
+    return None
+
+
+def tool_results(
     gh: Gh, repo: str, snapshot: Snapshot, state: State, now: datetime,
 ) -> tuple[list[str], State]:
-    """One line per finished triage comment. The comment list covers closed issues and pull requests too."""
+    """One line per finished triage or stall comment. The list covers closed issues and pull requests too."""
     last = state.get("triage", {})
     since = datetime.fromisoformat(last["since"]) if last else now - timedelta(hours=24)
     path = f"repos/{repo}/issues/comments?since={since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}&per_page=100"
@@ -260,16 +279,14 @@ def triage_results(
     sent = list(last.get("sent", []))
     lines = []
     for comment in (c for page in pages for c in page):
-        body = (comment["body"] or "").splitlines()
-        mark = TRIAGE_MARK.fullmatch(body[0]) if len(body) > 1 else None
-        if not mark or mark["state"] not in ("done", "split") or comment["id"] in sent:
+        if comment["author_association"] not in TRUSTED or comment["id"] in sent:
             continue
-        if comment["author_association"] not in TRUSTED or not body[1].startswith(_TRIAGE_RESULT):
+        if not (found := tool_result(comment["body"] or "")):
             continue
+        tag, text, on_pr = found
         number = int(comment["issue_url"].rsplit("/", 1)[1])
-        head = f"PR #{number}" if mark["key"] != "issue" else f"#{number}"
-        text = clean(body[1].removeprefix(_TRIAGE_RESULT), 200)
-        lines.append(f"[점검] {describe(known.get(number, {}), 80, text, head=head)}")
+        head = f"PR #{number}" if on_pr else f"#{number}"
+        lines.append(f"[{tag}] {describe(known.get(number, {}), 80, clean(text, 200), head=head)}")
         sent.append(comment["id"])
     # An hour of overlap, so a comment written during this call is not missed.
     return lines, {"since": (now - timedelta(hours=1)).isoformat(timespec="seconds"), "sent": sent}
@@ -390,7 +407,7 @@ def run(
     state["epics"] = known
     silent, sent["manager"] = silent_manager(heartbeat, state, now)
     lines += silent
-    results, sent["triage"] = triage_results(gh, repo, snapshot, state, now)
+    results, sent["triage"] = tool_results(gh, repo, snapshot, state, now)
     lines += results
 
     if dry_run:
