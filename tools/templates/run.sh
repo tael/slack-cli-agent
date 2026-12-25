@@ -58,25 +58,31 @@ SHUTDOWN_GRACE_SEC="${SHUTDOWN_GRACE_SEC:-345}"
 # shellcheck disable=SC2329  # runs through the trap below
 _shutdown() {
   kill -TERM "$CHILD" 2>/dev/null || return 0
-  ( sleep "$SHUTDOWN_GRACE_SEC"; kill -KILL "$CHILD" 2>/dev/null ) &
+  # One timer only: a repeated signal must not restart the grace or orphan an earlier timer.
+  [ -z "${KILLER:-}" ] || return 0
+  # One process with no children, so SIGKILL removes the whole timer at any moment. A
+  # subshell around sleep leaves the sleep behind when cleanup follows right after the fork.
+  perl -e 'select(undef, undef, undef, $ARGV[0]); kill "KILL", $ARGV[1]' \
+    "$SHUTDOWN_GRACE_SEC" "$CHILD" &
   KILLER=$!
 }
 trap _shutdown TERM INT HUP
 
 # Under set -e, a non-zero wait would end the shell at once and skip what follows.
 set +e
-wait "$CHILD"
-CODE=$?
-# If a trap woke wait, it returns 128+signal. Wait once more to get the child's real
-# exit code.
-if [ "$CODE" -gt 128 ]; then
+# A trapped signal ends wait early, any number of times. Keep waiting while the child
+# exists, then collect its real exit code.
+while kill -0 "$CHILD" 2>/dev/null; do
   wait "$CHILD" 2>/dev/null
-  CODE=$?
-fi
+done
+wait "$CHILD" 2>/dev/null
+CODE=$?
 # If the main process ended within the grace, reap the KILL waiter. Left alone it
 # lives on and could send KILL to an unrelated process that reused the pid.
 if [ -n "${KILLER:-}" ]; then
-  kill "$KILLER" 2>/dev/null
+  # KILL, not TERM: a TERM sent before the timer has exec'd can be lost.
+  kill -KILL "$KILLER" 2>/dev/null
+  wait "$KILLER" 2>/dev/null
 fi
 set -e
 

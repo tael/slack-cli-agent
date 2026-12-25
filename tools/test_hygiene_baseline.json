@@ -180,8 +180,8 @@
     "sleep": 2
   },
   "tests/unit/test_run_wrapper.py": {
-    "sleep": 3,
-    "subprocess": 11
+    "sleep": 2,
+    "subprocess": 10
   },
   "tests/unit/test_secure_input.py": {
     "subprocess": 1
