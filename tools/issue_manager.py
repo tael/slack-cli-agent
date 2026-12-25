@@ -39,7 +39,18 @@ import issue_waiting
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
 from issue_host import FetchFailed, GitWorkspace, child_record, private_file, read_record, single_instance, start_time
-from issue_pick import BLOCKED, PRIORITIES, abandonable, candidates, names, priority, wip_count
+from issue_pick import (
+    BLOCKED,
+    PRIORITIES,
+    abandonable,
+    candidates,
+    names,
+    overlap_note,
+    overlaps,
+    priority,
+    scope_files,
+    wip_count,
+)
 from issue_ports import Config, Deferred, Ports, Run
 from issue_prompt import PROMPT
 from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
@@ -346,7 +357,7 @@ class Manager:
             if front := self._take_stalled(issues, stalled, busy):
                 return front, 0
             return None, IDLE_SEC
-        for issue in candidates(issues, waiting, self._revivable(issues)):
+        for issue in self._apart_first(candidates(issues, waiting, self._revivable(issues)), issues, prs):
             number = issue["number"]
             if self._unsuited(issue) or self._awaits_deploy(number, self.ports.head()):
                 continue
@@ -367,6 +378,38 @@ class Manager:
         if front := self._take_stalled(issues, stalled, busy):
             return front, 0
         return None, IDLE_SEC
+
+    def _apart_first(
+        self, found: list[dict[str, Any]], issues: list[dict[str, Any]], prs: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Within one priority, issues that share no file with work in progress come first."""
+        files = self._changed_files(found, prs)
+        return sorted(found, key=lambda i: (priority(i), bool(overlaps(i, issues, prs, files))))
+
+    def _changed_files(self, wanted: list[dict[str, Any]], prs: list[dict[str, Any]]) -> dict[int, set[str]]:
+        """Empty when it cannot be read: overlap only orders the work and never stops it."""
+        if not prs or not any(scope_files(i["body"]) for i in wanted):
+            return {}
+        try:
+            return issue_prs.changed_files(self.ports.gh)
+        except (GhFailed, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+            log.warning("열린 PR 의 변경 파일을 읽지 못해 겹침 판정에서 뺀다: %s", exc)
+            return {}
+
+    def _overlap_notes(self, issue: dict[str, Any], prs: list[dict[str, Any]]) -> list[str]:
+        if not scope_files(issue["body"]):
+            return []
+        try:
+            issues = self.open_issues()
+        except (GhFailed, subprocess.TimeoutExpired, ValueError) as exc:
+            log.warning("진행 중인 이슈를 읽지 못해 겹침 판정에서 뺀다: %s", exc)
+            issues = []
+        found = overlaps(issue, issues, prs, self._changed_files([issue], prs))
+        if not found:
+            return []
+        shared = "; ".join(f"{who} ({', '.join(paths)})" for who, paths in found.items())
+        log.info("이슈 #%s 와 같은 파일을 고치는 작업: %s", issue["number"], shared)
+        return [overlap_note(found)]
 
     def _revivable(self, issues: list[dict[str, Any]]) -> set[int]:
         """Blocked issues whose latest word is the old failure-count block, not an owner request."""
@@ -547,6 +590,7 @@ class Manager:
         parts = [f"# 이슈 #{number}", issue.get("body") or ""]
         parts += [f"---\n{c['body']}" for c in self._comments(number)]
         parts += pr_notes(number, prs, self.ports.time())
+        parts += self._overlap_notes(issue, prs)
         if self._stall and self._stall[0] == number:
             parts.append(issue_stall.note(self._stall[1]))
         path = self.config.state_dir / "context" / f"issue-{number}.md"

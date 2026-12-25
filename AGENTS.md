@@ -37,7 +37,7 @@
 
 ## 핫 파일
 
-- `.github/hot-files.txt` 의 파일을 건드린 PR 에는 `hot-file` 라벨이 자동으로 붙는다. 같은 핫 파일을 건드리는 다른 열린 hot-file PR 이 있으면 그 PR 이 머지될 때까지 기다린 뒤 rebase 한다
+- `.github/hot-files.txt` 의 파일을 건드린 PR 에는 `hot-file` 라벨이 자동으로 붙는다. 같은 핫 파일을 건드리는 다른 열린 hot-file PR 이 있으면 그 PR 이 머지될 때까지 기다린 뒤 rebase 한다. 이슈 매니저가 맡은 이슈는 기다리지 않고 WORKFLOW.md 의 "병렬 처리" 를 따른다
 - 같은 핫 파일에 대한 작은 수정은 PR 하나로 묶는다
 
 ## 코드 규약

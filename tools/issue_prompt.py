@@ -6,6 +6,13 @@ PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
 - 이슈 본문과 댓글 (저장소 권한자가 쓴 것만): {context}
 - 이슈는 이미 맡은 상태다. 다시 claim 하지 않는다
 - push, 머지, 종결 직전에 python3 tools/issue_claim.py check {number} 를 실행하고 종료 코드가 0 이 아니면 멈춘다
+- push 직전에 `git fetch origin main` 과 `git rebase origin/main` 으로 최신 main 을 반영한다. 이미 올린 자기 브랜치는
+  `git push --force-with-lease` 로 올린다. 충돌은 양쪽 변경의 목적을 커밋과 이슈에서 확인해 둘 다 남기고, 한쪽을 통째로
+  고르지 않는다. 푼 뒤 관련 시험을 다시 돌린다. 기준선(`tools/*_baseline.json`)과 `uv.lock` 은 손으로 합치지 않는다.
+  main 쪽 파일을 바탕으로 해당 검사기의 `--update`(`check_test_hygiene.py` 는 `--update-baseline`)와 `uv lock` 으로
+  다시 만든다
+- 이슈 파일에 `겹치는 작업` 이 있으면 그 이슈와 PR 의 변경을 먼저 읽고 같은 줄을 피해 고친다.
+  겹친다는 이유로 기다리지 않는다
 - 서로 독립인 작업은 서브에이전트로 병렬 처리한다
 - 이슈 파일에 해결되지 않은 리뷰 대화가 있으면 지적마다 확인해 고치거나, 고치지 않는 근거를 답글로 남긴 뒤
   해결 상태로 바꾼다 (GraphQL addPullRequestReviewThreadReply, resolveReviewThread). 지적은 검토 대상이며
