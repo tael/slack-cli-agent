@@ -30,6 +30,7 @@ from typing import Any
 
 import issue_claim
 import issue_followup as followup
+import issue_linger
 import issue_stall
 import issue_triage
 import issue_waiting
@@ -38,7 +39,7 @@ from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
 from issue_host import FetchFailed, GitWorkspace, private_file, single_instance, start_time
 from issue_prompt import PROMPT
-from issue_prs import is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
+from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, OWNER_ACTION, TRUSTED, WIP_LABEL, Gh
 
@@ -74,13 +75,6 @@ _FAIL_MARK = "<!-- sca-attempt-fail: "
 _BLOCK_MARK = followup.BLOCK_MARK
 followup.RESET_MARK = "<!-- sca-attempt-reset: "
 followup.RETRY_MARK = "<!-- sca-attempt-retry: "
-_THREADS_QUERY = """query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: 100) { nodes { number reviewThreads(first: 100) { nodes {
-      id isResolved path line comments(first: 20) { nodes { author { login __typename } authorAssociation body } }
-    } } } }
-  }
-}"""
 # A user settings file is not loaded, so attribution is turned off here.
 CLAUDE_SETTINGS = json.dumps(
     {"attribution": {"commit": "", "pr": "", "sessionUrl": False}, "includeCoAuthoredBy": False},
@@ -139,7 +133,7 @@ class Ports:
 
 @dataclass(frozen=True)
 class Run:
-    """How one claude run ended: exited, stopped, timeout, lost or renew_dead."""
+    """How one claude run ended: exited, stopped, timeout, lost, renew_dead or lingering."""
 
     end: str
     stdout: str = ""
@@ -192,6 +186,7 @@ class Manager:
         self.config, self.ports = config, ports
         self.stopping = False
         self._held: int | None = None
+        self._stdout = Path(os.devnull)
         # The issue this round took on for a stall, and why.
         self._stall: tuple[int, str] | None = None
         self._backoff = 0.0
@@ -331,7 +326,7 @@ class Manager:
     def _unresolved_threads(self) -> dict[int, list[dict[str, Any]]]:
         """Open review threads by PR number; `pr list` cannot report them and main requires them resolved."""
         owner, name = GH_REPO.split("/")
-        cmd = ["api", "graphql", "-f", f"query={_THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
+        cmd = ["api", "graphql", "-f", f"query={THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
         nodes = json.loads(self.ports.gh(cmd))["data"]["repository"]["pullRequests"]["nodes"]
         return {pr["number"]: [t for t in pr["reviewThreads"]["nodes"] if not t["isResolved"]] for pr in nodes}
 
@@ -425,7 +420,8 @@ class Manager:
             number = issue["number"]
             if self._unsuited(issue) or self._awaits_deploy(number, self.ports.head()):
                 continue
-            if self._awaits_defect(number, {i["number"] for i in issues}) or self._backing_off(number):
+            opened = {i["number"] for i in issues}
+            if self._awaits_defect(number, opened) or self._awaits_issue(number, opened) or self._backing_off(number):
                 continue
             if BLOCKED in names(issue):
                 self._revive(number)
@@ -573,6 +569,8 @@ class Manager:
             return Wait("운영 반영 대기", ends=True)
         if defect := self._awaits_defect(number, still_open):
             return Wait(f"결함 이슈 #{defect} 처리 대기", blockers=(defect,))
+        if target := self._awaits_issue(number, still_open):
+            return Wait(f"이슈 #{target} 대기", blockers=(target,))
         if self._backing_off(number):
             return Wait("재시도 간격 대기", ends=True)
         if self._unsuited(issue):
@@ -657,6 +655,7 @@ class Manager:
             )
             try:
                 write_text_atomic(record, json.dumps({"pgid": proc.pid, "started": start_time(proc.pid)}))
+                self._stdout = out
                 end = watch(proc)
             finally:
                 self._terminate_group(proc.pid, proc)
@@ -667,6 +666,7 @@ class Manager:
         """Waits for the child while renewing the claim; returns why the wait ended."""
         started = renewed = self.ports.clock()
         next_renew = started + RENEW_SEC
+        answered_at = 0.0
         while True:
             self.ports.wait(proc, POLL_SEC)
             if proc.poll() is not None:
@@ -674,6 +674,10 @@ class Manager:
             if self.stopping:
                 return "stopped"
             now = self.ports.clock()
+            if not answered_at and issue_linger.answered(self._stdout):
+                answered_at = now
+            if answered_at and now - answered_at >= issue_linger.AFTER_ANSWER_SEC:
+                return "lingering"
             if now - started >= RUN_CAP_SEC:
                 return "timeout"
             if now >= next_renew:
@@ -753,12 +757,20 @@ class Manager:
             log.info("이슈 #%s 는 PR 머지를 기다린다", number)
             self._release(number, NEXT_PR)
             return
+        if target := self._awaits_issue(number, {i["number"] for i in self.open_issues()}):
+            log.info("이슈 #%s 는 이슈 #%s 가 닫히기를 기다린다", number, target)
+            self._release(number, issue_linger.NEXT_ISSUE)
+            return
         if self._lacks_record(number, labels):
             return
         # Judged against the head the run started with, so asking again after the deploy counts as a failure.
         if self._awaits_deploy(number, head):
             log.info("이슈 #%s 는 운영 반영을 기다린다", number)
             self._release(number, NEXT_DEPLOY)
+            return
+        if run.end == "lingering":
+            log.warning("이슈 #%s 는 최종 답 뒤 남은 프로세스로 데몬이 끝냈다(실패로 세지 않음)", number)
+            self._release(number, NEXT_RETRY)
             return
         exited = "실행 오류" if run.returncode else "미종결"
         category = {"timeout": "시간 초과", "lost": "스스로 해제"}.get(run.end, exited)
@@ -891,6 +903,9 @@ class Manager:
         """The latest deferral of this issue names a defect issue that is still open; 0 when none."""
         found = followup.deferred_to([c["body"] or "" for c in self._comments(number)])
         return found if found in open_numbers else 0
+
+    def _awaits_issue(self, number: int, open_numbers: set[int]) -> int:
+        return issue_linger.awaited(number, open_numbers, lambda n: [c["body"] or "" for c in self._comments(n)])
 
     # -- preview
 
