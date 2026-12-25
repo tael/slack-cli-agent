@@ -20,7 +20,7 @@ import issue_triage
 from issue_claim import GhFailed
 
 SHA = "a" * 40
-P2: dict[str, Any] = {"priority": "P2", "duplicate_of": None, "parts": []}
+P2: dict[str, Any] = {"priority": "P2", "duplicate_of": None, "parts": [], "manual": []}
 CLEAN = {"summary": "문제 없음", "findings": []}
 
 
@@ -117,6 +117,8 @@ class Hub:
             self.items[int(path.split("/")[-2])]["state"] = "closed"
         elif path.endswith("/sub_issues"):
             self.subs.setdefault(int(path.split("/")[-2]), []).append(int(values["sub_issue_id"]) // 10)
+        elif method == "POST" and path.endswith("/comments"):
+            self.say(int(path.split("/")[-2]), values["body"])
         elif method == "POST":
             number = max(self.items) + 1
             self.issue(number, values["labels[]"], title=values["title"], body=values["body"])
@@ -224,6 +226,30 @@ def test_a_duplicate_of_an_older_open_issue_is_closed(hub: Hub) -> None:
     triage(hub, Model({**P2, "duplicate_of": 1}))
     assert hub.items[2]["state"] == "closed" and hub.items[2]["state_reason"] == "duplicate"
     assert "#1 과 중복이라 종결" in hub.bodies(2)[0]
+
+
+HUMAN = [{"criterion": "사람이 표본을 라벨한다", "substitute": "고정 표본으로 시험한다"}]
+
+
+def test_a_human_only_criterion_gets_a_substitute_comment_and_the_body_stays(hub: Hub) -> None:
+    hub.issue(2)
+    model = Model({**P2, "manual": HUMAN})
+    triage(hub, model)
+    assert "사람이 직접 해야 끝나는 항목" in model.prompts[0]
+    [note] = [b for b in hub.bodies(2) if b.startswith(issue_triage.SUBSTITUTE_MARK)]
+    assert "사람이 표본을 라벨한다" in note and "고정 표본으로 시험한다" in note
+    assert hub.items[2]["body"] == "본문"
+
+
+def test_an_owner_only_reason_and_a_plain_issue_get_no_substitute(hub: Hub) -> None:
+    hub.issue(2, body="OS 권한 승인이 필요하다")
+    hub.issue(3)
+    triage(hub, Model({**P2, "manual": []}))
+    assert not any(b.startswith(issue_triage.SUBSTITUTE_MARK) for n in (2, 3) for b in hub.bodies(n))
+
+
+def test_split_prompt_forbids_human_only_criteria() -> None:
+    assert "사람이 직접 해야 끝나는 성공 기준은 쓰지 않는다" in issue_triage._SPLIT_PROMPT
 
 
 @pytest.mark.parametrize("number", [2, 3, 77])
