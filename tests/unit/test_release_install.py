@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from slack_cli_agent.release_install import (
     BotTarget,
     ReleaseSwitcher,
     discover_targets,
+    fetch_release,
     pick_assets,
     release_dir_name,
     resolve_commit_prefix,
@@ -319,12 +321,57 @@ def test_pick_assets_finds_wheel_and_constraints_whatever_github_renamed_them_to
             {"name": "slack_cli_agent-0.1.0.gbbbbbbbbbbbb-py3-none-any.whl", "browser_download_url": "https://example.test/w"},
         ]
     }
-    assert pick_assets(api) == ("https://example.test/w", "https://example.test/c")
+    assert pick_assets(api) == (
+        "slack_cli_agent-0.1.0.gbbbbbbbbbbbb-py3-none-any.whl",
+        "https://example.test/w",
+        "https://example.test/c",
+    )
 
 
 def test_pick_assets_rejects_a_release_missing_either_asset() -> None:
     with pytest.raises(AgentError, match="자산"):
         pick_assets({"assets": [{"name": "constraints.txt", "browser_download_url": "u"}]})
+
+
+def serve_release(monkeypatch: pytest.MonkeyPatch, wheel_name: str) -> None:
+    meta = {
+        "assets": [
+            {"name": "constraints.txt", "browser_download_url": "https://example.test/c"},
+            {"name": wheel_name, "browser_download_url": f"https://example.test/{wheel_name.replace('+', '%2B')}"},
+        ]
+    }
+
+    def urlopen(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        is_api = request.full_url.startswith("https://api.github.com/")
+        return io.BytesIO(json.dumps(meta).encode() if is_api else b"data")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+
+
+def test_fetch_release_saves_the_wheel_under_the_asset_name_not_the_encoded_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "slack_cli_agent-0.1.0+gbbbbbbbbbbbb-py3-none-any.whl"
+    serve_release(monkeypatch, name)
+
+    wheel, _ = fetch_release("owner/repo", NEW, tmp_path)
+
+    assert wheel == tmp_path / name
+    assert wheel.read_bytes() == b"data"
+
+
+@pytest.mark.parametrize("name", ["../escape.whl", "sub\\escape.whl"])
+def test_fetch_release_rejects_an_asset_name_with_a_path_separator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    serve_release(monkeypatch, name)
+    dest = tmp_path / "dest"
+
+    with pytest.raises(AgentError, match="경로 구분자"):
+        fetch_release("owner/repo", NEW, dest)
+
+    assert not (tmp_path / "escape.whl").exists()
+    assert not dest.exists()
 
 
 def test_discover_targets_keeps_only_bots_whose_services_launchd_has_loaded(tmp_path: Path) -> None:
