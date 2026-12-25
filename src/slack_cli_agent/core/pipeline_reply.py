@@ -196,7 +196,7 @@ class ReplyStage:
         reply it posts, yet that message is still queued as its own request.
         Running it posts the same answer a second time.
         """
-        if self._consumption is None or not self._consumption.covers(ctx.thread_ts, ctx.ts):
+        if self._consumption is None or not self._consumption.covers(ctx.channel, ctx.ts):
             return None
         log.info("앞 답에 이미 반영된 말이라 건너뛴다 : %s %s", ctx.channel, ctx.ts)
         self._audit.record(
@@ -224,7 +224,7 @@ class ReplyStage:
         if self._late_addendum is None:
             return body, None
         try:
-            addendum, addendum_ts = self._late_addendum.check(
+            addendum, absorbed = self._late_addendum.check(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope
             )
         except Exception as exc:  # noqa: BLE001 — a failed pre-send recheck must not discard the answer already produced
@@ -268,7 +268,7 @@ class ReplyStage:
             return body, None
 
         if self._consumption is not None:
-            self._consumption.mark(ctx.thread_ts, addendum_ts)
+            self._consumption.mark(ctx.channel, absorbed)
         return rerun.body, body
 
     def _rerun_mentioned_silence(

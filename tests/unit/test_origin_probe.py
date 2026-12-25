@@ -28,12 +28,12 @@ class LateOnce:
     def __init__(self, clock: list[float], jump: float) -> None:
         self.clock, self.jump, self.used = clock, jump, False
 
-    def check(self, channel: str, thread_ts: str, ts: str, scope: str) -> tuple[str, str]:
+    def check(self, channel: str, thread_ts: str, ts: str, scope: str) -> tuple[str, tuple[str, ...]]:
         self.clock[0] += self.jump
         if self.used:
-            return "", ""
+            return "", ()
         self.used = True
-        return "추가 질문", "1700000009.000100"
+        return "추가 질문", ("1700000009.000100",)
 
 
 def _run(tmp_path: Any, checker: Liveness, **kwargs: Any) -> tuple[Any, Any]:

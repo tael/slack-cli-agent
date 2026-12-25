@@ -234,7 +234,7 @@ class TestDecision:
         origin = "1797504282.650495"
         history = SimpleNamespace(read_thread=lambda *_, **__: [{"ts": origin, "text": "원 요청", "user": "UOWN"}])
         checker = make_checker(history)
-        assert checker.check("C1", origin, synthetic_ts(origin, 1)) == ("", None)
+        assert checker.check("C1", origin, synthetic_ts(origin, 1)) == ("", ())
 
     @pytest.mark.parametrize(
         ("kwargs", "reason"),
