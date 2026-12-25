@@ -205,8 +205,8 @@ def take_labels(gh: Gh, number: int, labels: set[str], who: Claimant) -> None:
         add.append(HOST_PREFIX + who.host)
     stale = (ASSIGNEE_PREFIX, HOST_PREFIX)
     drop = sorted(n for n in labels if n == "status:triage" or (n.startswith(stale) and n not in add))
-    edit = ["issue", "edit", str(number), "--repo", GH_REPO, "--add-assignee", "@me"]
-    edit += ["--add-label", ",".join(add)]
+    # No GitHub assignee: sessions share the owner's login, and the Slack app pings an assignee.
+    edit = ["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", ",".join(add)]
     gh(edit + (["--remove-label", ",".join(drop)] if drop else []))
 
 

@@ -120,7 +120,7 @@ def test_claim_marks_the_session_and_labels_the_worker() -> None:
     gh = FakeGh("status:triage", "P1")
     assert _claim(gh) == 0
     assert gh.labels == {"P1", "wip", "assignee:claude-code"}
-    assert gh.assignees == {"@me"}
+    assert gh.assignees == set()
     [comment] = gh.comments
     assert comment["body"].startswith("<!-- sca-claim: aaaaaaaa -->")
     assert "1111" not in comment["body"]
