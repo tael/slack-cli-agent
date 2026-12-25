@@ -526,12 +526,6 @@ class Manager:
                 return Wait(f"{BLOCKED}, 소유자 조치 대기", owner=True)
         return Wait(BLOCKED)
 
-    def _why_epic(self, number: int, issues: list[dict[str, Any]]) -> Wait:
-        parts = tuple(i["number"] for i in issues if (p := issue_triage.part_of(i)) and p[0] == number)
-        if not parts:
-            return Wait("남은 하위 이슈가 없는 epic")
-        return Wait(f"하위 이슈 {' '.join(f'#{n}' for n in parts)} 대기", blockers=parts)
-
     def _why_wip(self, held: issue_claim.Claim | None) -> Wait | None:
         """None when the lease ran out, so the rest of the reasons still apply."""
         if held is None:
@@ -540,6 +534,17 @@ class Manager:
             return Wait(f"진행 중 (세션 {held.sid}, 만료 없는 claim)", ends=True, state=held.body)
         if not issue_claim.expired(self.ports.gh, held):
             return Wait(f"진행 중 (세션 {held.sid})", ends=True, state=held.body)
+        return None
+
+    def _why_waits_on(self, issue: dict[str, Any], still_open: set[int]) -> Wait | None:
+        number = issue["number"]
+        part = issue_triage.part_of(issue)
+        if part and (first := tuple(sorted(part[2] & still_open))):
+            return Wait(f"선행 이슈 {' '.join(f'#{n}' for n in first)} 대기", blockers=first)
+        if defect := self._awaits_defect(number, still_open):
+            return Wait(f"결함 이슈 #{defect} 처리 대기", blockers=(defect,))
+        if target := self._awaits_issue(number, still_open):
+            return Wait(f"이슈 #{target} 대기", blockers=(target,))
         return None
 
     def _why_left(
@@ -551,7 +556,7 @@ class Manager:
         if BLOCKED in labels:
             return self._why_blocked(issue)
         if "epic" in labels:
-            return self._why_epic(number, issues)
+            return issue_waiting.epic_wait(number, issues)
         held = issue_claim.holder(self.ports.gh, number)
         wip = WIP_LABEL in labels
         if wip and (running := self._why_wip(held)):
@@ -561,16 +566,11 @@ class Manager:
         now = self.ports.time()
         if merging := [p["number"] for p in prs if number in linked_issues(p) and is_waiting(p, now)]:
             return Wait(f"PR #{merging[0]} 머지 대기", ends=True)
-        part = issue_triage.part_of(issue)
         still_open = {i["number"] for i in issues}
-        if part and (first := tuple(sorted(part[2] & still_open))):
-            return Wait(f"선행 이슈 {' '.join(f'#{n}' for n in first)} 대기", blockers=first)
+        if waiting := self._why_waits_on(issue, still_open):
+            return waiting
         if self._awaits_deploy(number, self.ports.head()):
             return Wait("운영 반영 대기", ends=True)
-        if defect := self._awaits_defect(number, still_open):
-            return Wait(f"결함 이슈 #{defect} 처리 대기", blockers=(defect,))
-        if target := self._awaits_issue(number, still_open):
-            return Wait(f"이슈 #{target} 대기", blockers=(target,))
         if self._backing_off(number):
             return Wait("재시도 간격 대기", ends=True)
         if self._unsuited(issue):

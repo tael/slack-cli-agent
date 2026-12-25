@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import signal
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -31,8 +30,16 @@ def test_a_child_left_after_the_final_answer_ends_the_run_without_a_failure(
     manager: im.Manager, repo: FakeRepo, world: World,
 ) -> None:
     issue = repo.add(1)
-    (world.fake / "hang").write_text('cat "$FAKE_DIR/stdout"\nexec sleep 100\n')
-    world.on_wait = lambda: time.sleep(0.01)
+    printed = world.fake / "printed"
+    (world.fake / "hang").write_text(f'cat "$FAKE_DIR/stdout"\ntouch "{printed}"\nexec sleep 100\n')
+
+    def until_printed() -> None:
+        for _ in range(1_000_000):
+            if printed.exists():
+                return
+            os.sched_yield()
+
+    world.on_wait = until_printed
     started = world.now
     manager.round()
     assert issue_linger.AFTER_ANSWER_SEC <= world.now - started < im.RUN_CAP_SEC
