@@ -9,13 +9,18 @@ Behaviour
   ``while``/``until``/``for`` loop whose body runs ``sleep``, or Python
   ``time.sleep``/``sleep`` inside a ``for``/``while`` loop.
 - Exempt ``run_in_background`` calls and commands detached with ``nohup`` --
-  they do not hold the turn open.
+  they do not hold the turn open. The counted-loop rule exempts only the
+  detached command itself, not a loop that runs before it.
+- Deny a counted loop (``seq``, ``{a..b}``, a list of numbers, Python
+  ``range``) whose iterations times sleep exceed LONG_SLEEP_SECONDS. A loop
+  over items paces its calls and is left alone.
 - Deny a foreground ``gh pr checks --watch`` or ``gh run watch``: they block
   until CI finishes, so the reason points to ``gh pr merge --auto`` instead.
 - Deny a foreground single ``sleep N`` (or Python ``time.sleep(N)``) of
   LONG_SLEEP_SECONDS or more, loop or not: it holds the turn open for the
   whole wait. A shorter sleep is left alone, and so is a short counted loop
-  (fewer than POLL_MIN_ITER iterations), which is a retry with backoff.
+  (fewer than POLL_MIN_ITER iterations and within the total above), which is
+  a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
   run by the command, so it is ignored.
 
@@ -44,6 +49,14 @@ SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(;
 PY_SLEEP = re.compile(r"\b(time\.)?sleep\s*\(")
 PY_WHILE = re.compile(r"(^|[\s;:])while\b", re.MULTILINE)
 PY_RANGE = re.compile(r"\bfor\s+\w+\s+in\s+range\(\s*(?:\d+\s*,\s*)?(\d+)")
+#: A shell loop over attempt numbers: the list, then the body up to ``done``.
+SHELL_COUNTED_LOOP = re.compile(
+    r"\bfor\s+\w+\s+in\s+(\$\(seq(?:\s+\d+){1,3}\)|\{\d+\.\.\d+\}|\d+(?:[ \t]+\d+)*)"
+    r"\s*(?:;|\n)\s*do\b(.*?)(?:;|\n|&)\s*done(?![.\w/-])",
+    re.DOTALL,
+)
+#: A command handed to nohup, with its quoted arguments and redirects.
+NOHUP_COMMAND = re.compile(r"""\bnohup\s(?:'[^']*'|"[^"]*"|\d?>&\d?|&>|[^'"\n;&|])*""")
 #: A short counted loop with a sleep is a retry with backoff, not a wait.
 POLL_MIN_ITER = 20
 #: Commands that only write a heredoc body to a file: the loop inside is
@@ -114,7 +127,49 @@ def is_long_sleep(command: str) -> bool:
     return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(command))
 
 
+def _iterations(spec: str) -> int:
+    numbers = [int(n) for n in re.findall(r"\d+", spec)]
+    if spec.startswith("{"):
+        return abs(numbers[1] - numbers[0]) + 1
+    if not spec.startswith("$("):
+        return len(numbers)
+    first = numbers[0] if len(numbers) > 1 else 1
+    step = numbers[1] if len(numbers) == 3 else 1
+    return max((numbers[-1] - first) // max(step, 1) + 1, 0)
+
+
+def _python_loop_waits(command: str) -> list[float]:
+    """Worst-case sleep of each ``range`` loop: its own line and the deeper-indented ones."""
+    waits = []
+    lines = command.split("\n")
+    for index, line in enumerate(lines):
+        match = PY_RANGE.search(line)
+        if not match:
+            continue
+        indent = len(line) - len(line.lstrip())
+        body = [line[match.end():]]
+        for following in lines[index + 1:]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            body.append(following)
+        pause = sum(float(n) for n in PY_LONG_SLEEP.findall("\n".join(body)))
+        waits.append(int(match.group(1)) * pause)
+    return waits
+
+
+def is_long_counted_wait(command: str) -> bool:
+    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    command = NOHUP_COMMAND.sub("", command)
+    waits = _python_loop_waits(command)
+    for spec, body in SHELL_COUNTED_LOOP.findall(command):
+        pause = sum(float(n) * SLEEP_UNITS[unit] for n, unit in SHELL_SLEEP.findall(body))
+        waits.append(_iterations(spec) * pause)
+    return any(wait > LONG_SLEEP_SECONDS for wait in waits)
+
+
 def is_sleep_poll(command: str) -> bool:
+    if is_long_counted_wait(command):
+        return True
     if DETACHED.search(command):
         return False
     command = hookkit.strip_heredocs(command, _runs_heredoc)

@@ -97,6 +97,32 @@ class TestSleepPollGuard:
                              self._bash("sleep 300; make", run_in_background=True))
         assert result is None
 
+    @pytest.mark.parametrize("command", [
+        "for i in $(seq 1 14); do [ -s done.txt ] && break; sleep 15; done; cat done.txt",
+        "for i in 1 2 3 4 5 6 7 8; do curl -s $U | grep -q ready && break; sleep 15; done",
+        "for i in $(seq 1 8); do sleep 10; curl -s $U | grep -q ready && break; done",
+        "gh pr view 3\nfor i in {1..5}; do sleep 25; if grep -q exit= a.log; then break; fi; done",
+        "for i in 1 2 3 4; do test -f done && break; sleep 1m; done",
+        "for i in $(seq 1 8); do [ -s d ] && break; sleep 15; done; nohup sh run.sh > o 2>&1 &",
+        "python3 -c 'import time\nfor i in range(8):\n    if ready(): break\n    time.sleep(15)'",
+    ])
+    def test_counted_loop_with_a_long_total_wait_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        assert result["hookSpecificOutput"]["permissionDecisionReason"].startswith(sleep_poll_guard.REASON)
+
+    @pytest.mark.parametrize("command", [
+        "for i in 1 2 3; do curl -s $U && break; sleep 9; done",
+        "for i in $(seq 1 10); do adb shell getprop x && break; sleep 2; done",
+        "for p in personal team; do python3 run.py $p; sleep 20; done",
+        "nohup sh -c 'for i in $(seq 1 8); do sleep 15; done' > o 2>&1 &",
+        "cat > w.sh <<'EOF'\nfor i in 1 2 3 4 5; do sleep 25; done\nEOF",
+        "for i in 1 2 3 4 5 6 7 8; do echo $i; done; sleep 5",
+    ])
+    def test_short_total_wait_or_item_pacing_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
+
     def test_non_bash_passes(self) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
                              {"tool_name": "Read", "tool_input": {"file_path": "/x"}})
