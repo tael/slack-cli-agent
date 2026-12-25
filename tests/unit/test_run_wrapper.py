@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -46,11 +47,35 @@ def _close_pipes(proc: subprocess.Popen[bytes]) -> None:
             pipe.close()
 
 
-def _until_created(path: Path, upper_bound_sec: float = 10) -> None:
+def _until(done: Callable[[], bool], failure: str, upper_bound_sec: float = 10) -> None:
     closing = time.monotonic() + upper_bound_sec
-    while not path.exists():
-        assert time.monotonic() < closing, f"{path} 가 {upper_bound_sec}초 안에 안 생겼다"
+    while not done():
+        assert time.monotonic() < closing, f"{upper_bound_sec}초 안에 {failure}"
         time.sleep(0.02)
+
+
+def _until_created(path: Path) -> None:
+    _until(path.exists, f"{path} 가 안 생겼다")
+
+
+def _until_trap_installed(bot_slot: Path) -> None:
+    """The wrapper installs its TERM trap a few lines after starting the child, with nothing to observe."""
+    _until_created(bot_slot / "불린인자.txt")
+    time.sleep(0.2)
+
+
+def _unused_grace() -> str:
+    """A grace value no other test process uses, so pgrep finds only this wrapper's timer."""
+    return f"300.{os.getpid()}"
+
+
+def _pids(pattern: str) -> list[str]:
+    found = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, check=False, timeout=5)
+    return found.stdout.split()
+
+
+def _timers(grace: str) -> list[str]:
+    return _pids(f"^perl -e .* {grace} [0-9]+$")
 
 
 def _wrapper(tmp_path: Path, bot_slot: Path) -> Path:
@@ -132,36 +157,25 @@ class TestSignalDelivery:
         holding the socket.
         """
         bot = _bot_slot(tmp_path, exit_code=0, delay_sec=30)
+        grace = _unused_grace()
         proc = subprocess.Popen(
             ["/bin/bash", str(_wrapper(tmp_path, bot)), "worker"],
-            env=dict(os.environ, HOME=str(tmp_path)),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            env=dict(os.environ, HOME=str(tmp_path), SHUTDOWN_GRACE_SEC=grace),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
-        # The wrapper installs its TERM trap a few lines after starting the child.
-        _until_created(bot / "불린인자.txt")
-        time.sleep(0.2)
+        _until_trap_installed(bot)
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)
-        _close_pipes(proc)
 
         # If the stand-in slept the full 30 seconds, the signal never arrived.
-        remaining = subprocess.run(
-            ["pgrep", "-f", str(bot / "venv" / "bin" / "slack-cli-agent")],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert remaining.returncode != 0, f"본체가 살아 있다 : {remaining.stdout}"
+        remaining = _pids(str(bot / "venv" / "bin" / "slack-cli-agent"))
+        assert not remaining, f"본체가 살아 있다 : {remaining}"
 
         # If the body ended within the grace period, the KILL-wait shell must end with it.
-        waiting_shell = subprocess.run(
-            ["pgrep", "-f", str(bot / "run.sh")],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert waiting_shell.returncode != 0, f"KILL 대기 셸이 남았다 : {waiting_shell.stdout}"
+        waiting_shell = _pids(str(bot / "run.sh"))
+        assert not waiting_shell, f"KILL 대기 셸이 남았다 : {waiting_shell}"
+        assert _timers(grace) == [], "KILL 타이머가 남았다"
 
     @pytest.mark.slow
     def test_main_body_ignoring_term_also_ends_after_grace(self, tmp_path: Path) -> None:
@@ -174,21 +188,60 @@ class TestSignalDelivery:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        # The wrapper installs its TERM trap a few lines after starting the child.
-        _until_created(bot / "불린인자.txt")
-        time.sleep(0.2)
+        _until_trap_installed(bot)
         proc.send_signal(signal.SIGTERM)
         # Grace 0.5s plus margin; if it does not end, this fails with TimeoutExpired.
         proc.wait(timeout=15)
         _close_pipes(proc)
 
-        remaining = subprocess.run(
-            ["pgrep", "-f", str(bot / "venv" / "bin" / "slack-cli-agent")],
-            capture_output=True,
-            text=True,
-            check=False,
+        remaining = _pids(str(bot / "venv" / "bin" / "slack-cli-agent"))
+        assert not remaining, f"본체가 살아 있다 : {remaining}"
+
+
+class TestRepeatedSignals:
+    """A second signal during shutdown interrupts `wait` again; the wrapper must still outlive the body."""
+
+    def test_waits_for_body_and_keeps_one_kill_timer(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=0)
+        cli = bot / "venv" / "bin" / "slack-cli-agent"
+        write_fake(
+            cli,
+            "#!/bin/bash\n"
+            f"trap 'echo TERM >> \"{bot}/signals.txt\"' TERM\n"
+            f'touch "{bot}/불린인자.txt"\n'
+            f'while [ ! -e "{bot}/release" ]; do sleep 0.02; done\n'
+            "exit 7\n",
         )
-        assert remaining.returncode != 0, f"본체가 살아 있다 : {remaining.stdout}"
+        grace = _unused_grace()
+        proc = subprocess.Popen(
+            ["/bin/bash", str(_wrapper(tmp_path, bot)), "worker"],
+            env=dict(os.environ, HOME=str(tmp_path), SHUTDOWN_GRACE_SEC=grace),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        try:
+            _until_trap_installed(bot)
+            for count in (1, 2, 3):
+                proc.send_signal(signal.SIGTERM)
+                log = bot / "signals.txt"
+                _until(
+                    lambda: log.exists() and log.read_text(encoding="utf-8").count("\n") >= count,  # noqa: B023
+                    f"본체가 신호를 {count}번 받지 못했다",
+                )
+            with pytest.raises(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.3)
+            assert len(_timers(grace)) == 1
+
+            (bot / "release").touch()
+            assert proc.wait(timeout=10) == 7
+            assert _timers(grace) == []
+        finally:
+            (bot / "release").touch()
+            proc.kill()
+            proc.wait(timeout=10)
+            for pid in _timers(grace):
+                os.kill(int(pid), signal.SIGKILL)
 
 
 class TestArgumentPassing:

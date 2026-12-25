@@ -14,7 +14,7 @@
     "tests/unit/test_pipeline_session_serial.py": 1,
     "tests/unit/test_plugin_hooks.py": 1,
     "tests/unit/test_restart_recovery.py": 1,
-    "tests/unit/test_run_wrapper.py": 2,
+    "tests/unit/test_run_wrapper.py": 1,
     "tests/unit/test_serial_read_guard.py": 1,
     "tests/unit/test_worker.py": 2
   },
@@ -49,7 +49,6 @@
     "tests/unit/test_profile_dir_tools.py": 2,
     "tests/unit/test_register_launchd.py": 1,
     "tests/unit/test_register_manifest_audit.py": 1,
-    "tests/unit/test_run_wrapper.py": 3,
     "tests/unit/test_source_state.py": 1,
     "tests/unit/test_supervisor_auto_apply.py": 1,
     "tests/unit/test_vendor_path_guard.py": 2,
