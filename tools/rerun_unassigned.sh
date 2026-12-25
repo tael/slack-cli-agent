@@ -18,6 +18,15 @@ AGGREGATE_JOB='all-green'
 
 say() { printf '[rerun] %s\n' "$*"; }
 
+# Opens the main failure issue when the run is a main push run with a failed job.
+report_main_failure() {
+  local branch default_branch
+  branch="$(jq -r '.head_branch // empty' <<<"$run")"
+  default_branch="$(jq -r '.repository.default_branch // "main"' <<<"$run")"
+  [ "$event" = push ] && [ "$branch" = "$default_branch" ] || return 0
+  "$(dirname "${BASH_SOURCE[0]}")/open_main_failure_issue.sh" "$run_id"
+}
+
 # True when every failed job of a main push run failed only on the time budget.
 # Any other failed assertion, collection error or non-failure conclusion disqualifies it.
 time_budget_only() {
@@ -78,6 +87,7 @@ if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
   if [ -n "$unassigned" ] && [ -z "$failed" ]; then
     printf '::warning title=러너 미배정 취소::%s 잡이 테스트 실패가 아닌 러너 미배정으로 취소됨 (run %s, 시도 %s)\n' "$unassigned" "$run_id" "$attempt"
   fi
+  report_main_failure
   exit 0
 fi
 
@@ -91,6 +101,7 @@ if [ "$other" -gt 0 ]; then
     exit 0
   fi
   say "run $run_id 에 성공·취소 말고 다른 결론의 잡이 있어 다시 돌리지 않는다"
+  report_main_failure
   exit 0
 fi
 

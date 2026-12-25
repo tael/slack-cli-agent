@@ -39,11 +39,13 @@ def write_fake_gh(
     annotations: dict[int, list[str]],
     latest_id: int,
     logs: dict[int, str] | None = None,
+    open_issues: list[dict[str, object]] | None = None,
 ) -> Path:
     payloads = {
         "run": run,
         "jobs": {"jobs": jobs},
         "latest": {"workflow_runs": [{"id": latest_id}]},
+        "issues": open_issues or [],
     }
     for job_id, messages in annotations.items():
         payloads[f"ann-{job_id}"] = [{"message": message} for message in messages]
@@ -56,6 +58,8 @@ def write_fake_gh(
         "#!/usr/bin/env bash\n"
         f'dir="{directory}"\n'
         'if [ "$1" = run ]; then echo "$*" >> "$dir/calls"; exit 0; fi\n'
+        'if [ "$1 $2" = "issue list" ]; then echo "$*" >> "$dir/calls"; cat "$dir/issues.json"; exit 0; fi\n'
+        'if [ "$1 $2" = "issue create" ]; then echo "$*" >> "$dir/calls"; exit 0; fi\n'
         '[ "$1" = api ] || { echo "unexpected: $*" >> "$dir/calls"; exit 1; }\n'
         'echo "api $2" >> "$dir/calls"\n'
         'case "$2" in\n'
@@ -289,7 +293,8 @@ def test_the_workflow_reacts_to_cancelled_tests_runs_with_write_access_to_action
     assert "types: [completed]" in text
     assert "github.event.workflow_run.conclusion == 'cancelled'" in text
     assert "github.event.workflow_run.conclusion == 'failure'" in text
-    assert "github.event.workflow_run.run_attempt < 3" in text
+    assert "issues: write" in text
+    assert "tools/open_main_failure_issue.sh" in text
     assert "actions: write" in text
     assert "tools/rerun_unassigned.sh ${{ github.event.workflow_run.id }}" in text
 
@@ -338,3 +343,59 @@ def test_a_time_budget_failure_is_not_rerun_past_the_attempt_cap(tmp_path: Path)
     result, calls = run_script(tmp_path, **over_budget_run(log, run_attempt=3))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "run rerun" not in calls
+
+
+ASSERTION_LOG = pytest_log("test_b.py::test_y - assert 1 == 2", summary="1 failed, 10 passed")
+
+
+def test_a_main_run_failing_past_the_attempt_cap_opens_one_issue(tmp_path: Path) -> None:
+    log = pytest_log(f"test_a.py::test_x - {OVER}", summary="1 failed, 10 passed")
+    result, calls = run_script(tmp_path, **over_budget_run(log, run_attempt=3))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+    assert calls.count("issue create") == 1
+    assert "--label P1" in calls
+
+
+def test_a_main_run_failing_for_another_reason_opens_an_issue_without_rerun(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **over_budget_run(ASSERTION_LOG))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+    assert calls.count("issue create") == 1
+
+
+def test_an_open_issue_with_the_same_cause_blocks_a_new_one(tmp_path: Path) -> None:
+    first, calls = run_script(tmp_path, **over_budget_run(ASSERTION_LOG))
+    assert first.returncode == 0
+    body = calls.split("--body", 1)[1]
+    marker = body.split("-->", 1)[0].split("<!--", 1)[1].strip()
+    (tmp_path / "calls").unlink()
+    fake = over_budget_run(ASSERTION_LOG)
+    fake["open_issues"] = [{"number": 7, "body": f"<!-- {marker} -->\nx"}]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "issue create" not in calls
+    assert "#7" in result.stdout
+
+
+def test_a_different_cause_still_opens_an_issue(tmp_path: Path) -> None:
+    fake = over_budget_run(ASSERTION_LOG)
+    fake["open_issues"] = [{"number": 7, "body": "<!-- sca-main-failure: 000000000000 -->"}]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("issue create") == 1
+
+
+def test_a_pull_request_failure_opens_no_issue(tmp_path: Path) -> None:
+    fake = over_budget_run(ASSERTION_LOG)
+    fake["run"] = a_run()
+    fake["jobs"] = [job(2, "failure")]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "issue create" not in calls
+
+
+def test_a_main_run_that_only_lost_its_runner_opens_no_issue(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(event="push", head_branch="main", run_attempt=3))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "issue create" not in calls
