@@ -84,8 +84,6 @@ def test_a_finished_run_removes_its_tmp(manager: im.Manager, tmp_path: Path) -> 
 def test_the_sweep_spares_the_tmp_a_live_run_uses(tmp_path: Path) -> None:
     mine = _leave_tmp(tmp_path, "issue-2-live")
     old = _leave_tmp(tmp_path, "issue-1-old")
-    record = tmp_path / "child.json"
-    record.write_text(json.dumps({"name": "issue-2-live"}))
-    issue_host.sweep_run_tmp(tmp_path, record, alive=True)
+    issue_host.sweep_run_tmp(tmp_path, {"issue-2-live"})
     assert mine.exists()
     assert not old.exists()

@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -39,21 +40,34 @@ def start_time(pid: int) -> str:
     return done.stdout.strip()
 
 
+def record_path(state_dir: Path, name: str) -> Path:
+    """Where one child run is noted while it lives, a file per run."""
+    path = state_dir / "children" / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def child_records(state_dir: Path) -> list[Path]:
+    """Every run noted as alive. child.json is the single record an earlier daemon wrote."""
+    single = state_dir / "child.json"
+    return [*([single] if single.exists() else []), *sorted((state_dir / "children").glob("*.json"))]
+
+
 def child_record(pid: int, name: str) -> dict[str, Any]:
-    """What child.json holds: the group, its start time and, for an issue run named issue-N-*, the issue."""
+    """What a run record holds: the group, its start time and, for an issue run named issue-N-*, the issue."""
     found = re.match(r"issue-(\d+)-", name)
     return {"pgid": pid, "started": start_time(pid), "issue": int(found[1]) if found else 0, "name": name}
 
 
 def read_record(record: Path) -> tuple[int, str, int]:
-    """The group, start time and issue in child.json; zeros when it is missing or malformed."""
+    """The group, start time and issue in a run record; zeros when it is missing or malformed."""
     try:
         found = json.loads(record.read_text(encoding="utf-8"))
         return int(found["pgid"]), str(found["started"]), int(found.get("issue", 0))
     except FileNotFoundError:
         return 0, "", 0
     except (ValueError, KeyError, TypeError):
-        log.warning("child.json 형식이 달라 지운다")
+        log.warning("%s 형식이 달라 지운다", record.name)
         return 0, "", 0
 
 
@@ -70,14 +84,18 @@ def finish_run(record: Path, tmp: Path) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-def sweep_run_tmp(state_dir: Path, record: Path, alive: bool) -> None:
-    """Removes every run's TMPDIR, except the one of the child in `record` when it still lives."""
+def run_name(record: Path) -> str:
+    """The run a record names; empty when it cannot be read."""
     try:
-        keep = str(json.loads(record.read_text(encoding="utf-8")).get("name", "")) if alive else ""
+        return str(json.loads(record.read_text(encoding="utf-8")).get("name", ""))
     except (OSError, ValueError, AttributeError):
-        keep = ""
+        return ""
+
+
+def sweep_run_tmp(state_dir: Path, keep: set[str]) -> None:
+    """Removes every run's TMPDIR except those of the runs named in `keep`, which still live."""
     for path in (state_dir / "tmp").glob("*"):
-        if path.name != keep:
+        if path.name not in keep:
             shutil.rmtree(path, ignore_errors=True)
 
 
@@ -186,6 +204,8 @@ class GitWorkspace:
     def __init__(self, checkout: Path, root: Path, gh: Callable[[list[str]], str] | None = None) -> None:
         self.checkout, self.root, self.gh = checkout, root, gh
         self._kept: dict[int, str] = {}
+        # Runs share one repository, and git refuses a second writer of its refs and worktree list.
+        self._lock = threading.Lock()
 
     def _git(self, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cmd = ["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", *args]
@@ -199,6 +219,10 @@ class GitWorkspace:
         return self._git(self.checkout, "rev-parse", "--verify", "-q", ref).returncode == 0
 
     def __call__(self, number: int, pr_branch: str) -> Path:
+        with self._lock:
+            return self._prepare(number, pr_branch)
+
+    def _prepare(self, number: int, pr_branch: str) -> Path:
         path = self.root / f"issue-{number}"
         branch = pr_branch or f"{BRANCH_PREFIX}{number}"
         if self._git(self.checkout, "fetch", "--prune", "origin").returncode:
@@ -256,6 +280,10 @@ class GitWorkspace:
 
     def sweep(self, open_numbers: set[int]) -> list[int]:
         """Removes the worktrees of issues no longer open whose work is on main or the remote; returns their numbers."""
+        with self._lock:
+            return self._sweep(open_numbers)
+
+    def _sweep(self, open_numbers: set[int]) -> list[int]:
         if not self.root.is_dir() or self._git(self.checkout, "fetch", "--prune", "origin").returncode:
             return []
         removed: list[int] = []
