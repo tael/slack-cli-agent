@@ -60,7 +60,7 @@ def failed_three_times(issue: Issue, sid: str) -> None:
 
 
 def parts_waiting_on_each_other(repo: FakeRepo) -> list[int]:
-    """#921 was left open for a check that its later part #924 makes, and #924 waits for #921 to close."""
+    """Two parts, each waiting for the other to close."""
     first = repo.add(921, "P1", "status:blocked", body="<!-- sca-part: 920/1 after= -->")
     first.say("구현은 머지됐다. 운영 확인은 #924 에서 한다.")
     failed_three_times(first, "im-other")
@@ -69,7 +69,7 @@ def parts_waiting_on_each_other(repo: FakeRepo) -> list[int]:
 
 
 def merge_wait_with_review_left(repo: FakeRepo) -> list[int]:
-    """#933 had an armed pull request with an open review thread, and its later part waits for it."""
+    """An armed pull request with an open review thread, and a later part waiting for its issue."""
     repo.add(933, "P1", body="<!-- sca-part: 932/1 after= -->")
     repo.add(934, "P1", body="<!-- sca-part: 932/2 after=933 -->")
     repo.prs.append(pr(933))
@@ -129,7 +129,7 @@ def test_the_same_merge_wait_judged_wrongly_again_is_taken_on_as_a_stall(
 def test_an_issue_failed_by_a_host_without_its_record_is_finished_by_the_host_that_has_it(
     manager: im.Manager, repo: FakeRepo, world: World,
 ) -> None:
-    """The state of #929: blocked after three runs on a host that has no record of the turn."""
+    """Blocked after three runs on a host that has no record of the turn."""
     issue = repo.add(929, "P1", "status:blocked", "host:box")
     issue.repo_labels.add("host:other")
     failed_three_times(issue, "im-box")
