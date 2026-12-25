@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any
 from issue_claim import GhFailed
 
 BRANCH_PREFIX = "im/issue-"
+HOOKS_DIR = ".beads/hooks"
 _GIB = 1024**3
 MIN_FREE_BYTES = 10 * _GIB
 log = logging.getLogger("issue_manager")
@@ -95,6 +97,16 @@ def checkout_contains(checkout: Path, head: str, commit: str) -> bool:
     return subprocess.run(cmd, capture_output=True, check=False, timeout=60).returncode == 0
 
 
+def ensure_hooks_path(checkout: Path) -> bool:
+    """Sets core.hooksPath to the tracked hooks when it is unset; returns whether it changed anything."""
+    cmd = ["git", "-C", str(checkout), "config", "--local", "core.hooksPath"]
+    if subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False).stdout.strip():
+        return False
+    subprocess.run([*cmd, HOOKS_DIR], capture_output=True, timeout=60, check=True)
+    log.warning("core.hooksPath 가 없어 %s 로 설정했다", HOOKS_DIR)
+    return True
+
+
 def free_bytes(path: Path) -> int:
     return shutil.disk_usage(path).free
 
@@ -107,6 +119,35 @@ def short_of_disk(free: int) -> bool:
     shown, needed = (size * 10 // _GIB / 10 for size in (free, MIN_FREE_BYTES))
     log.warning("남은 디스크 %.1fGiB 가 기준 %.1fGiB 보다 적어 새 이슈를 맡지 않는다", shown, needed)
     return True
+
+
+def terminate_group(
+    pgid: int, proc: subprocess.Popen[bytes] | None,
+    clock: Callable[[], float], sleep: Callable[[float], None], grace: float,
+) -> None:
+    """TERM, a grace period, then KILL, for everything the child started in its session."""
+
+    def alive() -> bool:
+        if proc:
+            proc.poll()
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
+
+    if not alive():
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGTERM)
+    deadline = clock() + grace
+    while alive() and clock() < deadline:
+        sleep(0.2)
+    if alive():
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, signal.SIGKILL)
+    if proc:
+        proc.wait(timeout=30)
 
 
 @contextlib.contextmanager
@@ -127,6 +168,14 @@ def sweep_quietly(sweep: Callable[[set[int]], object], open_numbers: Callable[[]
         sweep(open_numbers())
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, GhFailed):
         log.exception("작업 폴더 정리를 마치지 못했다")
+
+
+def guard_quietly(ensure: Callable[[], object]) -> None:
+    """A failed hooks setup never stops the issue work."""
+    try:
+        ensure()
+    except (OSError, subprocess.SubprocessError):
+        log.exception("core.hooksPath 를 설정하지 못했다")
 
 
 class GitWorkspace:

@@ -22,8 +22,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -36,14 +35,15 @@ import issue_linger
 import issue_stall
 import issue_triage
 import issue_waiting
-import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
 from issue_host import FetchFailed, GitWorkspace, child_record, private_file, read_record, single_instance, start_time
+from issue_pick import BLOCKED, PRIORITIES, abandonable, candidates, names, priority, wip_count
+from issue_ports import Config, Deferred, Ports, Run
 from issue_prompt import PROMPT
 from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
-from owner_report import GH_REPO, MANAGER_HEARTBEAT, OWNER_ACTION, TRUSTED, WIP_LABEL, Gh
+from owner_report import GH_REPO, MANAGER_HEARTBEAT, OWNER_ACTION, TRUSTED, WIP_LABEL
 
 from slack_cli_agent.core.oneshot_claude import claude_executable
 from slack_cli_agent.core.timezones import KST
@@ -51,6 +51,12 @@ from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.claude_limit_reset import reset_epoch
 from slack_cli_agent.engine.claude_result import result_event
 from slack_cli_agent.storage.atomic_file import write_text_atomic
+
+# Moved to issue_pick and issue_ports; tests and callers still read them here.
+__all__ = [
+    "BLOCKED", "PRIORITIES", "Config", "Deferred", "Manager", "Ports", "Run",
+    "abandonable", "candidates", "names", "priority", "wip_count",
+]
 
 RENEW_SEC = 600
 RENEW_RETRY_SEC = 60
@@ -68,8 +74,6 @@ STAMP_SEC = 60
 WIP_CAP = 5
 MAX_FAILURES = 3
 
-BLOCKED = "status:blocked"
-PRIORITIES = ("P1", "P2")
 _DEPLOY_MARK = re.compile(r"<!-- sca-after-deploy: #(\d+) -->")
 NEEDS_PREFIX = "needs-host:"
 _LACK_MARK = re.compile(r"<!-- sca-no-record: ([A-Za-z0-9-]+) -->")
@@ -94,95 +98,6 @@ NEXT_DEFECT = "결함 이슈가 닫히면 다시 맡는다"
 NEXT_BACKOFF = "재시도 간격이 지나면 다시 맡는다"
 NEXT_DEFERRED = "일시 장애가 풀리면 이어서 한다"
 log = logging.getLogger("issue_manager")
-
-
-class Deferred(Exception):
-    """A round that ends without counting against the issue: retry after `until`, else back off."""
-
-    def __init__(self, reason: str, until: float | None = None) -> None:
-        super().__init__(reason)
-        self.until = until
-
-
-@dataclass(frozen=True)
-class Config:
-    alias: str
-    checkout: Path
-    state_dir: Path
-    claude: str
-    env: Mapping[str, str]
-
-    @property
-    def sid(self) -> str:
-        return f"im-{self.alias}"
-
-
-@dataclass(frozen=True)
-class Ports:
-    """Everything outside the process that tests replace."""
-
-    gh: Gh
-    clock: Callable[[], float]
-    time: Callable[[], float]
-    sleep: Callable[[float], None]
-    wait: Callable[[subprocess.Popen[bytes], float], None]
-    head: Callable[[], str]
-    contains: Callable[[str, str], bool]
-    workspace: Callable[[int, str], Path]
-    jitter: Callable[[float], float]
-    triage: Callable[[outside_text.Ask, Callable[[], bool]], set[int]]
-    sweep: Callable[[set[int]], object] = lambda _open: None
-    free_bytes: Callable[[], int] = lambda: sys.maxsize
-
-
-@dataclass(frozen=True)
-class Run:
-    """How one claude run ended: exited, stopped, timeout, lost, renew_dead or lingering."""
-
-    end: str
-    stdout: str = ""
-    stderr: str = ""
-    returncode: int = 0
-
-
-def names(issue: Mapping[str, Any]) -> set[str]:
-    return {label["name"] for label in issue["labels"]}
-
-
-def wip_count(issues: list[dict[str, Any]]) -> int:
-    return sum(1 for i in issues if WIP_LABEL in names(i) and "epic" not in names(i))
-
-
-def priority(issue: Mapping[str, Any]) -> int:
-    found = names(issue)
-    return next((rank for rank, label in enumerate(PRIORITIES) if label in found), len(PRIORITIES))
-
-
-def candidates(
-    issues: list[dict[str, Any]], waiting: set[int], revivable: Collection[int] = (),
-) -> list[dict[str, Any]]:
-    """Issues that may be claimed, in the order to try them. `revivable` are blocked only by failure count."""
-    return _in_order([i for i in issues if WIP_LABEL not in names(i)], waiting, revivable)
-
-
-def abandonable(issues: list[dict[str, Any]], waiting: set[int], own_host: str) -> list[dict[str, Any]]:
-    """Issues another host holds, in the order to try taking them over.."""
-    held = [
-        i for i in issues
-        if WIP_LABEL in names(i) and any(n.startswith(HOST_PREFIX) and n != own_host for n in names(i))
-    ]
-    return _in_order(held, waiting)
-
-
-def _in_order(
-    issues: list[dict[str, Any]], waiting: set[int], revivable: Collection[int] = (),
-) -> list[dict[str, Any]]:
-    workable = [
-        i for i in issues
-        if i["author_association"] in TRUSTED and "epic" not in names(i) and i["number"] not in waiting
-        and (BLOCKED not in names(i) or i["number"] in revivable)
-    ]
-    return sorted(workable, key=lambda i: (priority(i), i["created_at"], i["number"]))
 
 
 class Manager:
@@ -264,6 +179,7 @@ class Manager:
     def _round(self) -> float:
         if not shutil.which(self.config.claude):
             raise Deferred("claude 실행 파일이 없다")
+        issue_host.guard_quietly(self.ports.ensure_hooks)
         issue_stall.settle(self._stalls_file, self.ports.gh, self.config.sid, self._comments, self.open_issues)
         issue_host.sweep_quietly(self.ports.sweep, lambda: {int(i["number"]) for i in self.open_issues()})
         issue = self._resume()
@@ -702,31 +618,6 @@ class Manager:
             if now - renewed >= RENEW_GIVE_UP_SEC:
                 return "renew_dead"
 
-    def _terminate_group(self, pgid: int, proc: subprocess.Popen[bytes] | None) -> None:
-        """TERM, a grace period, then KILL, for everything the child started in its session."""
-
-        def alive() -> bool:
-            if proc:
-                proc.poll()
-            try:
-                os.killpg(pgid, 0)
-            except (ProcessLookupError, PermissionError):
-                return False
-            return True
-
-        if not alive():
-            return
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(pgid, signal.SIGTERM)
-        deadline = self.ports.clock() + GRACE_SEC
-        while alive() and self.ports.clock() < deadline:
-            self.ports.sleep(0.2)
-        if alive():
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(pgid, signal.SIGKILL)
-        if proc:
-            proc.wait(timeout=30)
-
     def reap_orphan(self) -> int:
         """Ends a child a killed daemon left, guarding against a reused pid. Returns its issue, 0 if none."""
         record = self.config.state_dir / "child.json"
@@ -737,6 +628,9 @@ class Manager:
         issue_host.sweep_run_tmp(self.config.state_dir, record, alive=pgid > 1 and start_time(pgid) == started)
         record.unlink(missing_ok=True)
         return number
+
+    def _terminate_group(self, pgid: int, proc: subprocess.Popen[bytes] | None) -> None:
+        issue_host.terminate_group(pgid, proc, self.ports.clock, self.ports.sleep, GRACE_SEC)
 
     # -- judging
 
@@ -957,6 +851,7 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
         head=lambda: issue_host.checkout_head(checkout), contains=partial(issue_host.checkout_contains, checkout),
         workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees")), sweep=ws.sweep,
         free_bytes=lambda: issue_host.free_bytes(state_dir),
+        ensure_hooks=partial(issue_host.ensure_hooks_path, checkout),
         jitter=lambda limit: random.uniform(0, limit),
         triage=issue_triage.Triage(gh_or_fail, config.sid).run,
     )
