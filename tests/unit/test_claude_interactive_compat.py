@@ -41,6 +41,11 @@ GOLDEN_SETTINGS = {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/slow_subagent.py",
         }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/steering.py",
+        }, {
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",
+        }]}],
+        "PostToolUseFailure": [{"matcher": "*", "hooks": [{
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",
         }]}],
         "Stop": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py", "timeout": 600,

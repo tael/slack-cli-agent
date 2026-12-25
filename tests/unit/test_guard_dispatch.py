@@ -30,7 +30,7 @@ EXPECTED_ORDER = [
     "agent_schema_guard", "brief_guard",
     "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
-    "fetch_repeat_guard", "worker_wait_cap",
+    "fetch_repeat_guard", "worker_wait_cap", "circuit_guard",
 ]
 BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[7:13])
 
@@ -48,7 +48,7 @@ class TestSettings:
 
     def test_other_hook_items_stay_as_they_are(self) -> None:
         hooks = guard_hook_settings()["hooks"]
-        assert sorted(hooks) == ["PostToolUse", "PreToolUse", "Stop", "UserPromptSubmit"]
+        assert sorted(hooks) == ["PostToolUse", "PostToolUseFailure", "PreToolUse", "Stop", "UserPromptSubmit"]
         assert "parallel_nudge.py" in hooks["PostToolUse"][0]["hooks"][0]["command"]
         assert "finish_hook.py" in hooks["Stop"][0]["hooks"][0]["command"]
         assert "prompt_start.py" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]

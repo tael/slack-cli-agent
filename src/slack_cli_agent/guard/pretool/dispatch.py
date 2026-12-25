@@ -68,6 +68,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("fetch_repeat_guard", _PRETOOL + "fetch_repeat_guard", False),
     # Reads the worker's own transcript, so it runs last. A read-only worker past its wait cap is told to return.
     ("worker_wait_cap", _PRETOOL + "worker_wait_cap", False),
+    # Last: admitting a call here can mark it as the one probe of a cooled-down target.
+    ("circuit_guard", _PRETOOL + "circuit_guard", False),
 )
 
 

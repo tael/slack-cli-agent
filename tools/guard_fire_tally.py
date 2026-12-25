@@ -98,6 +98,7 @@ SUPPORT: tuple[str, ...] = (
     "main_direct.py",
     "steering.py",
     "query_route.py",
+    "tool_circuit.py",
     "pretool/__init__.py",
     "pretool/dispatch.py",
     "pretool/engine_hook.py",
@@ -126,6 +127,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "posttool/parallel_nudge.py": (Entry("parallel_nudge", NUDGE),),
     "posttool/output_cap.py": (_blind("output_cap", "PostToolUse hook with no log"),),
     "posttool/slow_subagent.py": (Entry("slow_subagent", SLOW, note="one row per subagent call over the limit"),),
+    "posttool/circuit_record.py": (_blind("circuit_record", "records state only; refusals are circuit_guard rows"),),
     "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
 }
 
