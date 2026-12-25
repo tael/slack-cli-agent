@@ -28,6 +28,8 @@ class Config:
     state_dir: Path
     claude: str
     env: Mapping[str, str]
+    # Issues run side by side.
+    runs: int = 1
 
     @property
     def sid(self) -> str:
@@ -51,6 +53,7 @@ class Ports:
     sweep: Callable[[set[int]], object] = lambda _open: None
     free_bytes: Callable[[], int] = lambda: sys.maxsize
     ensure_hooks: Callable[[], object] = lambda: None
+    available_memory: Callable[[], int | None] = lambda: None
 
 
 @dataclass(frozen=True)

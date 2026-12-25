@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -24,6 +25,9 @@ HOOKS_DIR = ".beads/hooks"
 _GIB = 1024**3
 # Room for one run: a venv with an empty cache, the worktree and the pytest temp dirs, with headroom.
 MIN_FREE_BYTES = 2 * _GIB
+# Room for one more run beside others: one run peaked at 2.9GB on a small host.
+MIN_AVAILABLE_BYTES = 3 * _GIB
+MEMINFO = Path("/proc/meminfo")
 log = logging.getLogger("issue_manager")
 
 
@@ -138,6 +142,29 @@ def short_of_disk(free: int) -> bool:
     # Rounded down, so a value just short of the limit never reads as the limit.
     shown, needed = (size * 10 // _GIB / 10 for size in (free, MIN_FREE_BYTES))
     log.warning("남은 디스크 %.1fGiB 가 기준 %.1fGiB 보다 적어 새 이슈를 맡지 않는다", shown, needed)
+    return True
+
+
+def available_memory(meminfo: Path = MEMINFO) -> int | None:
+    """Memory a new process could get without swapping; None when it cannot be read."""
+    try:
+        if sys.platform == "darwin":
+            cmd = ["sysctl", "-n", "hw.memsize", "kern.memorystatus_level"]
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True)
+            total, free_percent = (int(value) for value in done.stdout.split())
+            return total * free_percent // 100
+        lines = meminfo.read_text().splitlines()
+        return next((int(line.split()[1]) * 1024 for line in lines if line.startswith("MemAvailable:")), None)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def short_of_memory(available: int | None) -> bool:
+    """Says why in the log when there is too little memory for one more run. Unknown does not hold work back."""
+    if available is None or available >= MIN_AVAILABLE_BYTES:
+        return False
+    shown, needed = (size * 10 // _GIB / 10 for size in (available, MIN_AVAILABLE_BYTES))
+    log.warning("남은 메모리 %.1fGiB 가 기준 %.1fGiB 보다 적어 새 이슈를 맡지 않는다", shown, needed)
     return True
 
 

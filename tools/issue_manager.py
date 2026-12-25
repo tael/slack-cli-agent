@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Run one GitHub issue at a time through a fresh claude session, forever.
+"""Run GitHub issues, each through a fresh claude session, forever.
 
     tools/issue_manager.py [--dry-run] [--once] [--state-dir DIR]
 
 One round: check, resume an issue this host still holds, else look over what is new (issue_triage.py), pick
-and claim one, run claude while renewing the claim, judge the result from GitHub, rest. Needs SCA_HOST_ALIAS.
+and claim one, run claude while renewing the claim, judge the result from GitHub, rest. Up to SCA_CONCURRENT_RUNS
+claimed issues run side by side (issue_slots.py). Needs SCA_HOST_ALIAS.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import issue_followup as followup
 import issue_host
 import issue_linger
 import issue_prs
+import issue_slots
 import issue_stall
 import issue_triage
 import issue_waiting
@@ -56,6 +58,7 @@ from issue_prompt import PROMPT
 from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, OWNER_ACTION, TRUSTED, WIP_LABEL
+from pytest_workers import RUNS_ENV, concurrent_runs
 
 from slack_cli_agent.core.oneshot_claude import claude_executable
 from slack_cli_agent.core.timezones import KST
@@ -123,6 +126,8 @@ class Manager:
         self._running: dict[int, Unit] = {}
         # The issue the latest pick took on for a stall, and why.
         self._stall: tuple[int, str] | None = None
+        # Whether the latest pick was put off by a failure or a limit, not just empty.
+        self._put_off = False
         self._backoff = 0.0
         self._stamping = False
         self._stamped = float("-inf")
@@ -135,21 +140,12 @@ class Manager:
         self.stopping = True
 
     def serve(self) -> int:
-        """Loops until stopped, or until the checkout moves so that the supervisor starts the new code."""
         self._count_crash(self.reap_orphan())
-        started_at = self.ports.head()
         self._stamping = True
-        while not self.stopping:
-            try:
-                if self.ports.head() != started_at:
-                    log.info("체크아웃이 바뀌었다. 새 코드로 뜨도록 끝낸다")
-                    return 0
-                delay = self.round()
-            except Exception:
-                log.exception("회차 실패")
-                delay = self._next_backoff()
-            self._pause(delay)
-        return 0
+        return issue_slots.serve(issue_slots.Daemon(
+            self.config, self.ports, stopping=lambda: self.stopping, next_unit=self.next_unit,
+            run_unit=self.run_unit, backoff=self._next_backoff, stamp=self._stamp, put_off=lambda: self._put_off,
+        ))
 
     def _count_crash(self, numbers: list[int]) -> None:
         """A daemon that died with a run in flight counts as a failed attempt; a signal or a new checkout never does."""
@@ -160,15 +156,8 @@ class Manager:
             except (GhFailed, subprocess.TimeoutExpired):
                 log.exception("이슈 #%s 의 비정상 종료를 기록하지 못했다", number)
 
-    def _pause(self, seconds: float) -> None:
-        """Sleeps in slices, since a signal does not cut a sleep short."""
-        deadline = self.ports.clock() + seconds
-        while not self.stopping and (left := deadline - self.ports.clock()) > 0:
-            self._stamp()
-            self.ports.sleep(min(1.0, left))
-
     def _stamp(self) -> None:
-        """Written between runs only, so a run that outlasts the report's limit shows as silent."""
+        """Written while a slot is open, so runs that fill every slot past the report's limit show as silent."""
         now = self.ports.clock()
         if not self._stamping or now - self._stamped < STAMP_SEC:
             return
@@ -190,9 +179,14 @@ class Manager:
         self._stamped = float("-inf")
         self._stamp()
         self._stall = None
+        self._put_off = False
         try:
             issue, rest = self._next_issue()
         except _DEFERRALS as exc:
+            # A stop keeps every claim for the next start, also those of runs that have already ended.
+            if self.stopping:
+                return None, 0
+            self._put_off = True
             return None, self._postpone(exc, self._claims.copy() - set(self._running))
         if issue is None:
             return None, rest
@@ -375,7 +369,10 @@ class Manager:
         return None
 
     def _claim_next(self, busy: set[int]) -> tuple[dict[str, Any] | None, float]:
-        if issue_host.short_of_disk(self.ports.free_bytes()):
+        # Memory only gates a run beside others: a small host must still get its single run.
+        if issue_host.short_of_disk(self.ports.free_bytes()) or (
+            self._running and issue_host.short_of_memory(self.ports.available_memory())
+        ):
             return None, IDLE_SEC
         issues = self.open_issues()
         prs = self._open_prs()
@@ -655,6 +652,7 @@ class Manager:
         env = {k: v for k, v in self.config.env.items() if k not in _DROPPED_ENV}
         tmp = issue_host.run_tmp(self.config.state_dir, name)
         env |= {SESSION_ENV: self.config.sid, HOST_ENV: self.config.alias, "TMPDIR": str(tmp)}
+        env[RUNS_ENV] = str(self.config.runs)
         out, err = self._log_file(name, ".json"), self._log_file(name, ".err")
         record = issue_host.record_path(self.config.state_dir, name)
         with (
@@ -948,13 +946,13 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
     checkout = Path(__file__).resolve().parents[1]
     config = Config(
         alias=env.get(HOST_ENV, ""), checkout=checkout, state_dir=state_dir,
-        claude=claude_executable(None, env), env=env,
+        claude=claude_executable(None, env), env=env, runs=concurrent_runs(env),
     )
     ports = Ports(
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
         head=lambda: issue_host.checkout_head(checkout), contains=partial(issue_host.checkout_contains, checkout),
         workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees", gh_or_fail)), sweep=ws.sweep,
-        free_bytes=lambda: issue_host.free_bytes(state_dir),
+        free_bytes=lambda: issue_host.free_bytes(state_dir), available_memory=issue_host.available_memory,
         ensure_hooks=partial(issue_host.ensure_hooks_path, checkout),
         jitter=lambda limit: random.uniform(0, limit),
         triage=issue_triage.Triage(gh_or_fail, config.sid).run,
