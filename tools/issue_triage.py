@@ -35,6 +35,9 @@ MAX_DIFF_CHARS = 150_000
 MAX_PROMPT_CHARS = 300_000
 MAX_BODY_CHARS = 20_000
 ISSUE_KEY = "issue"
+DEPENDABOT = "dependabot[bot]"
+GATE = "all-green"
+FAILED_RUNS = frozenset({"failure", "cancelled", "timed_out", "action_required", "startup_failure"})
 WORKING, PLANNED, DONE, SPLIT = "open", "plan", "done", "split"
 
 _PART = re.compile(r"<!-- sca-part: (\d+)/(\d+) after=([\d,]*) -->")
@@ -121,6 +124,10 @@ class Target:
         return self.item["author_association"] in TRUSTED
 
     @property
+    def dependabot(self) -> bool:
+        return self.is_pr and (self.item.get("user") or {}).get("login") == DEPENDABOT
+
+    @property
     def labels(self) -> set[str]:
         return {label["name"] for label in self.item["labels"]}
 
@@ -146,9 +153,10 @@ def issue_targets(issues: list[Item]) -> list[Target]:
 
 
 def pr_targets(prs: list[Item]) -> list[Target]:
+    targets = [Target(p, p["head"]["sha"]) for p in prs if not p["draft"]]
     return [
-        Target(p, p["head"]["sha"]) for p in prs
-        if p["author_association"] not in TRUSTED and p["user"]["type"] != "Bot" and not p["draft"]
+        t for t in targets
+        if t.dependabot or (t.item["author_association"] not in TRUSTED and t.item["user"]["type"] != "Bot")
     ]
 
 
@@ -260,6 +268,9 @@ class Triage:
         if (marks and marks[0].state in (DONE, SPLIT)) or (not marks and EPIC in target.labels):
             self._finished.add(key)
             return True
+        verdict = self._dependabot_verdict(target) if target.dependabot else None
+        if target.dependabot and verdict is None:
+            return True
         mark = self._take(target, marks)
         if mark is None:
             return False
@@ -269,6 +280,9 @@ class Triage:
         self._tries[key] += 1
         if self._tries[key] > MAX_TRIES:
             self._finish(target, mark, *self._failure(target))
+            return True
+        if verdict:
+            self._dependabot(target, mark, verdict)
             return True
         prompt, schema = self._question(target, issues)
         try:
@@ -329,6 +343,58 @@ class Triage:
 
     def _failure(self, target: Target) -> tuple[str]:
         return ("자동 리뷰를 하지 못함, 직접 확인 필요" if target.is_pr else "점검 실패, 기존 순서대로 처리",)
+
+    # -- Dependabot: no model, decided from the checks
+
+    def _dependabot_verdict(self, target: Target) -> tuple[str, str] | None:
+        """("merge", "") or ("fix", cause); None while the checks or the merge state are still unknown."""
+        pr = json.loads(self.gh(["api", f"{_REPO}/pulls/{target.number}"]))
+        if pr["mergeable"] is False:
+            return "fix", "충돌"
+        path = f"{_REPO}/commits/{target.key}/check-runs?check_name={GATE}&per_page=100"
+        runs = json.loads(self.gh(["api", path]))["check_runs"]
+        if not runs or any(r["status"] != "completed" for r in runs):
+            return None
+        if any(r["conclusion"] in FAILED_RUNS for r in runs):
+            return "fix", f"{GATE} 검사 실패"
+        if pr["mergeable"] and all(r["conclusion"] == "success" for r in runs):
+            return "merge", ""
+        return None
+
+    def _dependabot(self, target: Target, mark: Mark, verdict: tuple[str, str]) -> None:
+        action, cause = verdict
+        self._confirm(target, mark)
+        if action == "merge":
+            try:
+                fields = ("-f", f"sha={target.key}", "-f", "merge_method=rebase")
+                self._write("PUT", f"pulls/{target.number}/merge", *fields)
+            except GhFailed:
+                self._confirm(target, mark)
+                if self._tries[(target.number, target.key)] < MAX_TRIES:
+                    raise
+                action, cause = "fix", "머지 거부"
+            else:
+                self._finish(target, mark, "Dependabot PR 을 머지함")
+                return
+        self._finish(target, mark, self._fix_issue(target, cause))
+
+    def _fix_issue(self, target: Target, cause: str) -> str:
+        """One fix issue per pull request while it is open; a rerun after a cut-off finds it by its marker."""
+        tag = f"<!-- sca-dependabot: {target.number} -->"
+        for issue in self._issues("state=open"):
+            if issue["body"] and issue["body"].startswith(tag) and issue["author_association"] in TRUSTED:
+                return f"Dependabot PR 이 머지되지 않는 원인({cause}), 수정 이슈 #{issue['number']} 가 이미 있음"
+        body = (
+            f"{tag}\n목적: Dependabot PR #{target.number} 이 머지되지 못하는 원인({cause})을 고쳐 머지되게 한다.\n\n"
+            f"성공 기준(DoD):\n- PR #{target.number} 의 `{GATE}` 가 통과하고 충돌이 없다.\n"
+            "- 원인이 이 저장소의 코드·시험·설정이면 그것을 고치고, 의존성 쪽이면 필요한 최소 변경만 한다.\n\n"
+            f"예상 범위: PR #{target.number} 의 검사 로그(`gh pr checks {target.number}`)에서 원인을 확인한 뒤 정한다."
+        )
+        issue_claim.ensure_label(self.gh, "P2", "이슈 우선순위")
+        title = f"Dependabot PR #{target.number} 머지 막힘 해결 ({cause})"
+        fields = ("-f", f"title={title}", "-f", f"body={body}", "-f", "labels[]=P2")
+        made = json.loads(self._write("POST", "issues", *fields))
+        return f"Dependabot PR 이 머지되지 않는 원인({cause}), 수정 이슈 #{made['number']} 를 만듦"
 
     # -- what the model reads
 

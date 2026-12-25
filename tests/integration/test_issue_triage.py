@@ -36,6 +36,8 @@ class Hub:
         self.fail: Callable[[str], bool] = lambda text: False
         self.before_comment: Callable[[], None] | None = None
         self.next_comment = 1000
+        self.runs: dict[str, list[dict[str, str]]] = {}
+        self.merged: list[tuple[int, str]] = []
 
     def issue(self, number: int, *labels: str, author: str = "OWNER", title: str = "", body: str = "본문") -> None:
         self.items[number] = {
@@ -50,6 +52,13 @@ class Hub:
             "pull_request": {}, "draft": draft, "user": {"type": kind},
             "head": {"sha": SHA}, "base": {"sha": "b" * 40},
         }
+
+    def bump(self, number: int, conclusion: str | None = "success", mergeable: bool | None = True) -> None:
+        self.pr(number, author="NONE", kind="Bot")
+        self.items[number]["user"]["login"] = issue_triage.DEPENDABOT
+        self.items[number]["mergeable"] = mergeable
+        done = {"status": "completed", "conclusion": conclusion} if conclusion else {"status": "in_progress"}
+        self.runs[SHA] = [done]
 
     def say(self, number: int, body: str, author: str = "OWNER") -> None:
         self.next_comment += 1
@@ -95,6 +104,11 @@ class Hub:
                 held.remove(comment)
             else:
                 comment.update(body=values["body"], updated_at=self.now.isoformat())
+        elif method == "PUT":
+            if values["sha"] != self.items[int(path.split("/")[-2])]["head"]["sha"]:
+                raise GhFailed("HTTP 409")
+            self.merged.append((int(path.split("/")[-2]), values["merge_method"]))
+            self.items[int(path.split("/")[-2])]["state"] = "closed"
         elif path.endswith("/sub_issues"):
             self.subs.setdefault(int(path.split("/")[-2]), []).append(int(values["sub_issue_id"]) // 10)
         elif method == "POST":
@@ -113,6 +127,8 @@ class Hub:
             return self.diff
         if "/contents/" in path:
             return "변경 전 내용"
+        if "/check-runs" in path:
+            return json.dumps({"check_runs": self.runs.get(path.split("/commits/")[1].split("/")[0], [])})
         if "--paginate" not in cmd:
             return json.dumps(self.items[int(path.rsplit("/", 1)[1])])
         items = [i for i in self.items.values() if i["state"] == "open" or "state=all" in path]
@@ -365,3 +381,63 @@ def test_an_outsider_cannot_hold_an_issue_back(hub: Hub) -> None:
     hub.issue(1)
     hub.issue(2, author="NONE", body="<!-- sca-part: 1/2 after=1 -->")
     assert issue_triage.held_back(list(hub.items.values())) == set()
+
+
+def fix_issues(hub: Hub) -> list[dict[str, Any]]:
+    return [i for i in hub.items.values() if (i["body"] or "").startswith("<!-- sca-dependabot:")]
+
+
+def test_a_green_dependabot_pr_is_merged_once_at_the_checked_head(hub: Hub) -> None:
+    hub.bump(5)
+    triage(hub, Model())
+    triage(hub, Model())
+    assert hub.merged == [(5, "rebase")]
+    [body] = hub.bodies(5)
+    assert body.splitlines()[1] == "점검 결과: Dependabot PR 을 머지함"
+
+
+@pytest.mark.parametrize(("conclusion", "mergeable"), [(None, True), ("success", None)])
+def test_a_dependabot_pr_still_being_checked_is_left_alone(
+    hub: Hub, conclusion: str | None, mergeable: bool | None,
+) -> None:
+    hub.bump(5, conclusion, mergeable)
+    triage(hub, Model())
+    assert hub.merged == [] and hub.bodies(5) == [] and not fix_issues(hub)
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "mergeable", "cause"), [("failure", True, "all-green"), ("success", False, "충돌")],
+)
+def test_a_failing_or_conflicting_dependabot_pr_gets_one_fix_issue(
+    hub: Hub, conclusion: str, mergeable: bool, cause: str,
+) -> None:
+    hub.bump(5, conclusion, mergeable)
+    triage(hub, Model())
+    triage(hub, Model())
+    [issue] = fix_issues(hub)
+    assert hub.merged == [] and "P2" in hub.labels(issue["number"]) and cause in issue["title"]
+    assert issue["number"] in {int(n) for n in re.findall(r"#(\d+) ", hub.bodies(5)[0])}
+
+
+def test_a_fix_issue_made_before_a_cut_off_is_not_made_again(hub: Hub) -> None:
+    hub.bump(5, "failure")
+    triage(hub, Model())
+    hub.comments[5].clear()
+    triage(hub, Model())
+    assert len(fix_issues(hub)) == 1 and "이미 있음" in hub.bodies(5)[0]
+
+
+def test_a_head_that_moved_before_the_merge_is_not_merged(hub: Hub) -> None:
+    hub.bump(5)
+    hub.before_comment = lambda: hub.items[5]["head"].update(sha="c" * 40)
+    triage(hub, Model())
+    assert hub.merged == []
+
+
+def test_a_refused_merge_is_retried_then_handed_to_a_fix_issue(hub: Hub) -> None:
+    hub.bump(5)
+    hub.fail = lambda text: "/merge" in text
+    runner = issue_triage.Triage(hub, "im-box")
+    for _ in range(issue_triage.MAX_TRIES):
+        runner.run(Model(), lambda: False)
+    assert hub.merged == [] and len(fix_issues(hub)) == 1
