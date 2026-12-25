@@ -333,9 +333,21 @@ class TestFinishedGenerationCleanup:
 
     def test_finished_generation_past_retention_is_deleted(self, ledger, clock):
         self.one_generation(ledger, clock, 1000.0)
+        self.one_generation(ledger, clock, 1500.0)
+        self.one_generation(ledger, clock, 3000.0)
         erased_count = ledger.purge_done(older_than=2000.0)
-        assert erased_count == 1
-        assert ledger.reconnect_timestamps() == ()
+        assert erased_count == 2
+        assert ledger.reconnect_timestamps() == (3000.0,)
+
+    def test_latest_generation_survives_purge_and_keeps_gap(self, ledger, clock):
+        day = 86400.0
+        self.one_generation(ledger, clock, 1000.0)
+        clock.now = 1000.0 + 10 * day
+        assert ledger.purge_done(older_than=clock.now - 7 * day) == 0
+        ledger.note_alive()
+        clock.now += 3600.0
+        epoch = ledger.record_connection(ConnectionKind.RECONNECT)
+        assert epoch.connected_at - epoch.gap_started_at == 3600.0
 
     def test_generation_within_retention_is_kept(self, ledger, clock):
         self.one_generation(ledger, clock, 3000.0)

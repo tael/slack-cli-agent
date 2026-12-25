@@ -150,9 +150,13 @@ class SqliteConnectionEpochs(SqliteRepository, ConnectionEpochRecorder, CatchupT
         )
 
     def purge_done(self, older_than: float) -> int:
-        """Drops closed epochs so the ledger doesn't grow without bound."""
+        """Drops closed epochs so the ledger doesn't grow without bound.
+
+        The latest epoch stays: it holds the last-alive time the next gap starts from.
+        """
         cur = self._execute(
-            "DELETE FROM connection_epochs WHERE state = ? AND completed_at < ?",
+            "DELETE FROM connection_epochs WHERE state = ? AND completed_at < ?"
+            " AND generation < (SELECT MAX(generation) FROM connection_epochs)",
             (DONE, older_than),
         )
         return cur.rowcount or 0
