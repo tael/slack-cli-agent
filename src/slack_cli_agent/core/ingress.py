@@ -255,7 +255,7 @@ class IngressService:
             if self._dedup.already_seen_event(ctx.channel, ctx.ts):
                 return
             # Ahead of admin dispatch, so a third party cannot run commands either.
-            if not self._access.allows(ctx.channel, ctx.user):
+            if not self._access.allows(ctx.channel, ctx.user, ctx.bot_id):
                 if mentioned and not event.get("bot_id"):
                     self._access.call_owner(ctx.channel, ctx.user, ctx.thread_ts, "mention")
                 elif self._answers_refused_dm(ctx, event):
