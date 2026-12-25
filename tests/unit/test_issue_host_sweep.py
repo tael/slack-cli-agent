@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,9 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from issue_host import GitWorkspace
 
 
+@pytest.fixture(autouse=True)
+def identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
+
+
 def git(cwd: Path, *args: str) -> str:
-    cmd = ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+    done = GitWorkspace(cwd, cwd)._git(cwd, *args)
+    done.check_returncode()
+    return done.stdout.strip()
 
 
 def commit(cwd: Path, name: str) -> None:
