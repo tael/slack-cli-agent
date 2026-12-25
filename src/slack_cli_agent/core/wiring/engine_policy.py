@@ -43,7 +43,7 @@ class EnginePolicyWiring:
         app = self._app
         primary = app._registry.create(app._profile.primary_engine.type, app._profile, app._settings)
         fallback_spec = app._profile.fallback_engine
-        runner = self.runner()
+        runner = rotating_runner(self.runner(), primary, app._profile)
         notify = app._notify_owner if app._profile.owner_user_id else None
         if fallback_spec is None:
             app._invoker = DirectInvoker(runner, primary, notify=notify)
@@ -53,7 +53,7 @@ class EnginePolicyWiring:
             primary,
             secondary,
             EngineSwitcher(app._profile.paths.engine_state),
-            rotating_runner(runner, primary, app._profile),
+            runner,
             # With no owner configured only the notice is skipped; the switch still happens.
             notify=notify,
         )

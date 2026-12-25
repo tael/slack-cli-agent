@@ -6,11 +6,12 @@ import dataclasses
 import logging
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from ..session.manager import AUTH_FAILURE_REASON
 from .base import CallOrigin, Engine, EngineRequest, EngineResponse
+from .claude_limit_reset import ALL_ACCOUNTS_KEY, RESET_KEY
 
 if TYPE_CHECKING:
     from .runner import FallbackEngine
@@ -57,7 +58,7 @@ class EngineRunPort(Protocol):
 DIRECT_AUTH_FAILURE_REPLY = "엔진 로그인이 풀려 이 요청을 처리하지 못했습니다. 관리자에게 알렸습니다."
 
 #: Interval that keeps a DM from going out for every request that arrives
-#: while the login is expired.
+#: while the login is expired, or while a limit names no reset time.
 DIRECT_AUTH_NOTIFY_INTERVAL_SEC = 3600.0
 
 
@@ -77,6 +78,7 @@ class DirectInvoker(EngineInvoker):
         self._notify = notify
         self._clock = clock
         self._last_auth_notice = float("-inf")
+        self._limit_quiet_until = float("-inf")
 
     def invoke(self, request: EngineRequest,
                origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
@@ -86,6 +88,7 @@ class DirectInvoker(EngineInvoker):
         # something that is not a response passes through unchanged.
         if not isinstance(response, EngineResponse) or response.ok:
             return response
+        self._notify_exhausted_accounts(response)
         note = self._engine.detect_auth_failure(response)
         if note is None:
             return response
@@ -111,6 +114,17 @@ class DirectInvoker(EngineInvoker):
         turn_account = getattr(self._runner, "turn_account", None)
         return turn_account() if turn_account is not None else None
 
+    def _notify_exhausted_accounts(self, response: EngineResponse) -> None:
+        """One notice per outage: silent until the reset it named, or for an hour when none was named."""
+        limit = response.raw.get("usage_limit")
+        if self._notify is None or not isinstance(limit, Mapping) or not limit.get(ALL_ACCOUNTS_KEY):
+            return
+        now = self._clock()
+        if now < self._limit_quiet_until:
+            return
+        self._limit_quiet_until = limit.get(RESET_KEY) or now + DIRECT_AUTH_NOTIFY_INTERVAL_SEC
+        self._send(f"*{self._engine.name} 계정이 모두 사용 한도에 걸렸습니다*\n\n- {limit.get('detail', '')}")
+
     def _notify_auth_failure(self, note: str) -> None:
         if self._notify is None:
             return
@@ -118,10 +132,15 @@ class DirectInvoker(EngineInvoker):
         if now - self._last_auth_notice < DIRECT_AUTH_NOTIFY_INTERVAL_SEC:
             return
         self._last_auth_notice = now
+        self._send(f"*{self._engine.name} 로그인이 풀렸습니다*\n\n- {note}")
+
+    def _send(self, body: str) -> None:
+        if self._notify is None:
+            return
         try:
-            self._notify(f"*{self._engine.name} 로그인이 풀렸습니다*\n\n- {note}")
+            self._notify(body)
         except Exception:  # a failed notice must not end the request
-            log.exception("로그인 풀림 알림에 실패했다")
+            log.exception("소유자 알림에 실패했다")
 
 
 class FallbackInvoker(EngineInvoker):

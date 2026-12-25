@@ -63,7 +63,7 @@ from pytest_workers import RUNS_ENV, concurrent_runs
 from slack_cli_agent.core.oneshot_claude import claude_executable
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.engine.claude import ClaudeEngine
-from slack_cli_agent.engine.claude_limit_reset import reset_epoch
+from slack_cli_agent.engine.claude_limit_reset import MAX_COOLDOWN_SEC, reset_epoch
 from slack_cli_agent.engine.claude_result import result_event
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
@@ -802,7 +802,12 @@ class Manager:
         engine = ClaudeEngine(unused, unused)
         response = engine.parse(run.stdout, run.stderr, run.returncode)
         if limit := engine.detect_usage_limit(response):
-            raise Deferred("claude 사용 한도", reset_epoch(limit.detail, self.ports.time()))
+            now = self.ports.time()
+            reset = reset_epoch(limit.detail, now)
+            # A weekly reset days away would sleep through an account swap made by hand.
+            if reset is not None and reset - now > MAX_COOLDOWN_SEC:
+                reset = None
+            raise Deferred("claude 사용 한도", reset)
         if engine.detect_auth_failure(response):
             raise Deferred("claude 로그인 실패")
 

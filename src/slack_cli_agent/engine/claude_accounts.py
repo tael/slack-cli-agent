@@ -14,14 +14,16 @@ import logging
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ..config.profile import Profile
+from ..core.timezones import KST
 from ..storage.atomic_file import write_text_atomic
 from ..storage.json_file import read_json_mapping
-from .base import Engine, EngineRequest, EngineResponse
-from .claude_limit_reset import MAX_COOLDOWN_SEC, reset_epoch
+from .base import Engine, EngineRequest, EngineResponse, UsageLimit, usage_limit_notice
+from .claude_limit_reset import ALL_ACCOUNTS_KEY, MAX_COOLDOWN_SEC, RESET_KEY, reset_epoch
 from .environment import ACCOUNT_PIN_ENV, STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
 from .transcript import ClaudeTranscriptReader
@@ -61,6 +63,7 @@ class ClaudeAccountRotation:
         self._interval = return_interval_sec
         self._clock = clock
         self._cooldown_path = state_path.with_name("claude_account_cooldowns.json")
+        self._reset_path = state_path.with_name("claude_account_resets.json")
 
     def current(self) -> str:
         """The configured account the file names; anything else counts as the first."""
@@ -74,14 +77,15 @@ class ClaudeAccountRotation:
         """Accounts to try this turn, in order.
 
         Away from the first account, the first is tried again once the
-        interval has passed since the last attempt on it. An account in
-        cooldown is skipped; when every one is, the full list is returned so
-        the engine fallback still gets its turn.
+        interval has passed since the last attempt on it. The accounts before
+        the starting one come last. An account in cooldown is skipped; when
+        every one is, all are returned so the engine fallback still gets its
+        turn.
         """
         index = self.accounts.index(self.current())
         if index > 0 and self._return_due():
             index = 0
-        names = self.accounts[index:]
+        names = self.accounts[index:] + self.accounts[:index]
         cooling = self._cooling()
         ready = tuple(name for name in names if name not in cooling)
         return ready or names
@@ -94,25 +98,37 @@ class ClaudeAccountRotation:
         """
         now = self._clock()
         until = reset_epoch(detail, now)
+        if until is not None:
+            resets = {**self._read_future(self._reset_path), name: until}
+            write_text_atomic(self._reset_path, json.dumps(resets, ensure_ascii=False) + "\n")
         if until is None:
             until = now + DEFAULT_COOLDOWN_SEC
         until = min(until, now + MAX_COOLDOWN_SEC)
-        cooldowns = {**self._read_cooldowns(), name: until}
+        cooldowns = {**self._read_future(self._cooldown_path), name: until}
         write_text_atomic(self._cooldown_path, json.dumps(cooldowns, ensure_ascii=False) + "\n")
         log.warning("claude 계정 %s 한도 원문: %s (쿨다운 %.0f초)", name,
                     detail[:_LOG_DETAIL_CHARS], until - now)
         return until
 
-    def _read_cooldowns(self) -> dict[str, float]:
+    def _read_future(self, path: Path) -> dict[str, float]:
+        """The per-account times in `path` that are still ahead."""
         now = self._clock()
         found: dict[str, float] = {}
-        for name, until in read_json_mapping(self._cooldown_path).items():
+        for name, until in read_json_mapping(path).items():
             if isinstance(until, (int, float)) and until > now:
                 found[str(name)] = float(until)
         return found
 
     def _cooling(self) -> frozenset[str]:
-        return frozenset(self._read_cooldowns())
+        return frozenset(self._read_future(self._cooldown_path))
+
+    def all_limited(self) -> bool:
+        return self._cooling().issuperset(self.accounts)
+
+    def earliest_reset(self) -> float | None:
+        """The soonest reset any account's limit message named; None when none did."""
+        resets = self._read_future(self._reset_path)
+        return min((resets[name] for name in self.accounts if name in resets), default=None)
 
     def use(self, name: str) -> None:
         """Points the next turn at `name` and records whether we left the first account."""
@@ -177,11 +193,12 @@ class _RotatingRunner(EngineRunner):
         A pin that today's first candidate has moved past was found limited since the turn
         read it, so a later call of the same turn starts after it.
         """
-        accounts = self._rotation.accounts
+        names = self._rotation.candidates()
         pinned = (request.engine_env.get(ACCOUNT_PIN_ENV) or "").strip()
-        if pinned in accounts:
-            return accounts[max(accounts.index(pinned), accounts.index(self._rotation.candidates()[0])):]
-        return self._rotation.candidates()
+        if pinned in names:
+            start = names.index(pinned)
+            return names[start:] + names[:start]
+        return names
 
     def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
         """Starts the early process only when `run` would start on the account it starts on, with the same env."""
@@ -239,7 +256,21 @@ class _RotatingRunner(EngineRunner):
             if index + 1 < len(names):
                 log.warning("claude 계정 %s 가 사용 한도에 걸려 다음 계정으로 넘어간다", name)
         # Every account reported the limit; the last response lets the engine fallback follow.
-        return response
+        if limit is None or not rotation.all_limited():
+            return response
+        return self._exhausted(response, limit)
+
+    def _exhausted(self, response: EngineResponse, limit: UsageLimit) -> EngineResponse:
+        """`response` marked as the limit of every account, naming the earliest reset when one is known."""
+        reset = self._rotation.earliest_reset()
+        detail = limit.detail
+        body = response.body
+        if reset is not None:
+            when = datetime.fromtimestamp(reset, KST).strftime("%m-%d %H:%M")
+            detail = f"{detail} (모든 계정 한도 소진, 가장 이른 초기화 {when} KST)"
+            body = usage_limit_notice(detail)
+        usage_limit = {"detail": detail, "source": limit.source, ALL_ACCOUNTS_KEY: True, RESET_KEY: reset}
+        return dataclasses.replace(response, body=body, raw={**response.raw, "usage_limit": usage_limit})
 
 
 def rotating_runner(runner: EngineRunner, primary: Engine, profile: Profile) -> EngineRunner:
