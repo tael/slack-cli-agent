@@ -6,6 +6,7 @@ from typing import Any
 
 from identity_support import UserIdIdentity
 
+from slack_cli_agent.core.pipeline_record import _origin_fields
 from slack_cli_agent.slack.listener import EventListener
 
 
@@ -22,6 +23,18 @@ EVENT = {"bot_id": "B1", "app_id": "A1", "user": "UOWNER", "text": "hi", "channe
 def test_owner_via_app_loses_bot_markers():
     out = _listener("UOWNER")._owner_via_app(EVENT)
     assert "bot_id" not in out and out["user"] == "UOWNER"
+
+
+def test_owner_via_app_request_row_keeps_how_it_was_posted():
+    listener = _listener("UOWNER")
+    context = listener._context_from_event(listener._owner_via_app(EVENT), unaddressed=False, is_dm=False)
+    assert _origin_fields(context) == {"from_bot": False, "via_app": True, "synthetic": False}
+
+
+def test_typed_request_row_is_not_via_app():
+    typed = {"user": "UOWNER", "text": "hi", "channel": "C1"}
+    context = _listener("UOWNER")._context_from_event(typed, unaddressed=False, is_dm=False)
+    assert _origin_fields(context)["via_app"] is False
 
 
 def test_other_user_stays_a_bot():

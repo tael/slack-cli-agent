@@ -408,10 +408,11 @@ def request_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def is_automated(row: dict[str, Any]) -> bool:
-    """A resumed or watch turn, or a request a bot sent under the owner's ID."""
+    """A resumed or watch turn, or a request a bot or app sent under the owner's ID."""
     text = str(row.get("question") or "")
     return bool(
-        row.get("from_bot") or row.get("synthetic") or row.get("auto_resume_n") or row.get("tier") == "bot"
+        row.get("from_bot") or row.get("via_app") or row.get("synthetic")
+        or row.get("auto_resume_n") or row.get("tier") == "bot"
         or text.startswith(_AUTOMATED_TEXT) or _AUTOMATED_RE.match(text)
     )
 
@@ -427,7 +428,7 @@ def owner_messages(rows: list[dict[str, Any]], owner: str) -> list[OwnerMessage]
             out.append(OwnerMessage(
                 key=f"{channel}/{row.get('message_ts')}", week=iso_week(float(row["at"])),
                 text=str(row.get("question") or "").strip(), previous=answers.get(scope, ""),
-                origin_known="from_bot" in row,
+                origin_known="via_app" in row,
             ))
         if row.get("answer"):
             answers[scope] = without_footer(str(row["answer"]))

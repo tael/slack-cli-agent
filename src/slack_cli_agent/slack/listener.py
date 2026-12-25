@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.config.channel import ChannelRegistry
-from slack_cli_agent.core.context import RequestContext
+from slack_cli_agent.core.context import VIA_APP_KEY, RequestContext
 from slack_cli_agent.guard.mentions import (
     PeerExchangeLimiter,
     calls_other_bot,
@@ -141,6 +141,7 @@ class EventListener:
             is_direct_message=is_dm,
             from_bot=bool(event.get("bot_id")),
             bot_id=str(event.get("bot_id") or ""),
+            extra={VIA_APP_KEY: True} if event.get(VIA_APP_KEY) else {},
         )
 
     def _observed(self, event: Mapping[str, Any]) -> bool:
@@ -295,7 +296,7 @@ class EventListener:
             and not event.get("subtype")
             and not self._identity.is_self(event)
         ):
-            return {k: v for k, v in event.items() if k not in ("bot_id", "app_id")}
+            return {**{k: v for k, v in event.items() if k not in ("bot_id", "app_id")}, VIA_APP_KEY: True}
         return event
 
     def from_message(self, event: Mapping[str, Any]) -> RequestContext | None:

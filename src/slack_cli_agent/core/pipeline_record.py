@@ -23,6 +23,7 @@ from ..routing.workflow_router import ThreadContext, route
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import audit_fields as auto_resume_audit_fields
 from .auto_resume import is_synthetic_request
+from .context import VIA_APP_KEY
 from .pipeline_slow import first_reaction_sec, queue_wait_sec
 from .turn_contention import turn_contention_fields
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -39,7 +40,8 @@ log = logging.getLogger("slack_cli_agent.core.pipeline")
 
 def _origin_fields(ctx: RequestContext) -> dict[str, Any]:
     """Who the request came from: `user` alone cannot tell, as a bot may post under the owner's ID."""
-    return {"from_bot": bool(ctx.from_bot), "synthetic": is_synthetic_request(ctx)}
+    via_app = bool(ctx.bot_id or ctx.extra.get(VIA_APP_KEY))
+    return {"from_bot": bool(ctx.from_bot), "via_app": via_app, "synthetic": is_synthetic_request(ctx)}
 
 
 class TurnRecorder:
