@@ -35,9 +35,10 @@ import issue_waiting
 import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
-from issue_host import BRANCH_PREFIX, FetchFailed, GitWorkspace, private_file, single_instance, start_time
+from issue_host import FetchFailed, GitWorkspace, private_file, single_instance, start_time
+from issue_prs import is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
-from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
+from owner_report import GH_REPO, MANAGER_HEARTBEAT, OWNER_ACTION, TRUSTED, WIP_LABEL, Gh
 
 from slack_cli_agent.core.oneshot_claude import claude_executable
 from slack_cli_agent.core.timezones import KST
@@ -61,15 +62,9 @@ JITTER_SEC = 60
 STAMP_SEC = 60
 WIP_CAP = 5
 MAX_FAILURES = 3
-# Auto merge takes seconds, so a PR still open this long after it could merge is held by something else.
-STUCK_SEC = 15 * 60
-REQUIRED_CHECK = "all-green"
-# The review workflow's account; its association is NONE although its findings have to be answered.
-REVIEW_BOT = "claude"
 
 BLOCKED = "status:blocked"
 PRIORITIES = ("P1", "P2")
-_LINKED = re.compile(r"\b(?:refs|closes|fixes|resolves)\s+#(\d+)", re.IGNORECASE)
 _DEPLOY_MARK = re.compile(r"<!-- sca-after-deploy: #(\d+) -->")
 NEEDS_PREFIX = "needs-host:"
 _LACK_MARK = re.compile(r"<!-- sca-no-record: ([A-Za-z0-9-]+) -->")
@@ -212,71 +207,6 @@ def _in_order(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str,
     return sorted(workable, key=lambda i: (priority(i), i["created_at"], i["number"]))
 
 
-def linked_issues(pr: Mapping[str, Any]) -> set[int]:
-    """Issues a same-repository PR works on; a fork's PR cannot steer the manager."""
-    if pr["isCrossRepository"]:
-        return set()
-    found = {int(n) for n in _LINKED.findall(pr["body"] or "")}
-    branch = pr["headRefName"].removeprefix(BRANCH_PREFIX)
-    if branch != pr["headRefName"] and branch.isdigit():
-        found.add(int(branch))
-    return found
-
-
-def is_stuck(pr: Mapping[str, Any], now: float) -> bool:
-    """Armed and passed for a while, yet still open."""
-    gates = [c for c in pr["statusCheckRollup"] or [] if c.get("name") == REQUIRED_CHECK]
-    if not pr["autoMergeRequest"] or not gates or any(c.get("conclusion") != "SUCCESS" for c in gates):
-        return False
-    ready = [c["completedAt"] for c in gates] + [pr["autoMergeRequest"]["enabledAt"]]
-    return now - max(datetime.fromisoformat(stamp).timestamp() for stamp in ready) > STUCK_SEC
-
-
-def is_waiting(pr: Mapping[str, Any], now: float) -> bool:
-    """Set to merge by itself with nothing left to do, so there is nothing to do until it does."""
-    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-    checks = pr["statusCheckRollup"] or []
-    return (
-        bool(pr["autoMergeRequest"])
-        and pr["mergeable"] != "CONFLICTING"
-        and not any(c.get("conclusion") in bad or c.get("state") in bad for c in checks)
-        and not pr.get("unresolved")
-        and not is_stuck(pr, now)
-    )
-
-
-def waiting_issues(prs: list[dict[str, Any]], now: float) -> set[int]:
-    return {number for pr in prs if is_waiting(pr, now) for number in linked_issues(pr)}
-
-
-def thread_text(thread: Mapping[str, Any]) -> str:
-    """One review thread for the context file, without the words of outside authors."""
-    lines = [f"### 대화 {thread['id']} ({thread['path']}:{thread['line'] or '-'})"]
-    for comment in thread["comments"]["nodes"]:
-        author = comment["author"] or {}
-        bot = author.get("__typename") == "Bot" and author.get("login") == REVIEW_BOT
-        trusted = bot or comment["authorAssociation"] in TRUSTED
-        lines.append(comment["body"] if trusted else "(외부 작성자의 글은 싣지 않는다)")
-    return "\n\n".join(lines)
-
-
-def pr_notes(number: int, prs: list[dict[str, Any]], now: float) -> list[str]:
-    """Why the open PRs of this issue will not merge by themselves."""
-    notes = []
-    for pr in prs:
-        if number not in linked_issues(pr):
-            continue
-        if pr["unresolved"]:
-            threads = "\n\n".join(thread_text(t) for t in pr["unresolved"])
-            notes.append(f"## PR #{pr['number']} 의 해결되지 않은 리뷰 대화\n\n{threads}")
-        elif is_stuck(pr, now):
-            notes.append(
-                f"## PR #{pr['number']} 는 자동 머지와 {REQUIRED_CHECK} 이 갖춰졌는데 머지되지 않았다\n\n"
-                "원인을 확인해 머지되게 한다",
-            )
-    return notes
-
-
 class Manager:
     def __init__(self, config: Config, ports: Ports) -> None:
         self.config, self.ports = config, ports
@@ -407,7 +337,7 @@ class Manager:
         return [i for page in pages for i in page if "pull_request" not in i]
 
     def _open_prs(self) -> list[dict[str, Any]]:
-        fields = "number,body,headRefName,isCrossRepository,autoMergeRequest,mergeable,statusCheckRollup"
+        fields = "number,body,headRefName,headRefOid,isCrossRepository,autoMergeRequest,mergeable,statusCheckRollup"
         cmd = ["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200", "--json", fields]
         found: list[dict[str, Any]] = json.loads(self.ports.gh(cmd))
         unresolved = self._unresolved_threads() if found else {}
@@ -533,10 +463,29 @@ class Manager:
     # -- waiting
 
     def _log_waits(self, issues: list[dict[str, Any]], prs: list[dict[str, Any]], busy: set[int]) -> None:
-        """One line for every open issue of a round that found nothing to claim."""
+        """One line for every open issue of a round that found nothing to claim, then one for every stall."""
         waits = {i["number"]: self._why_left(i, issues, prs, busy) for i in issues}
-        for number, verdict in issue_waiting.settle(waits).items():
+        verdicts = issue_waiting.settle(waits)
+        for number, verdict in verdicts.items():
             log.info("대기 #%d: %s", number, issue_waiting.describe(number, waits[number], verdict))
+        now = self.ports.time()
+        progress = {i["number"]: [i["updated_at"], pr_progress(i["number"], prs)] for i in issues}
+        since = issue_waiting.track(self.config.state_dir / "waits.json", waits, progress, now)
+        for number, why in issue_waiting.stalls(waits, verdicts, since, now).items():
+            log.warning("정지 #%d: %s", number, why)
+
+    def _why_outside(self, number: int) -> Wait:
+        fixes = tuple(sorted(issue_triage.replacements(c["body"] or "" for c in self._comments(number))))
+        return Wait("외부 작성자, 점검이 처리한다", ends=True, blockers=fixes)
+
+    def _why_blocked(self, issue: dict[str, Any]) -> Wait:
+        """The latest word counts. The line left after failed attempts asks nothing only an owner can do."""
+        for body in reversed([issue["body"] or "", *(c["body"] or "" for c in self._comments(issue["number"]))]):
+            if body.startswith(_BLOCK_MARK):
+                break
+            if any(text.strip() for text in OWNER_ACTION.findall(body)):
+                return Wait(f"{BLOCKED}, 소유자 조치 대기", owner=True)
+        return Wait(BLOCKED)
 
     def _why_epic(self, number: int, issues: list[dict[str, Any]]) -> Wait:
         parts = tuple(i["number"] for i in issues if (p := issue_triage.part_of(i)) and p[0] == number)
@@ -549,9 +498,9 @@ class Manager:
         if held is None:
             return Wait("wip 라벨만 있고 세션 표식이 없다")
         if not held.lease:
-            return Wait(f"진행 중 (세션 {held.sid}, 만료 없는 claim)", ends=True)
+            return Wait(f"진행 중 (세션 {held.sid}, 만료 없는 claim)", ends=True, state=held.body)
         if not issue_claim.expired(self.ports.gh, held):
-            return Wait(f"진행 중 (세션 {held.sid})", ends=True)
+            return Wait(f"진행 중 (세션 {held.sid})", ends=True, state=held.body)
         return None
 
     def _why_left(
@@ -559,9 +508,9 @@ class Manager:
     ) -> Wait:
         number, labels = issue["number"], names(issue)
         if issue["author_association"] not in TRUSTED:
-            return Wait("외부 작성자, 점검이 처리한다", ends=True)
+            return self._why_outside(number)
         if BLOCKED in labels:
-            return Wait(BLOCKED)
+            return self._why_blocked(issue)
         if "epic" in labels:
             return self._why_epic(number, issues)
         held = issue_claim.holder(self.ports.gh, number)
@@ -579,8 +528,8 @@ class Manager:
             return Wait(f"선행 이슈 {' '.join(f'#{n}' for n in first)} 대기", blockers=first)
         if self._awaits_deploy(number, self.ports.head()):
             return Wait("운영 반영 대기", ends=True)
-        if self._awaits_defect(number, still_open):
-            return Wait("결함 이슈 처리 대기", ends=True)
+        if defect := self._awaits_defect(number, still_open):
+            return Wait(f"결함 이슈 #{defect} 처리 대기", blockers=(defect,))
         if self._unsuited(issue):
             return Wait("필요한 기록이 있는 다른 장비를 기다린다", ends=True)
         if wip:
@@ -888,9 +837,10 @@ class Manager:
         self._release(number, NEXT_DEFECT)
         return True
 
-    def _awaits_defect(self, number: int, open_numbers: set[int]) -> bool:
-        """The latest deferral of this issue names a defect issue that is still open."""
-        return followup.deferred_to([c["body"] or "" for c in self._comments(number)]) in open_numbers - {0}
+    def _awaits_defect(self, number: int, open_numbers: set[int]) -> int:
+        """The latest deferral of this issue names a defect issue that is still open; 0 when none."""
+        found = followup.deferred_to([c["body"] or "" for c in self._comments(number)])
+        return found if found in open_numbers else 0
 
     # -- preview
 

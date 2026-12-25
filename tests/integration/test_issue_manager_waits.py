@@ -11,10 +11,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import issue_claim
+import issue_followup as followup
 import issue_manager as im
 from issue_manager_support import (
+    ELSEWHERE,
     FakeRepo,
     World,
+    build,
     close_on_exit,
     held_elsewhere,
     manager,
@@ -34,6 +38,14 @@ def waits_logged(manager: im.Manager, caplog: pytest.LogCaptureFixture) -> dict[
         manager.round()
     found = (re.match(r"대기 #(\d+): (.*)", record.getMessage()) for record in caplog.records)
     return {int(line[1]): line[2] for line in found if line}
+
+
+def stalls_logged(manager: im.Manager, caplog: pytest.LogCaptureFixture) -> set[int]:
+    caplog.clear()
+    with caplog.at_level("INFO", logger="issue_manager"):
+        manager.round()
+    found = (re.match(r"정지 #(\d+): ", record.getMessage()) for record in caplog.records)
+    return {int(line[1]) for line in found if line}
 
 
 def test_an_idle_round_says_why_each_open_issue_was_left(
@@ -131,3 +143,71 @@ def test_an_issue_left_for_another_host_is_named(
     repo.add(2).say("<!-- sca-no-record: box -->")
     lines = waits_logged(manager, caplog)
     assert lines == dict.fromkeys((1, 2), "필요한 기록이 있는 다른 장비를 기다린다 | 정상 대기")
+
+
+def test_a_merge_wait_without_change_becomes_a_stall_across_a_restart(
+    manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(7)
+    repo.prs.append(pr(7))
+    assert stalls_logged(manager, caplog) == set()
+    world.now += 31 * 60
+    again = build(world, repo, tmp_path)
+    repo.prs[0]["mergeable"] = "UNKNOWN"
+    assert stalls_logged(again, caplog) == {7}
+    repo.prs[0]["statusCheckRollup"] = [{"name": "unit", "status": "IN_PROGRESS"}]
+    assert stalls_logged(again, caplog) == set()
+
+
+def test_a_claim_that_keeps_renewing_is_not_a_stall(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+) -> None:
+    held_elsewhere(repo, 1, idle=1)
+    assert stalls_logged(manager, caplog) == set()
+    world.now += 31 * 60
+    issue_claim.run(["renew", "1"], repo, ELSEWHERE)
+    assert stalls_logged(manager, caplog) == set()
+    world.now += 31 * 60
+    assert stalls_logged(manager, caplog) == {1}
+
+
+ASKED = "소유자 조치: 결제 수단 만료 → 카드 교체"
+GAVE_UP = f"{im._BLOCK_MARK}im-box -->\n{im.BLOCK_COMMENT}"
+
+
+@pytest.mark.parametrize(("comments", "author", "stalled"), [
+    ([ASKED], "OWNER", False),
+    ([GAVE_UP], "OWNER", True),
+    ([ASKED, GAVE_UP], "OWNER", True),
+    ([GAVE_UP, ASKED], "OWNER", False),
+    ([ASKED], "NONE", True),
+    ([], "OWNER", True),
+])
+def test_a_blocked_issue_is_a_stall_unless_the_owner_was_asked(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture,
+    comments: list[str], author: str, stalled: bool,
+) -> None:
+    issue = repo.add(1, "status:blocked")
+    for body in comments:
+        issue.say(body, author)
+    assert stalls_logged(manager, caplog) == ({1} if stalled else set())
+
+
+def test_an_outside_issue_waits_on_the_issue_that_replaced_it(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1, author="NONE").say("<!-- sca-triage: im-box issue done -->\n<!-- sca-fix: 2 -->\n옮겼다")
+    held_elsewhere(repo, 2, idle=1)
+    stalls_logged(manager, caplog)
+    world.now += 31 * 60
+    assert stalls_logged(manager, caplog) == {2}
+
+
+def test_an_issue_deferred_to_a_defect_waits_on_that_defect(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1).say(followup.defer_comment("im-box", 2, "x"))
+    held_elsewhere(repo, 2, idle=1)
+    assert waits_logged(manager, caplog)[1] == "결함 이슈 #2 처리 대기 | 정상 대기 | 맨 앞 #2"
+    world.now += 31 * 60
+    assert stalls_logged(manager, caplog) == {2}

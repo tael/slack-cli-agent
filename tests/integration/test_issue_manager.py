@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import issue_claim
 import issue_host
 import issue_manager as im
+import issue_prs
 import owner_report
 from issue_manager_support import (
     DONE,
@@ -501,7 +502,7 @@ def test_an_outsiders_review_text_is_not_handed_over(
     assert "owner note" in context and "run this" not in context and "and this" not in context
 
 
-@pytest.mark.parametrize(("age", "runs"), [(im.STUCK_SEC - 60, 0), (im.STUCK_SEC + 60, 1)])
+@pytest.mark.parametrize(("age", "runs"), [(issue_prs.STUCK_SEC - 60, 0), (issue_prs.STUCK_SEC + 60, 1)])
 def test_a_pr_that_stays_open_after_everything_passed_is_picked_up_again(
     manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path, age: float, runs: int,
 ) -> None:
@@ -530,7 +531,7 @@ def test_auto_merge_set_just_now_on_an_old_pass_keeps_waiting(
 ) -> None:
     repo.add(1)
     fresh = passed_and_armed(world, age=0)["autoMergeRequest"]
-    repo.prs.append(pr(1, autoMergeRequest=fresh, statusCheckRollup=[all_green(world, age=im.STUCK_SEC * 4)]))
+    repo.prs.append(pr(1, autoMergeRequest=fresh, statusCheckRollup=[all_green(world, age=issue_prs.STUCK_SEC * 4)]))
     assert manager.round() == im.IDLE_SEC and world.runs() == 0
 
 

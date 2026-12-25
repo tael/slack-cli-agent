@@ -41,7 +41,7 @@ WIP_LABEL = "wip"
 
 # The repository is public: only these authors' titles, links, action lines and ETAs are used.
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-_ACTION = re.compile(r"^[ \t>*-]*소유자 조치[ \t*]*:[ \t*]*(.*)$", re.MULTILINE)
+OWNER_ACTION = re.compile(r"^[ \t>*-]*소유자 조치[ \t*]*:[ \t*]*(.*)$", re.MULTILINE)
 _ETA = re.compile(r"\bETA[ \t:*]*(\d{1,2}:\d{2}(?:[ \t]*(?:→|->)[ \t]*\d{1,2}:\d{2})*)")
 
 # First line of the comment tools/issue_triage.py leaves on what it looked over; the second is the result.
@@ -150,7 +150,7 @@ def trusted_posts(issue: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def action_line(issue: dict[str, Any]) -> str:
-    found = [m.strip() for p in trusted_posts(issue) for m in _ACTION.findall(p["body"] or "")]
+    found = [m.strip() for p in trusted_posts(issue) for m in OWNER_ACTION.findall(p["body"] or "")]
     return next((line for line in reversed(found) if line), "")
 
 
