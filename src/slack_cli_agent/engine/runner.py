@@ -781,17 +781,18 @@ class FallbackEngine(Engine):
     def run(self, request: EngineRequest,
             origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
         """Checks switch state and runs on primary or secondary accordingly."""
+        if self.switcher.load() and origin is CallOrigin.INTERACTIVE:
+            with self.switcher.probe_slot(time.time()) as claimed:
+                recovered = self._probe_primary_recovery(request) if claimed else None
+            if recovered is not None:
+                return recovered
+
+        # Read again: an overlapping turn may have recovered the primary meanwhile.
         state = self.switcher.load()
-
         if state:
-            if origin is CallOrigin.INTERACTIVE and self.switcher.should_probe(time.time()):
-                recovered = self._probe_primary_recovery(request)
-                if recovered is not None:
-                    return recovered
-
-            if not self.switcher.is_approved():
+            approval = str(state.get("approval", "pending"))
+            if approval != "approved":
                 self._active = self.primary
-                approval = str(self.switcher.load().get("approval", "pending"))
                 return EngineResponse(
                     ok=False, body=self.switcher.limit_reply(), session_id=None,
                     model_actual=None, elapsed=0.0, turns=None, usage=None,
@@ -958,8 +959,8 @@ class FallbackEngine(Engine):
             response = self.runner.run(self.primary, self._fit(self.primary, fresh))
         self.switcher.mark_probed(time.time())
         if response.ok and self.primary.detect_usage_limit(response) is None:
-            self.switcher.recover()
-            self._notify_recovery()
+            if self.switcher.recover():
+                self._notify_recovery()
             return response
         return None
 

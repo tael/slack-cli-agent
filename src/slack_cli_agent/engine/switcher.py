@@ -13,11 +13,12 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
+from ..storage.atomic_file import file_lock, try_file_lock, write_text_atomic
 from .base import usage_limit_notice
 
 
@@ -45,14 +46,18 @@ class EngineSwitcher:
         return data if isinstance(data, dict) else {}
 
     def save(self, state: Mapping[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        write_text_atomic(
+            self._path, json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n", mode=0o666,
         )
 
-    def clear(self) -> None:
-        with contextlib.suppress(OSError):
-            self._path.unlink()
+    def clear(self) -> bool:
+        """True only for the caller that removed the state."""
+        with file_lock(self._path):
+            try:
+                self._path.unlink()
+            except OSError:
+                return False
+            return True
 
     def is_switched(self) -> bool:
         return bool(self.load().get("engine"))
@@ -79,22 +84,27 @@ class EngineSwitcher:
             "probe_ok": probe_ok,
             "probe_detail": probe_detail,
         }
-        self.save(state)
+        with file_lock(self._path):
+            self.save(state)
         return state
 
     def approve(self) -> None:
-        state = self.load()
-        state["approval"] = "approved"
-        self.save(state)
+        self._decide("approved")
 
     def deny(self) -> None:
-        state = self.load()
-        state["approval"] = "denied"
-        self.save(state)
+        self._decide("denied")
 
-    def recover(self) -> None:
+    def _decide(self, approval: str) -> None:
+        with file_lock(self._path):
+            state = self.load()
+            if not state:
+                return
+            state["approval"] = approval
+            self.save(state)
+
+    def recover(self) -> bool:
         """Primary has recovered — clears state so the next request goes back to primary."""
-        self.clear()
+        return self.clear()
 
     def reason(self) -> str:
         return str(self.load().get("reason") or self.USAGE_LIMIT)
@@ -111,12 +121,23 @@ class EngineSwitcher:
         last_probe_at = float(state.get("last_probe_at", 0))
         return (now - last_probe_at) > interval
 
+    @contextlib.contextmanager
+    def probe_slot(self, now: float) -> Iterator[bool]:
+        """Yields True to the one caller that may check the primary now.
+
+        The lock is held for the whole check: a check is a full turn and can
+        outlast the probe interval, so a timestamp alone would let a second in.
+        """
+        with try_file_lock(self._path.with_name(self._path.name + ".probe")) as held:
+            yield held and self.should_probe(now)
+
     def mark_probed(self, now: float) -> None:
-        state = self.load()
-        if not state:
-            return
-        state["last_probe_at"] = now
-        self.save(state)
+        with file_lock(self._path):
+            state = self.load()
+            if not state:
+                return
+            state["last_probe_at"] = now
+            self.save(state)
 
     def limit_reply(self) -> str:
         """What to tell a human while approval is pending or denied.
