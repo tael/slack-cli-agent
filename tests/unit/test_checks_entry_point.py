@@ -255,9 +255,10 @@ def test_the_worker_count_from_env_goes_before_the_callers_arguments(tmp_path: P
 
 
 @pytest.mark.slow
-def test_an_unset_or_empty_worker_count_adds_no_flag(tmp_path: Path) -> None:
+def test_an_unset_or_empty_worker_count_is_sized_to_the_machine(tmp_path: Path) -> None:
     for workers in (None, ""):
-        assert "-n" not in _test_argv(tmp_path, workers), workers
+        argv = _test_argv(tmp_path, workers)
+        assert argv[argv.index("-n") + 1].isdigit(), workers
 
 
 def test_ci_sets_the_worker_count_in_the_unit_job_env() -> None:
