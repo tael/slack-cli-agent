@@ -143,3 +143,17 @@ class TestUnreadableFileNotOverwritten:
 
         with pytest.raises(ConfigError):
             registry.update("C1", {"chat": "quiet"})
+
+
+class TestInvalidWriteIsRejectedBeforeSaving:
+    def test_bad_tool_enforcement_leaves_file_and_memory_unchanged(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
+        before = config_file.read_text(encoding="utf-8")
+
+        with pytest.raises(ConfigError):
+            registry.update("C1", {"tool_enforcement": "nonsense"})
+
+        assert config_file.read_text(encoding="utf-8") == before
+        config = registry.get("C1")
+        assert config is not None
+        assert config.tool_enforcement != "nonsense"

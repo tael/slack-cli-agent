@@ -515,13 +515,14 @@ class ChannelRegistry:
         mtime resolution, two writes in the same second wouldn't otherwise
         be noticed.
         """
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(self._path, json.dumps(raw, ensure_ascii=False, indent=2), mode=0o666)
-        self._configs = {
+        configs = {
             cid: ChannelConfig.from_dict(cid, data)
             for cid, data in raw.items()
             if isinstance(data, Mapping)
         }
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(self._path, json.dumps(raw, ensure_ascii=False, indent=2), mode=0o666)
+        self._configs = configs
         try:
             self._mtime = self._path.stat().st_mtime
         except OSError:
