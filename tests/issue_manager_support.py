@@ -117,6 +117,7 @@ class World:
     def __init__(self, tmp_path: Path) -> None:
         self.now = 1_900_000_000.0
         self.head = "aaa"
+        self.free = 1 << 40
         self.history: dict[str, set[str]] = {}
         self.slept: list[float] = []
         self.on_sleep: Callable[[], None] = lambda: None
@@ -185,7 +186,7 @@ def build(world: World, repo: FakeRepo, tmp_path: Path) -> im.Manager:
     ports = im.Ports(
         gh=repo, clock=world.clock, time=world.clock, sleep=world.sleep, wait=world.wait,
         head=lambda: world.head, contains=lambda head, commit: commit in world.history.get(head, set()),
-        workspace=world.workspace, jitter=lambda limit: limit / 2,
+        workspace=world.workspace, free_bytes=lambda: world.free, jitter=lambda limit: limit / 2,
         triage=lambda ask, stopping: world.triage(ask, stopping),
     )
     return im.Manager(config, ports)

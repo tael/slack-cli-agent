@@ -25,6 +25,7 @@ import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -131,6 +132,7 @@ class Ports:
     jitter: Callable[[float], float]
     triage: Callable[[outside_text.Ask, Callable[[], bool]], set[int]]
     sweep: Callable[[set[int]], object] = lambda _open: None
+    free_bytes: Callable[[], int] = lambda: sys.maxsize
 
 
 @dataclass(frozen=True)
@@ -412,6 +414,8 @@ class Manager:
         return None
 
     def _claim_next(self, busy: set[int]) -> tuple[dict[str, Any] | None, float]:
+        if issue_host.short_of_disk(self.ports.free_bytes()):
+            return None, IDLE_SEC
         issues = self.open_issues()
         prs = self._open_prs()
         waiting = waiting_issues(prs, self.ports.time()) | busy | issue_triage.held_back(issues)
@@ -934,17 +938,6 @@ def wait_child(proc: subprocess.Popen[bytes], seconds: float) -> None:
         proc.wait(timeout=seconds)
 
 
-def checkout_head(checkout: Path) -> str:
-    cmd = ["git", "-C", str(checkout), "rev-parse", "HEAD"]
-    return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
-
-
-def checkout_contains(checkout: Path, head: str, commit: str) -> bool:
-    """False also for a commit this checkout has not fetched."""
-    cmd = ["git", "-C", str(checkout), "merge-base", "--is-ancestor", commit, head]
-    return subprocess.run(cmd, capture_output=True, check=False, timeout=60).returncode == 0
-
-
 def install_signals(manager: Manager) -> None:
     def handle(_signum: int, _frame: object) -> None:
         manager.stop()
@@ -961,8 +954,9 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
     )
     ports = Ports(
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
-        head=lambda: checkout_head(checkout), contains=lambda head, commit: checkout_contains(checkout, head, commit),
+        head=lambda: issue_host.checkout_head(checkout), contains=partial(issue_host.checkout_contains, checkout),
         workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees")), sweep=ws.sweep,
+        free_bytes=lambda: issue_host.free_bytes(state_dir),
         jitter=lambda limit: random.uniform(0, limit),
         triage=issue_triage.Triage(gh_or_fail, config.sid).run,
     )
