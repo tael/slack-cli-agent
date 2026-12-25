@@ -1,15 +1,17 @@
-"""Default pytest worker count for this machine: bounded by cores and by usable memory."""
+"""Default pytest worker count: bounded by cores and usable memory, shared between concurrent runs."""
 
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 CEILING = 12
 MB_PER_WORKER = 1000
 WORKERS_PER_CORE = 2
+RUNS_ENV = "SCA_CONCURRENT_RUNS"
 CGROUP_LIMITS = (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"))
 MEMINFO = Path("/proc/meminfo")
 
@@ -39,16 +41,24 @@ def total_memory_mb(meminfo: Path = MEMINFO, cgroups: tuple[Path, ...] = CGROUP_
     return min(sizes) if sizes else None
 
 
-def worker_count(cores: int, memory_mb: int | None) -> int:
-    """At most CEILING; fewer when cores or memory are short, never fewer than one."""
+def concurrent_runs(env: Mapping[str, str]) -> int:
+    """How many runs test on this machine at once; 1 unless a larger whole number is given."""
+    try:
+        return max(int(env.get(RUNS_ENV, "")), 1)
+    except ValueError:
+        return 1
+
+
+def worker_count(cores: int, memory_mb: int | None, runs: int = 1) -> int:
+    """One run's share of at most CEILING workers, fewer when cores or memory are short, never below one."""
     count = min(CEILING, max(cores, 1) * WORKERS_PER_CORE)
     if memory_mb is not None:
         count = min(count, memory_mb // MB_PER_WORKER)
-    return max(count, 1)
+    return max(count // runs, 1)
 
 
 def main() -> int:
-    print(worker_count(os.cpu_count() or 1, total_memory_mb()))
+    print(worker_count(os.cpu_count() or 1, total_memory_mb(), concurrent_runs(os.environ)))
     return 0
 
 

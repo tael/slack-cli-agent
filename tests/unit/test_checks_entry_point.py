@@ -511,6 +511,31 @@ def test_the_default_push_gate_runs_static_checks_and_only_the_related_tests(tmp
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize(("runs", "workers"), [(None, "3"), ("99", "0")])
+@pytest.mark.slow
+def test_the_default_push_gate_shares_its_workers_with_the_other_runs(
+    tmp_path: Path, runs: str | None, workers: str
+) -> None:
+    repo = _gate_repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    for name in ("a", "b", "c"):
+        _commit_change(repo, f"tests/unit/test_{name}.py", "import json\n")
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text('#!/bin/sh\nexec "$REAL_PYTHON" "$@"\n', encoding="utf-8")
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["REAL_PYTHON"] = sys.executable
+    env.pop("SCA_PYTEST_WORKERS", None)
+    env.pop("SCA_CONCURRENT_RUNS", None)
+    if runs is not None:
+        env["SCA_CONCURRENT_RUNS"] = runs
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    test_calls = [call for call in _calls(log) if "pytest" in call]
+    assert len(test_calls) == 1 and f" -n {workers} " in test_calls[0], test_calls
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 @pytest.mark.parametrize(("pytest_status", "gate_status"), [(5, 0), (1, 1)])
 @pytest.mark.slow
 def test_the_default_push_gate_passes_a_selection_with_only_slow_tests(
