@@ -190,6 +190,7 @@ def test_bot_verdict_is_wired_into_app_catchup(tmp_path) -> None:
     app = Application(write_profile(tmp_path), FakeSlackClient())
     assert app._catchup()._is_bot == app._bot_users.is_bot
     assert app._catchup()._bot_user_of == app._bot_users.user_of_bot
+    assert app._catchup()._owner_user_id == app._profile.owner_user_id
     # One shared exchange limit: with two, one side answers what the other dropped.
     assert app._catchup()._peer_limiter is app._peer_exchange
 

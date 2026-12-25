@@ -34,7 +34,7 @@ from slack_cli_agent.slack.blocks import event_body
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.identity import BotIdentity
-from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES, MessageKind
+from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES, MessageKind, owner_via_app
 from slack_cli_agent.slack.names import DEFAULT_BOT_RETRY_INTERVAL_SEC
 from slack_cli_agent.slack.observe_log import ObserveLog, default_log_path
 from slack_cli_agent.slack.policy import ResponsePolicy, ThreadState, addresses_someone_else
@@ -286,20 +286,7 @@ class EventListener:
         ) and self._identity.is_mentioned(event_body(event))
 
     def _owner_via_app(self, event: Mapping[str, Any]) -> Mapping[str, Any]:
-        """The event as the owner's own message when an app posted it for them.
-
-        Only the owner's user id qualifies, and never this bot's own post, so a
-        peer bot cannot pass itself off as the owner.
-        """
-        if (
-            self._owner_user_id
-            and event.get("bot_id")
-            and event.get("user") == self._owner_user_id
-            and not event.get("subtype")
-            and not self._identity.is_self(event)
-        ):
-            return {**{k: v for k, v in event.items() if k not in ("bot_id", "app_id")}, VIA_APP_KEY: True}
-        return event
+        return owner_via_app(event, owner_user_id=self._owner_user_id, is_self=self._identity.is_self)
 
     def from_message(self, event: Mapping[str, Any]) -> RequestContext | None:
         if self._observed(event):

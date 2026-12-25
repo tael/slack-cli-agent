@@ -67,6 +67,7 @@ class CatchupWiring:
             notices=app._notices,
             settings=app._settings,
             identity=app.identity,
+            owner_user_id=app._profile.owner_user_id or "",
             attachments=app.attachments(),
             is_bot=app._bot_users.is_bot,
             bot_user_of=app._bot_users.user_of_bot,

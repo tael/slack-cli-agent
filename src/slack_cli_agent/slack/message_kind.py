@@ -7,14 +7,35 @@ human input on one path and not on another.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
+
+from ..core.context import VIA_APP_KEY
 
 #: Subtypes that still count as new human input despite carrying one.
 #: `file_share` is a message with an attached file; `thread_broadcast` is a
 #: thread reply also sent to the channel -- the same person talking, not a
 #: new kind of event.
 HUMAN_SUBTYPES = frozenset({"file_share", "thread_broadcast"})
+
+
+def owner_via_app(
+    event: Mapping[str, Any], *, owner_user_id: str, is_self: Callable[[Mapping[str, Any]], bool]
+) -> Mapping[str, Any]:
+    """The event as the owner's own message when an app posted it for them.
+
+    Only the owner's user id qualifies, and never this bot's own post, so a
+    peer bot cannot pass itself off as the owner.
+    """
+    if (
+        owner_user_id
+        and event.get("bot_id")
+        and event.get("user") == owner_user_id
+        and not event.get("subtype")
+        and not is_self(event)
+    ):
+        return {**{k: v for k, v in event.items() if k not in ("bot_id", "app_id")}, VIA_APP_KEY: True}
+    return event
 
 
 class MessageKind:
