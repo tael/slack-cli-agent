@@ -70,6 +70,26 @@ class _Turn:
         return agent_cap.check(hookkit.Call(payload, {}))
 
 
+class TestLongTranscript:
+    """The caps hold once the request's tool output outgrows the tail the hooks read."""
+
+    def _outgrown(self, tmp_path: Path, age: float) -> _Turn:
+        turn = _Turn(tmp_path, age=age)
+        line = "x" * (hookkit.TAIL_BYTES // 4)
+        for _ in range(6):
+            turn.agent()
+            turn.records[-1]["message"]["content"][0]["content"] = line
+        return turn
+
+    def test_the_elapsed_cap_still_denies(self, tmp_path: Path) -> None:
+        result = self._outgrown(tmp_path, age=CAPS.elapsed_sec + 1).check()
+        assert result is not None
+        assert result.match == "경과 시간"
+
+    def test_a_request_within_the_caps_passes(self, tmp_path: Path) -> None:
+        assert self._outgrown(tmp_path, age=CAPS.elapsed_sec - 1).check() is None
+
+
 class TestCallCap:
     def test_a_call_past_the_cap_is_denied(self, tmp_path: Path) -> None:
         turn = _Turn(tmp_path)

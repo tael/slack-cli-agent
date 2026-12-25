@@ -61,14 +61,14 @@ class Call:
         return raw if isinstance(raw, dict) else {}
 
     def records(self, fresh: bool = False) -> list[dict[str, Any]]:
-        """The transcript's records, read once and shared by later guards.
-        ``fresh`` reads again, and later guards get that newer read. Callers
-        must not modify the list."""
+        """The transcript's records back to the current request at least, read
+        once and shared by later guards. ``fresh`` reads again, and later
+        guards get that newer read. Callers must not modify the list."""
         path = self.data.get("transcript_path")
         if not path:
             return []
         if fresh or self._records is None:
-            self._records = read_records(str(path))
+            self._records = read_request_records(str(path))
         return self._records
 
 
@@ -504,6 +504,7 @@ def command_segments(command: str, cwd: str | None) -> list[Segment]:
 STOP_HOOK_FEEDBACK_PREFIX = "Stop hook feedback"
 
 TAIL_BYTES = 600_000
+TAIL_GROWTH = 4
 
 
 def read_records(path: Path | str, tail_bytes: int | None = TAIL_BYTES) -> list[dict[str, Any]]:
@@ -675,6 +676,26 @@ def is_rewrite_prompt(row: Mapping[str, object]) -> bool:
             (b.get("text") for b in content if isinstance(b, Mapping) and b.get("type") == "text"), ""
         )
     return isinstance(content, str) and content.lstrip().startswith(REWRITE_PROMPT_LEADS)
+
+
+def read_request_records(path: Path | str) -> list[dict[str, Any]]:
+    """The transcript's tail, widened until it holds the row that started the
+    current request. Without that row a guard cannot tell when the request
+    began, and its caps never trip."""
+    try:
+        size = os.stat(path).st_size
+    except OSError:
+        return []
+    tail = TAIL_BYTES
+    records = read_records(path, tail)
+    while tail < size and not any(_starts_request(r) for r in records):
+        tail *= TAIL_GROWTH
+        records = read_records(path, tail)
+    return records
+
+
+def _starts_request(row: Mapping[str, object]) -> bool:
+    return is_human_input(row) and not row.get("isMeta") and not is_rewrite_prompt(row)
 
 
 def request_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:

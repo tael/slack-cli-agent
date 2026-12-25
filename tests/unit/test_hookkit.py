@@ -139,6 +139,21 @@ def test_rows_since_human_input() -> None:
     assert hookkit.rows_since_human_input(rows[1:3]) == rows[1:3]
 
 
+def test_call_records_reach_back_to_the_request_but_not_past_it(tmp_path: Path) -> None:
+    def user(text: str, **extra: object) -> dict[str, object]:
+        return {"type": "user", "message": {"content": text}, **extra}
+
+    filler = [{"n": n, "pad": "x" * (hookkit.TAIL_BYTES // 10)} for n in range(60)]
+    rows = [user("앞 요청"), *filler, user("이번 요청"), *filler[:15], user("Stop hook feedback: 다시", isMeta=True)]
+    path = tmp_path / "s.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+    records = hookkit.Call({"transcript_path": str(path)}, {}).records()
+
+    assert user("이번 요청") in records
+    assert user("앞 요청") not in records
+
+
 def test_read_records_reads_only_the_tail_and_skips_broken_lines(tmp_path: Path) -> None:
     path = tmp_path / "t.jsonl"
     lines = [json.dumps({"n": i}) for i in range(50)]
