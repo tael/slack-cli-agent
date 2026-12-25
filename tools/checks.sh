@@ -168,9 +168,15 @@ case "$cmd" in
     fi
     # Overrides the -n of pyproject addopts while a -n among the caller's
     # arguments, which comes later, still wins.
+    # Unset, the count follows the machine's cores and memory (container limit
+    # included), so a small host is not handed the 12 workers of pyproject.
+    workers_count=${SCA_PYTEST_WORKERS:-}
+    if [ -z "$workers_count" ]; then
+      workers_count=$(python3 tools/pytest_workers.py 2>/dev/null || true)
+    fi
     workers=()
-    if [ -n "${SCA_PYTEST_WORKERS:-}" ]; then
-      workers=(-n "$SCA_PYTEST_WORKERS")
+    if [ -n "$workers_count" ]; then
+      workers=(-n "$workers_count")
     fi
     checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 --durations=0 --durations-min=0.5 ${workers[@]+"${workers[@]}"} ${marker[@]+"${marker[@]}"} "$@"
     ;;

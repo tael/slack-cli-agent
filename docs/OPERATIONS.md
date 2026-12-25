@@ -72,6 +72,8 @@
 - `--dry-run`은 점검 대상도 출력하며, 점검용 Claude 출력은 `logs/`의 `triage-*` 파일에 저장된다. 다시 점검하게 하려면 대상에 남은 `sca-triage` 표식 댓글을 삭제하고 데몬을 재시작한다.
 - 설치: `SCA_HOST_ALIAS=<별칭> tools/register-issue-manager.sh`를 실행한다. 데몬은 봇 이름을 읽지 않으므로 봇이 없는 장비도 같은 방법으로 설치한다(소유자 보고는 `tools/agent_bus_issue_bridge.py` 가 보내며 봇이 있는 장비에서만 돈다). 별칭은 `host:` 라벨로 공개되므로 컴퓨터 이름은 사용하지 않는다. `--print` 옵션은 설정 파일만 출력한다
 - 리눅스에서는 systemd user 서비스로 동작한다. 로그인하지 않은 상태에서도 실행되도록 하려면 `loginctl enable-linger`를 활성화한다
+- 서비스 파일에 `OOMPolicy=continue` 가 들어 있어, 시험 등 자식이 메모리 부족으로 종료돼도 데몬은 남아 결과를 판정한다. 시험 프로세스 수는 `tools/checks.sh` 가 코어와 메모리(컨테이너 상한 포함)로 정하고(최대 12), `SCA_PYTEST_WORKERS` 를 서비스 환경 변수로 주면 그 값이 우선한다. 이미 등록한 장비는 `tools/register-issue-manager.sh` 를 다시 실행해 서비스 파일을 갱신한다
+- 데몬이 실행 중 비정상 종료(OOM kill, 강제 종료)로 다시 뜨면 이어 맡는 이슈를 실패 1회로 집계한다. 반복되면 진단과 재시도 간격이 적용된다. 정상 종료 신호나 새 코드 반영으로 다시 뜬 경우는 세지 않는다
 - 중지(맥): `launchctl bootout gui/$(id -u)/local.sca-issue-manager`를 실행한 뒤 `~/Library/LaunchAgents/local.sca-issue-manager.plist`를 삭제한다
 - 중지(리눅스): `systemctl --user disable --now sca-issue-manager.service`를 실행한다
 - 장기간 사용하지 않을 때는 `~/.local/state/sca/issue_manager/round.json`도 삭제한다. 해당 파일이 남아 있으면 소유자 보고에 `[멈춤 의심]`이 1회 출력된다

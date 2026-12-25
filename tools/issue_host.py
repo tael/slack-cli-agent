@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import json
 import logging
 import os
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 BRANCH_PREFIX = "im/issue-"
 log = logging.getLogger("issue_manager")
@@ -25,6 +28,24 @@ def start_time(pid: int) -> str:
         env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=30, check=False,
     )
     return done.stdout.strip()
+
+
+def child_record(pid: int, name: str) -> dict[str, Any]:
+    """What child.json holds: the group, its start time and, for an issue run named issue-N-*, the issue."""
+    found = re.match(r"issue-(\d+)-", name)
+    return {"pgid": pid, "started": start_time(pid), "issue": int(found[1]) if found else 0}
+
+
+def read_record(record: Path) -> tuple[int, str, int]:
+    """The group, start time and issue in child.json; zeros when it is missing or malformed."""
+    try:
+        found = json.loads(record.read_text(encoding="utf-8"))
+        return int(found["pgid"]), str(found["started"]), int(found.get("issue", 0))
+    except FileNotFoundError:
+        return 0, "", 0
+    except (ValueError, KeyError, TypeError):
+        log.warning("child.json 형식이 달라 지운다")
+        return 0, "", 0
 
 
 def private_file(path: Path) -> int:

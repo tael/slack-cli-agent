@@ -69,6 +69,8 @@ Restart=always
 RestartSec=30
 # TERM goes to the daemon alone, which ends its child; leftovers are killed afterwards.
 KillMode=mixed
+# A child killed for memory must not take the daemon down with it; the daemon judges the run.
+OOMPolicy=continue
 TimeoutStopSec=180
 
 [Install]

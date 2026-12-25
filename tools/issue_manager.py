@@ -37,7 +37,7 @@ import issue_waiting
 import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
-from issue_host import FetchFailed, GitWorkspace, private_file, single_instance, start_time
+from issue_host import FetchFailed, GitWorkspace, child_record, private_file, read_record, single_instance, start_time
 from issue_prompt import PROMPT
 from issue_prs import THREADS_QUERY, is_waiting, linked_issues, pr_notes, pr_progress, waiting_issues
 from issue_waiting import Wait
@@ -202,7 +202,7 @@ class Manager:
 
     def serve(self) -> int:
         """Loops until stopped, or until the checkout moves so that the supervisor starts the new code."""
-        self.reap_orphan()
+        self._count_crash(self.reap_orphan())
         started_at = self.ports.head()
         self._stamping = True
         while not self.stopping:
@@ -216,6 +216,11 @@ class Manager:
                 delay = self._next_backoff()
             self._pause(delay)
         return 0
+
+    def _count_crash(self, number: int) -> None:
+        """A daemon that died with a run in flight counts as a failed attempt; a signal or a new checkout never does."""
+        if number and issue_claim.read_issue(self.ports.gh, number)[0] == "open":
+            self._fail(number, "데몬 비정상 종료")
 
     def _pause(self, seconds: float) -> None:
         """Sleeps in slices, since a signal does not cut a sleep short."""
@@ -654,7 +659,7 @@ class Manager:
                 start_new_session=True,
             )
             try:
-                write_text_atomic(record, json.dumps({"pgid": proc.pid, "started": start_time(proc.pid)}))
+                write_text_atomic(record, json.dumps(child_record(proc.pid, name)))
                 self._stdout = out
                 end = watch(proc)
             finally:
@@ -716,21 +721,15 @@ class Manager:
         if proc:
             proc.wait(timeout=30)
 
-    def reap_orphan(self) -> None:
-        """Ends a child left by a killed daemon; the start time guards against a reused pid."""
+    def reap_orphan(self) -> int:
+        """Ends a child a killed daemon left, guarding against a reused pid. Returns its issue, 0 if none."""
         record = self.config.state_dir / "child.json"
-        try:
-            found = json.loads(record.read_text(encoding="utf-8"))
-            pgid, started = int(found["pgid"]), str(found["started"])
-        except FileNotFoundError:
-            return
-        except (ValueError, KeyError, TypeError):
-            log.warning("child.json 형식이 달라 지운다")
-        else:
-            if pgid > 1 and started and start_time(pgid) == started:
-                log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
-                self._terminate_group(pgid, None)
+        pgid, started, number = read_record(record)
+        if pgid > 1 and started and start_time(pgid) == started:
+            log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
+            self._terminate_group(pgid, None)
         record.unlink(missing_ok=True)
+        return number
 
     # -- judging
 
