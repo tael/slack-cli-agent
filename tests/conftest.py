@@ -15,6 +15,7 @@ import time_gate
 from git_support import git_admin_prefixes
 from thread_support import join_threads_started_by_test
 
+_CALL_CPU = pytest.StashKey[float]()
 _REAL_HOME = Path.home()
 _ALLOWED_PREFIXES: list[str] = []
 
@@ -185,13 +186,22 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, Any, None]:
+    start = time_gate.cpu_seconds()
+    yield
+    item.stash[_CALL_CPU] = time_gate.cpu_seconds() - start
+
+
+@pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
     outcome = yield
     report = outcome.get_result()
     if report.when != "call" or not report.passed:
         return
     names = {mark.name for mark in item.iter_markers()}
-    message = time_gate.over_budget(report.duration, names, time_gate.current_multiplier())
+    message = time_gate.over_budget(
+        report.duration, names, time_gate.current_multiplier(), item.stash.get(_CALL_CPU, None)
+    )
     if message is not None:
         report.outcome = "failed"
         report.longrepr = message

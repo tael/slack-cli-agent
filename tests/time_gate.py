@@ -12,6 +12,11 @@ The budget stretches with the load the machine is under: `SCA_TEST_TIME_FACTOR`
 sets a floor for the multiplier (CI sets it for its shared runners) and the
 one-minute load average per CPU raises it further, so a busy developer machine does
 not fail tests that are fast when it is idle.
+
+Wall time also grows when the parallel workers outnumber the CPUs or the runner stalls,
+which no multiplier predicts. A call that is over the wall limit is still failed only when
+it also used at least `CPU_SHARE` of the limit in CPU time (own plus children), so a test
+that merely waited for a CPU passes while one that computes or spawns heavy work does not.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ FACTOR_ENV = "SCA_TEST_TIME_FACTOR"
 #: Read at import, which is before the autouse fixture in conftest.py clears every SCA_ variable
 #: for the test; the call phase is judged while that fixture is still active.
 ENV_FACTOR = os.environ.get(FACTOR_ENV, "1")
+CPU_SHARE = 0.5
 EXEMPT_MARKERS = frozenset({"slow", "integration", "real_cli"})
 
 
@@ -44,12 +50,25 @@ def current_multiplier() -> float:
     return multiplier({FACTOR_ENV: ENV_FACTOR}, load, os.cpu_count() or 1)
 
 
-def over_budget(call_sec: float, marker_names: set[str], factor: float) -> str | None:
-    """Failure text when an unmarked test's call phase exceeded the budget, else None."""
+def cpu_seconds() -> float:
+    """CPU time of this process and its reaped children."""
+    t = os.times()
+    return t.user + t.system + t.children_user + t.children_system
+
+
+def over_budget(
+    call_sec: float, marker_names: set[str], factor: float, cpu_sec: float | None = None
+) -> str | None:
+    """Failure text when an unmarked test's call phase exceeded the budget, else None.
+
+    `cpu_sec` is the CPU time of the call; None means unmeasured and the wall time decides alone.
+    """
     if EXEMPT_MARKERS & marker_names:
         return None
     limit = BUDGET_SEC * factor
     if call_sec <= limit:
+        return None
+    if cpu_sec is not None and cpu_sec < limit * CPU_SHARE:
         return None
     return (
         f"test call took {call_sec:.2f}s, over the {limit:.2f}s budget for tests not marked slow "
