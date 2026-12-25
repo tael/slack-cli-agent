@@ -397,7 +397,8 @@ class WatchJobChecker:
             # cap excludes the job there, so skipping left it open forever with
             # its report never posted.
             outcome = self._outcome_of(job)
-            if outcome is WatchOutcome.UNKNOWN and self._age_starts_later(job, now):
+            undecided = outcome in (WatchOutcome.UNKNOWN, WatchOutcome.NOT_LAUNCHED)
+            if undecided and self._age_starts_later(job, now):
                 continue
             handled_ids.add(job.id)
             if outcome in _TERMINAL:

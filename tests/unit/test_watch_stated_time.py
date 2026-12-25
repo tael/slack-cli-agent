@@ -83,10 +83,14 @@ def test_only_a_time_to_look_counts(text: str, expected: list[str]) -> None:
     assert stated_check_times(text) == [at(x) for x in expected]
 
 
-def test_a_time_days_ahead_is_reached_without_spending_checks(database: Database) -> None:
+@pytest.mark.parametrize("outcome", [WatchOutcome.UNKNOWN, WatchOutcome.NOT_LAUNCHED])
+def test_a_time_days_ahead_is_reached_without_spending_checks(
+    database: Database, outcome: WatchOutcome,
+) -> None:
     """The watch used all its checks the evening before, so the stated time was never looked at."""
     checks, given_up = run_watch(
         database, "2026-12-24 09:00 에 결재 상태를 조회", "2026-12-21 15:39", "2026-12-24 09:30",
+        outcome=outcome,
     )
     assert checks[0] >= at("2026-12-24 09:00")
     assert given_up == []
@@ -102,9 +106,13 @@ def test_each_stated_time_gets_a_check(database: Database) -> None:
     assert given_up == []
 
 
-def test_the_check_limit_still_ends_the_watch_after_its_time(database: Database) -> None:
+@pytest.mark.parametrize("outcome", [WatchOutcome.UNKNOWN, WatchOutcome.NOT_LAUNCHED])
+def test_the_check_limit_still_ends_the_watch_after_its_time(
+    database: Database, outcome: WatchOutcome,
+) -> None:
     checks, given_up = run_watch(
         database, "2026-12-21 18:00 에 조회", "2026-12-21 17:00", "2026-12-22 18:00",
+        outcome=outcome,
     )
     assert len(checks) == RuntimeSettings().watch_job_max_checks
     assert len(given_up) == 1
