@@ -42,7 +42,7 @@ class Issue(FakeGh):
     def listing(self) -> dict[str, Any]:
         return {
             "number": self.number, "author_association": self.author, "body": self.body,
-            "created_at": f"2030-01-01T00:00:{self.number:02d}Z",
+            "created_at": f"2030-01-01T00:00:{self.number:02d}Z", "updated_at": f"after {len(self.comments)}",
             "labels": [{"name": n} for n in sorted(self.labels)],
         }
 
@@ -219,7 +219,7 @@ def held_elsewhere(repo: FakeRepo, number: int, *labels: str, lease: bool = True
 
 def pr(number: int, **fields: Any) -> dict[str, Any]:
     return {
-        "number": 50, "body": f"Refs #{number}", "headRefName": "feat/x", "isCrossRepository": False,
+        "number": 50, "body": f"Refs #{number}", "headRefName": "feat/x", "headRefOid": "a", "isCrossRepository": False,
         "autoMergeRequest": {"enabledAt": "x"}, "mergeable": "MERGEABLE", "statusCheckRollup": [], **fields,
     }
 

@@ -20,7 +20,7 @@ import logging
 import re
 import subprocess
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -172,6 +172,11 @@ def part_of(item: Item) -> tuple[int, int, set[int]] | None:
     if not found or item["author_association"] not in TRUSTED:
         return None
     return int(found[1]), int(found[2]), {int(n) for n in found[3].split(",") if n}
+
+
+def replacements(bodies: Iterable[str]) -> set[int]:
+    """Issues that carry on for an outside one, as its trusted comments name them."""
+    return {int(n) for body in bodies if TRIAGE_MARK.match(body) for n in _FIX.findall(body)}
 
 
 def held_back(issues: list[Item]) -> set[int]:
