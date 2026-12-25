@@ -157,7 +157,7 @@ class Manager:
                 log.exception("이슈 #%s 의 비정상 종료를 기록하지 못했다", number)
 
     def _stamp(self) -> None:
-        """Written while a slot is open, so runs that fill every slot past the report's limit show as silent."""
+        """Tells the report that the serving loop is alive, however long the runs in flight take."""
         now = self.ports.clock()
         if not self._stamping or now - self._stamped < STAMP_SEC:
             return
