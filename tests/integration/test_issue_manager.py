@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -227,32 +227,78 @@ def test_run_is_capped_and_counts_as_a_failure(manager: im.Manager, repo: FakeRe
     assert "시간 초과" in mark and holds(issue) == ""
 
 
-def test_third_failure_blocks_with_an_action_line(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+def test_third_failure_backs_off_without_an_owner_block(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     issue = repo.add(1)
     issue.say("<!-- sca-attempt-fail: im-x -->", author="NONE")
     for _ in range(2):
         manager.round()
-    assert "status:blocked" not in issue.labels and len(marks(issue)) == 2
+    assert len(marks(issue)) == 2 and not _backoffs(issue)
     manager.round()
-    assert "status:blocked" not in issue.labels and world.runs() == 3
+    assert world.runs() == 3 and not _backoffs(issue) and holds(issue) == ""
     for _ in range(3):
         manager.round()
-    assert "status:blocked" in issue.labels and holds(issue) == "" and world.runs() == 6
+    assert "status:blocked" not in issue.labels and holds(issue) == "" and world.runs() == 6
     bodies = [c["body"] for c in issue.comments]
     diag = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-diagnosis:"))
-    block = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-block:"))
-    assert diag < block and "이슈 매니저 진단: 방법 오류" in bodies[diag] and "근거:" in bodies[diag]
-    assert "실패 기록 3건" in bodies[diag]
-    node = {"body": issue.body, "authorAssociation": "OWNER", "comments": {"nodes": [
-        {"body": c["body"], "authorAssociation": c["author_association"]} for c in issue.comments]}}
-    assert owner_report.action_line(node).startswith("이슈 매니저 자동 처리 3회 실패 →")
-    posted = "\n".join(c["body"] for c in issue.comments)
+    backoff = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-backoff:"))
+    assert diag < backoff and "이슈 매니저 진단: 방법 오류" in bodies[diag] and "근거:" in bodies[diag]
+    assert "실패 기록 3건" in bodies[diag] and "다른 이슈는 계속 처리한다" in bodies[backoff]
+    assert not any(b.startswith("<!-- sca-attempt-block:") or "소유자 조치:" in b for b in bodies)
+    posted = "\n".join(bodies)
     assert str(world.work) not in posted and platform.node() not in posted
 
-    # The owner lifts the block: the count starts over.
-    issue.labels.discard("status:blocked")
-    manager.round()
-    assert "status:blocked" not in issue.labels
+
+def _backoffs(issue: Issue) -> list[str]:
+    return [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-backoff:")]
+
+
+def _waits(issue: Issue) -> list[int]:
+    return [int(re.search(r"sca-wait: (\d+)", b)[1]) for b in _backoffs(issue)]  # type: ignore[index]
+
+
+def _fail_through(manager: im.Manager, issue: Issue, world: World, rounds: int) -> None:
+    """Runs rounds, moving the fake server's clock with the manager's."""
+    for _ in range(rounds):
+        issue.now = datetime.fromtimestamp(world.now, UTC)
+        manager.round()
+        world.now += 60
+    issue.now = datetime.fromtimestamp(world.now, UTC)
+
+
+def test_backoff_grows_and_the_issue_waits_for_it(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    _fail_through(manager, issue, world, 6)
+    assert _waits(issue) == [1800] and world.runs() == 6
+    # Still waiting: no new run.
+    world.now += 1600
+    _fail_through(manager, issue, world, 2)
+    assert world.runs() == 6
+    world.now += 200
+    _fail_through(manager, issue, world, 3)
+    assert world.runs() == 9 and _waits(issue) == [1800, 3600]
+    world.now += 3400
+    _fail_through(manager, issue, world, 2)
+    assert world.runs() == 9
+    world.now += 200
+    _fail_through(manager, issue, world, 3)
+    assert world.runs() == 12 and _waits(issue) == [1800, 3600, 7200]
+
+
+def test_other_issues_go_on_while_one_backs_off(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    slow = repo.add(1)
+    _fail_through(manager, slow, world, 6)
+    assert _waits(slow) == [1800]
+    other = repo.add(2)
+    close_on_exit(world, other)
+    world.say(DONE)
+    _fail_through(manager, other, world, 1)
+    assert other.state == "closed" and world.runs() == 7 and holds(slow) == ""
+
+
+def test_an_issue_is_not_blocked_by_the_failure_ladder(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    _fail_through(manager, issue, world, 6)
+    assert "status:blocked" not in issue.labels and not [c for c in issue.comments if "소유자 조치:" in c["body"]]
 
 
 def _diagnosed(issue: Issue) -> list[str]:
@@ -281,7 +327,7 @@ def test_met_criteria_close_the_issue_with_the_ground(manager: im.Manager, repo:
     assert world.runs() == 3
 
 
-def test_wrong_method_retries_once_with_the_diagnosis_then_blocks(
+def test_wrong_method_retries_once_with_the_diagnosis_then_backs_off(
     manager: im.Manager, repo: FakeRepo, world: World,
 ) -> None:
     issue = repo.add(1)
@@ -294,7 +340,8 @@ def test_wrong_method_retries_once_with_the_diagnosis_then_blocks(
     assert "이슈 매니저 진단: 방법 오류" in context
     for _ in range(2):
         manager.round()
-    assert "status:blocked" in issue.labels and len(_diagnosed(issue)) == 2 and world.runs() == 6
+    assert "status:blocked" not in issue.labels and len(_diagnosed(issue)) == 2 and world.runs() == 6
+    assert len(_backoffs(issue)) == 1
 
 
 def _env_failure(repo: FakeRepo, world: World, number: int = 1) -> Issue:
@@ -353,7 +400,7 @@ def test_a_defect_issue_does_not_spawn_another(manager: im.Manager, repo: FakeRe
     world.say({}, 1)
     for _ in range(3):
         manager.round()
-    assert "status:blocked" in issue.labels and len(repo.issues) == 1
+    assert len(_backoffs(issue)) == 1 and len(repo.issues) == 1
 
 
 def test_block_survives_failed_pr_lookup(
@@ -367,7 +414,7 @@ def test_block_survives_failed_pr_lookup(
     monkeypatch.setattr(manager, "_linked_prs", broken)
     for _ in range(6):
         manager.round()
-    assert "status:blocked" in issue.labels
+    assert len(_backoffs(issue)) == 1
     diags = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
     assert diags and all("연결 PR 0건" in d for d in diags)
 

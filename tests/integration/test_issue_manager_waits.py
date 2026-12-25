@@ -172,7 +172,7 @@ def test_a_claim_that_keeps_renewing_is_not_a_stall(
 
 
 ASKED = "소유자 조치: 결제 수단 만료 → 카드 교체"
-GAVE_UP = f"{im._BLOCK_MARK}im-box -->\n{im.BLOCK_COMMENT}"
+GAVE_UP = f"{im._BLOCK_MARK}im-box -->\n소유자 조치: 이슈 매니저 자동 처리 3회 실패 → 원인을 푼 뒤 라벨을 뗀다"
 
 
 @pytest.mark.parametrize(("comments", "author", "stalled"), [

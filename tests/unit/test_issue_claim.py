@@ -39,7 +39,8 @@ class FakeGh:
     def say(self, body: str, author: str = "OWNER") -> None:
         number = 100 + len(self.comments)
         stamp = f"{self.now:%Y-%m-%dT%H:%M:%SZ}"
-        self.comments.append({"id": number, "body": body, "author_association": author, "updated_at": stamp})
+        self.comments.append({"id": number, "body": body, "author_association": author,
+                              "created_at": stamp, "updated_at": stamp})
 
     def pass_minutes(self, minutes: float) -> None:
         self.now += timedelta(minutes=minutes)

@@ -93,12 +93,8 @@ NEXT_PR = "열린 PR 이 머지되거나 검사가 실패하면 다시 맡는다
 NEXT_DEPLOY = "머지한 변경이 운영 체크아웃에 반영되면 다시 맡는다"
 NEXT_ELSEWHERE = "기록이 있는 다른 장비가 맡는다"
 NEXT_DEFECT = "결함 이슈가 닫히면 다시 맡는다"
+NEXT_BACKOFF = "재시도 간격이 지나면 다시 맡는다"
 NEXT_DEFERRED = "일시 장애가 풀리면 이어서 한다"
-BLOCK_COMMENT = (
-    f"이슈 매니저가 {MAX_FAILURES}회 실패해 멈춘다.\n"
-    f"소유자 조치: 이슈 매니저 자동 처리 {MAX_FAILURES}회 실패 → "
-    "실패 기록을 확인해 원인을 푼 뒤 status:blocked 라벨을 뗀다"
-)
 PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
 
 - 절차: WORKFLOW.md 와 .claude/skills/issue-work/SKILL.md
@@ -112,7 +108,9 @@ PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
 - 열린 PR 을 두고 끝내기 전에 새 리뷰 대화가 없는지 확인한다
 - 이 장비(`{alias}`)에 이슈가 요구하는 실행 기록이 없어 확인할 수 없으면 실패나 blocked 로 두지 않는다.
   첫 줄이 `<!-- sca-no-record: {alias} -->` 인 댓글에 없는 기록과 근거를 적고 끝낸다. 다른 장비가 맡는다
-- 끝까지 처리해 이슈를 닫는다. 막히면 status:blocked 로 둔다
+- 끝까지 처리해 이슈를 닫는다. status:blocked 와 `소유자 조치:` 줄은 OS 권한, 보안, 금전, 외부 발신,
+  복구 불가 삭제처럼 WORKFLOW.md 가 소유자에게 올리도록 정한 사유일 때만 쓰고, 시도한 것과 안 된 근거를 함께 적는다.
+  그 밖의 막힘은 라벨 없이 근거를 댓글로 남기고 끝낸다
 - 이 이슈의 성공 기준을 마쳤고 남은 확인이 다른 열린 이슈의 성공 기준에 있으면,
   그 이슈 번호를 댓글로 남기고 이 이슈를 닫는다
 - 운영 반영 뒤에만 할 수 있는 확인이 남았고 이를 맡은 다른 이슈가 없으면, 아래 줄로 시작하는 댓글을 남기고
@@ -437,7 +435,7 @@ class Manager:
             number = issue["number"]
             if self._unsuited(issue) or self._awaits_deploy(number, self.ports.head()):
                 continue
-            if self._awaits_defect(number, {i["number"] for i in issues}):
+            if self._awaits_defect(number, {i["number"] for i in issues}) or self._backing_off(number):
                 continue
             if not self._claim(number):
                 continue
@@ -530,6 +528,8 @@ class Manager:
             return Wait("운영 반영 대기", ends=True)
         if defect := self._awaits_defect(number, still_open):
             return Wait(f"결함 이슈 #{defect} 처리 대기", blockers=(defect,))
+        if self._backing_off(number):
+            return Wait("재시도 간격 대기", ends=True)
         if self._unsuited(issue):
             return Wait("필요한 기록이 있는 다른 장비를 기다린다", ends=True)
         if wip:
@@ -749,7 +749,7 @@ class Manager:
         count = 0
         for comment in self._comments(number):
             body = comment["body"] or ""
-            if body.startswith((_BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK)):
+            if body.startswith((_BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK, followup.BACKOFF_MARK)):
                 count = 0
             elif body.startswith(_FAIL_MARK):
                 count += 1
@@ -775,7 +775,7 @@ class Manager:
             log.exception("이슈 #%s 연결 PR 을 읽지 못해 PR 없이 진단한다", number)
             prs = []
         found = diagnose(causes, prs)
-        kinds = (_FAIL_MARK, _BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK, DIAG_MARK)
+        kinds = (_FAIL_MARK, _BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK, followup.BACKOFF_MARK, DIAG_MARK)
         marked = [b for b in bodies if b.startswith(kinds)]
         if not (marked and marked[-1].startswith(DIAG_MARK)):
             lines = report(self.config.sid, found, causes, others, len(prs))
@@ -800,14 +800,17 @@ class Manager:
             "다른 결함": lambda: self._defer_to_defect(number, ground),
         }
         if not handled.get(verdict, lambda: False)():
-            self._stop(number)
+            self._stop(number, ground)
 
-    def _stop(self, number: int) -> None:
-        # Label first: the block comment restarts the count, so it must not land alone.
-        issue_claim.ensure_label(self.ports.gh, BLOCKED, "소유자 조치가 있어야 진행 가능")
-        self.ports.gh(["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", BLOCKED])
-        issue_claim.post(self.ports.gh, number, f"{_BLOCK_MARK}{self.config.sid} -->\n{BLOCK_COMMENT}")
-        self._release(number, NEXT_BLOCKED)
+    def _stop(self, number: int, ground: str) -> None:
+        """Failing after the diagnosis is no owner matter: wait longer each time and let other issues go on."""
+        seconds = followup.backoff_wait([c["body"] or "" for c in self._comments(number)])
+        issue_claim.post(self.ports.gh, number, followup.backoff_comment(self.config.sid, seconds, ground))
+        log.warning("이슈 #%s 는 %d초 뒤에 다시 시도", number, seconds)
+        self._release(number, NEXT_BACKOFF)
+
+    def _backing_off(self, number: int) -> bool:
+        return followup.retry_at(self._comments(number)) > self.ports.time()
 
     def _close_met(self, number: int, ground: str) -> None:
         issue_claim.post(self.ports.gh, number, followup.closing_comment(self.config.sid, ground))
