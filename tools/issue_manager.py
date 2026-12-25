@@ -867,7 +867,7 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
     ports = Ports(
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
         head=lambda: issue_host.checkout_head(checkout), contains=partial(issue_host.checkout_contains, checkout),
-        workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees")), sweep=ws.sweep,
+        workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees", gh_or_fail)), sweep=ws.sweep,
         free_bytes=lambda: issue_host.free_bytes(state_dir),
         ensure_hooks=partial(issue_host.ensure_hooks_path, checkout),
         jitter=lambda limit: random.uniform(0, limit),
