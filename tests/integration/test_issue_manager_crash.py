@@ -54,3 +54,36 @@ def test_no_record_or_a_closed_issue_is_not_a_crash(manager: im.Manager, repo: F
     issue.state = "closed"
     manager._count_crash(manager.reap_orphan())
     assert not marks(issue)
+
+
+def _leave_tmp(state: Path, name: str) -> Path:
+    path = state / "tmp" / name
+    path.mkdir(parents=True)
+    (path / "junk").write_text("x")
+    return path
+
+
+def test_a_killed_run_leaves_no_tmp_after_restart(
+    manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path,
+) -> None:
+    repo.add(1)
+    state = tmp_path / "state"
+    _leave_record(world, state, 1)
+    stale = _leave_tmp(state, "issue-1-old")
+    manager.reap_orphan()
+    assert not stale.exists()
+
+
+def test_a_finished_run_removes_its_tmp(manager: im.Manager, tmp_path: Path) -> None:
+    cmd = [sys.executable, "-c", "import os,pathlib;pathlib.Path(os.environ['TMPDIR'],'x').write_text('x')"]
+    run = manager._spawn(cmd, tmp_path, "issue-1-done", lambda proc: str(proc.wait(timeout=30)))
+    assert run.returncode == 0
+    assert not (tmp_path / "state" / "tmp" / "issue-1-done").exists()
+
+
+def test_the_sweep_spares_the_tmp_a_live_run_uses(tmp_path: Path) -> None:
+    mine = _leave_tmp(tmp_path, "issue-2-live")
+    old = _leave_tmp(tmp_path, "issue-1-old")
+    issue_host.sweep_run_tmp(tmp_path, keep="issue-2-live")
+    assert mine.exists()
+    assert not old.exists()
