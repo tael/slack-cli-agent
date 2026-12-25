@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from issue_host import BRANCH_PREFIX
-from owner_report import TRUSTED
+from owner_report import GH_REPO, TRUSTED, Gh
 
 # Auto merge takes seconds, so a PR still open this long after it could merge is held by something else.
 STUCK_SEC = 15 * 60
@@ -39,14 +39,28 @@ def is_stuck(pr: Mapping[str, Any], now: float) -> bool:
     return now - max(datetime.fromisoformat(stamp).timestamp() for stamp in ready) > STUCK_SEC
 
 
+def failed_checks(pr: Mapping[str, Any]) -> list[dict[str, Any]]:
+    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+    return [c for c in pr["statusCheckRollup"] or [] if c.get("conclusion") in bad or c.get("state") in bad]
+
+
+def is_unarmed(pr: Mapping[str, Any]) -> bool:
+    """Ready for review, yet nothing will merge it."""
+    return not pr["isDraft"] and not pr["autoMergeRequest"]
+
+
+def arm(gh: Gh, pr: Mapping[str, Any]) -> None:
+    """Sets auto merge. GitHub merges at once when everything has passed already."""
+    cmd = ["pr", "merge", str(pr["number"]), "--repo", GH_REPO, "--auto", "--rebase"]
+    gh([*cmd, "--match-head-commit", pr["headRefOid"]])
+
+
 def is_waiting(pr: Mapping[str, Any], now: float) -> bool:
     """Set to merge by itself with nothing left to do, so there is nothing to do until it does."""
-    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-    checks = pr["statusCheckRollup"] or []
     return (
         bool(pr["autoMergeRequest"])
         and pr["mergeable"] != "CONFLICTING"
-        and not any(c.get("conclusion") in bad or c.get("state") in bad for c in checks)
+        and not failed_checks(pr)
         and not pr.get("unresolved")
         and not is_stuck(pr, now)
     )

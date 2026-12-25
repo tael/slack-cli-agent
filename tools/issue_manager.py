@@ -23,7 +23,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ import issue_claim
 import issue_followup as followup
 import issue_host
 import issue_linger
+import issue_prs
 import issue_stall
 import issue_triage
 import issue_waiting
@@ -243,8 +244,9 @@ class Manager:
         return [i for page in pages for i in page if "pull_request" not in i]
 
     def _open_prs(self) -> list[dict[str, Any]]:
-        fields = "number,body,headRefName,headRefOid,isCrossRepository,autoMergeRequest,mergeable,statusCheckRollup"
-        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200", "--json", fields]
+        fields = "number,body,headRefName,headRefOid,isCrossRepository,isDraft,autoMergeRequest,mergeable"
+        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200"]
+        cmd += ["--json", f"{fields},statusCheckRollup"]
         found: list[dict[str, Any]] = json.loads(self.ports.gh(cmd))
         unresolved = self._unresolved_threads() if found else {}
         return [{**pr, "unresolved": unresolved.get(pr["number"], [])} for pr in found]
@@ -653,7 +655,10 @@ class Manager:
     def _judge_open(self, number: int, run: Run, head: str, labels: set[str]) -> None:
         if run.end == "exited":
             self._raise_if_interrupted(run)
-        if number in waiting_issues(self._open_prs(), self.ports.time()):
+        prs = self._open_prs()
+        if run.end in ("exited", "lingering"):
+            prs = [self._armed(number, pr) for pr in prs]
+        if number in waiting_issues(prs, self.ports.time()):
             log.info("이슈 #%s 는 PR 머지를 기다린다", number)
             self._release(number, NEXT_PR)
             return
@@ -675,6 +680,19 @@ class Manager:
         exited = "실행 오류" if run.returncode else "미종결"
         category = {"timeout": "시간 초과", "lost": "스스로 해제"}.get(run.end, exited)
         self._fail(number, category)
+
+    def _armed(self, number: int, pr: dict[str, Any]) -> dict[str, Any]:
+        """Sets auto merge on a PR the run left without it, else nothing would ever merge it."""
+        own = pr["headRefName"] == f"{issue_host.BRANCH_PREFIX}{number}" and not pr["isCrossRepository"]
+        if not own or not issue_prs.is_unarmed(pr) or self._claim_tool("check", str(number)) != issue_claim.OK:
+            return pr
+        try:
+            issue_prs.arm(self.ports.gh, pr)
+        except (GhFailed, subprocess.TimeoutExpired) as exc:
+            log.warning("PR #%s 에 자동 머지를 걸지 못했다: %s", pr["number"], exc)
+            return pr
+        log.info("PR #%s 에 자동 머지가 꺼져 있어 다시 걸었다", pr["number"])
+        return {**pr, "autoMergeRequest": {"enabledAt": datetime.fromtimestamp(self.ports.time(), UTC).isoformat()}}
 
     def _lacks_record(self, number: int, labels: set[str]) -> bool:
         """This host said it lacks the records: not a failure. Closes when no host is left to hold them."""
