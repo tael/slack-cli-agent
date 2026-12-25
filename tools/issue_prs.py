@@ -90,3 +90,11 @@ def pr_notes(number: int, prs: list[dict[str, Any]], now: float) -> list[str]:
                 "원인을 확인해 머지되게 한다",
             )
     return notes
+
+THREADS_QUERY = """query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100) { nodes { number reviewThreads(first: 100) { nodes {
+      id isResolved path line comments(first: 20) { nodes { author { login __typename } authorAssociation body } }
+    } } } }
+  }
+}"""
