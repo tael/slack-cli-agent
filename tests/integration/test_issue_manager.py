@@ -821,9 +821,9 @@ def test_checkout_contains_only_what_its_head_reaches(tmp_path: Path) -> None:
     base = git(tmp_path, "rev-parse", "HEAD")
     git(tmp_path, "commit", "-q", "--allow-empty", "-m", "fix")
     fix = git(tmp_path, "rev-parse", "HEAD")
-    assert im.checkout_contains(tmp_path, fix, base) and im.checkout_contains(tmp_path, fix, fix)
-    assert not im.checkout_contains(tmp_path, base, fix)
-    assert not im.checkout_contains(tmp_path, base, "0" * 40)
+    assert issue_host.checkout_contains(tmp_path, fix, base) and issue_host.checkout_contains(tmp_path, fix, fix)
+    assert not issue_host.checkout_contains(tmp_path, base, fix)
+    assert not issue_host.checkout_contains(tmp_path, base, "0" * 40)
 
 
 def stamp_report(tmp_path: Path, hours: float | None) -> list[str]:

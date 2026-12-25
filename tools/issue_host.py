@@ -17,6 +17,8 @@ from typing import Any
 from issue_claim import GhFailed
 
 BRANCH_PREFIX = "im/issue-"
+_GIB = 1024**3
+MIN_FREE_BYTES = 10 * _GIB
 log = logging.getLogger("issue_manager")
 
 
@@ -80,6 +82,31 @@ def private_file(path: Path) -> int:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     return fd
+
+
+def checkout_head(checkout: Path) -> str:
+    cmd = ["git", "-C", str(checkout), "rev-parse", "HEAD"]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+
+
+def checkout_contains(checkout: Path, head: str, commit: str) -> bool:
+    """False also for a commit this checkout has not fetched."""
+    cmd = ["git", "-C", str(checkout), "merge-base", "--is-ancestor", commit, head]
+    return subprocess.run(cmd, capture_output=True, check=False, timeout=60).returncode == 0
+
+
+def free_bytes(path: Path) -> int:
+    return shutil.disk_usage(path).free
+
+
+def short_of_disk(free: int) -> bool:
+    """Says why in the log when there is too little room to take on a new issue."""
+    if free >= MIN_FREE_BYTES:
+        return False
+    # Rounded down, so a value just short of the limit never reads as the limit.
+    shown, needed = (size * 10 // _GIB / 10 for size in (free, MIN_FREE_BYTES))
+    log.warning("남은 디스크 %.1fGiB 가 기준 %.1fGiB 보다 적어 새 이슈를 맡지 않는다", shown, needed)
+    return True
 
 
 @contextlib.contextmanager
