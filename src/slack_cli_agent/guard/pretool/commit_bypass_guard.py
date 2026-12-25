@@ -68,13 +68,35 @@ _PATH_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 _GIT = r"(?:^|[;&|(`]|\$\()\s*(?:\w+=\S*\s+)*(?:sudo\s+|env\s+(?:\w+=\S*\s+)*)?git\b"
 
-#: ``--no-verify`` on any git subcommand, and the ``-n`` short form that only
-#: ``git commit`` reads as no-verify (``git push -n`` is a dry run, which is
-#: harmless and must keep passing).
+#: ``--no-verify`` on any git subcommand.
 _NO_VERIFY = re.compile(_GIT + r"[^;&|]*?--no-verify\b")
-_COMMIT_SHORT_N = re.compile(
-    _GIT + r"\s+(?:-\S+\s+|-c\s+\S+\s+)*commit\b[^;&|]*?\s-[A-Za-z]*n[A-Za-z]*(?=\s|$)"
+
+#: The ``-n`` short form is no-verify only on ``git commit`` (``git push -n`` is
+#: a dry run), so it is read from the parsed words rather than the raw line.
+_COMMAND_PREFIXES = frozenset({"sudo", "env"})
+_GIT_VALUE_OPTIONS = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"}
 )
+_COMMIT_VALUE_OPTIONS = frozenset(
+    {
+        "--message",
+        "--file",
+        "--author",
+        "--date",
+        "--template",
+        "--reuse-message",
+        "--reedit-message",
+        "--fixup",
+        "--squash",
+        "--trailer",
+        "--cleanup",
+        "--pathspec-from-file",
+    }
+)
+#: Short commit options whose value is the rest of the word or the next word.
+_COMMIT_VALUE_FLAGS = frozenset("mFCct")
+#: Short commit options whose optional value is only ever attached.
+_COMMIT_ATTACHED_FLAGS = frozenset("uS")
 
 #: An assignment to core.hooksPath, not a read of it. ``git config
 #: core.hooksPath`` with no value prints the setting and is left alone.
@@ -142,9 +164,54 @@ _COMMIT_FIRST = (
 )
 
 
+def _commit_args(words: list[str]) -> list[str]:
+    """The words after ``git ... commit``, or empty for any other command."""
+    rest = iter(words)
+    for word in rest:
+        if word == "git":
+            break
+        if word not in _COMMAND_PREFIXES and "=" not in word:
+            return []
+    for word in rest:
+        if word in _GIT_VALUE_OPTIONS:
+            next(rest, None)
+        elif not word.startswith("-"):
+            return list(rest) if word == "commit" else []
+    return []
+
+
+def _has_short_no_verify(args: list[str]) -> bool:
+    rest = iter(args)
+    for word in rest:
+        if word == "--":
+            break
+        if word in _COMMIT_VALUE_OPTIONS:
+            next(rest, None)
+        if word.startswith("--") or not word.startswith("-"):
+            continue
+        for index, flag in enumerate(word[1:], start=1):
+            if flag == "n":
+                return True
+            if flag in _COMMIT_VALUE_FLAGS:
+                if index == len(word) - 1:
+                    next(rest, None)
+                break
+            if flag in _COMMIT_ATTACHED_FLAGS:
+                break
+    return False
+
+
+def _commits_with_short_no_verify(command: str) -> bool:
+    outer, substituted = hookkit.split_substitutions(command.replace("\\\n", ""))
+    for segment in hookkit.split_segments(hookkit.strip_heredocs(outer)):
+        if _has_short_no_verify(_commit_args(hookkit.words(segment))):
+            return True
+    return any(_commits_with_short_no_verify(inner) for inner in substituted)
+
+
 def hooks_bypass(command: str) -> tuple[str, str] | None:
     """(rule id, deny text) when the command skips the commit hook, else None."""
-    if _NO_VERIFY.search(command) or _COMMIT_SHORT_N.search(command):
+    if _NO_VERIFY.search(command) or _commits_with_short_no_verify(command):
         return ("no_verify", _DENY_NO_VERIFY)
     if _HOOKS_PATH_SET.search(command) or _HOOKS_PATH_ENV.search(command):
         return ("hooks_path", _DENY_HOOKS_PATH)

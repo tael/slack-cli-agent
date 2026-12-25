@@ -281,11 +281,33 @@ def shell_runs_body(head: Sequence[str]) -> bool:
     return bool(body) and os.path.basename(body[0]) in SHELLS
 
 
+class _Substitutions:
+    """Records the outermost command substitutions while ``_scan`` walks a line."""
+
+    def __init__(self) -> None:
+        self.spans: list[tuple[int, int, int, int]] = []
+        self._opened: list[tuple[int, int]] = []
+
+    def open(self, nesting: list[tuple[str, str]], at: int, width: int, quote: str) -> None:
+        self._opened.append((at, width))
+        nesting.append(("$(" if width == 2 else "`", quote))
+
+    def close(self, nesting: list[tuple[str, str]], at: int) -> str:
+        """Pop one nesting level and return the quote state outside it."""
+        kind, outer_quote = nesting.pop()
+        if kind != "(":
+            start, width = self._opened.pop()
+            if not self._opened:
+                self.spans.append((start, start + width, at, at + 1))
+        return outer_quote
+
+
 def _scan(
     command: str, runs_body: BodyRule = shell_runs_body,
-) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]]]:
-    """(command spans with their subshell depth, heredoc body spans) of a
-    shell line.
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]], list[tuple[int, int, int, int]]]:
+    """(command spans with their subshell depth, heredoc body spans,
+    outermost command substitutions) of a shell line. A substitution is
+    (start, body start, body end, end); an unclosed one is left out.
 
     Command spans are cut at shell operators that sit outside quotes:
     ``; & | && || ;;``, newlines, parentheses and command substitution
@@ -303,6 +325,7 @@ def _scan(
     # One entry per open "(", "$(" or backtick: its kind and the quote state
     # to return to when it closes. "$(" inside double quotes starts unquoted.
     nesting: list[tuple[str, str]] = []
+    substitutions = _Substitutions()
 
     def cut(end: int, resume: int) -> None:
         nonlocal start
@@ -322,13 +345,13 @@ def _scan(
             continue
         if c == "`" and nesting and nesting[-1][0] == "`" and not quote:
             cut(i, i + 1)
-            quote = nesting.pop()[1]
+            quote = substitutions.close(nesting, i)
             i += 1
             continue
         if command.startswith("$(", i) or c == "`":
             width = 2 if c == "$" else 1
             cut(i, i + width)
-            nesting.append(("$(" if width == 2 else "`", quote))
+            substitutions.open(nesting, i, width, quote)
             quote = ""
             i += width
             continue
@@ -349,7 +372,7 @@ def _scan(
         if c == ")":
             cut(i, i + 1)
             if nesting and nesting[-1][0] != "`":
-                quote = nesting.pop()[1]
+                quote = substitutions.close(nesting, i)
             i += 1
             continue
         if c == "#" and (i == 0 or command[i - 1] in " \t\n;&|()"):
@@ -394,7 +417,7 @@ def _scan(
             continue
         i += 1
     cut(n, n)
-    return spans, bodies
+    return spans, bodies, substitutions.spans
 
 
 def split_segments(command: str) -> list[str]:
@@ -404,13 +427,13 @@ def split_segments(command: str) -> list[str]:
     command of its own: ``cat > f <<EOF`` followed by ``grep -r x .`` in the
     body writes that text to a file, it does not run it.
     """
-    spans, _ = _scan(command)
+    spans, _, _ = _scan(command)
     return [command[a:b] for a, b, _depth in spans]
 
 
 def strip_heredocs(command: str, runs_body: BodyRule = shell_runs_body) -> str:
     """``command`` without the heredoc bodies it does not run."""
-    _, bodies = _scan(command, runs_body)
+    _, bodies, _ = _scan(command, runs_body)
     kept: list[str] = []
     position = 0
     for a, b in bodies:
@@ -418,6 +441,20 @@ def strip_heredocs(command: str, runs_body: BodyRule = shell_runs_body) -> str:
         position = b
     kept.append(command[position:])
     return "".join(kept)
+
+
+def split_substitutions(command: str) -> tuple[str, list[str]]:
+    """``command`` with each command substitution replaced by ``_``, and the
+    substituted commands. Splitting the first keeps the words after a
+    substitution on the command they belong to."""
+    _, _, substitutions = _scan(command)
+    outer: list[str] = []
+    position = 0
+    for start, _, _, end in substitutions:
+        outer.append(command[position:start])
+        position = end
+    outer.append(command[position:])
+    return "_".join(outer), [command[a:b] for _, a, b, _ in substitutions]
 
 
 _INNER_SHELL = re.compile(
@@ -482,7 +519,7 @@ def command_segments(command: str, cwd: str | None) -> list[Segment]:
     A ``cd`` or ``pushd`` moves the directory for the commands after it, so
     in ``cd /other && grep -r x .`` the dot is ``/other``, not ``cwd``.
     """
-    spans, _ = _scan(command)
+    spans, _, _ = _scan(command)
     # A cd inside ( ... ) or $( ... ) only moves that subshell.
     at_depth: list[str | None] = [cwd]
     segments: list[Segment] = []

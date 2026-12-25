@@ -49,6 +49,45 @@ class TestHooksBypass:
         assert guard.hooks_bypass("git push -n origin main") is None
         assert guard.hooks_bypass("git commit --amend --no-edit") is None
 
+    @pytest.mark.parametrize(
+        "command",
+        (
+            'git commit -m "add -n flag"',
+            "git commit -am 'drop the -n option'",
+            "git commit -m -n",
+            "git commit --message -n",
+            "git commit -mnote",
+            "git commit -uno -m a",
+            "git commit -m a -- -n",
+            "git commit -m 'x; git commit -n'",
+            'git commit -m "$(cat <<\'EOF\'\nadd -n flag\nEOF\n)"',
+            "git log -n 3 commit",
+            "git -C /r push -n",
+        ),
+    )
+    def test_dash_n_that_is_not_a_commit_option_passes(self, command: str) -> None:
+        assert guard.hooks_bypass(command) is None
+
+    @pytest.mark.parametrize(
+        "command",
+        (
+            "git -C /r commit -n -m a",
+            'git -C "/r x" commit -an -m a',
+            "git -C \"$(pwd)\" commit -n -m a",
+            "git --git-dir /r/.git --work-tree /r commit -n -m a",
+            "git -c user.name=t commit -m a -n",
+            "git commit -an -m a",
+            "git commit -m a \\\n  -n",
+            "cd /r\ngit commit -n -m a",
+            'git commit -m "$(cat <<\'EOF\'\nbody\nEOF\n)" -n',
+            'out="$(git commit -n -m a)"',
+            "bash <<'EOF'\ngit commit -n -m a\nEOF",
+        ),
+    )
+    def test_the_commit_short_no_verify_denies(self, command: str) -> None:
+        hit = guard.hooks_bypass(command)
+        assert hit is not None and hit[0] == "no_verify"
+
     def test_hooks_path_assignment_denies_and_a_read_passes(self) -> None:
         assert guard.hooks_bypass("git -c core.hooksPath=/dev/null commit -m x") is not None
         assert guard.hooks_bypass("git config core.hooksPath /tmp/none") is not None
