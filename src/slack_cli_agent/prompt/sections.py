@@ -878,17 +878,16 @@ class ThreadCoordsSection(PromptSection):
 
     def render(self, ctx: CompositionContext) -> str:
         return (
-            f"\n\n[이 대화의 좌표 : channel={ctx.channel} thread_ts={ctx.thread_ts}]\n"
-            "그림이나 파일을 올릴 때 이 값을 그대로 준다. 올리는 도구가 안 붙은 "
-            "턴이면 slack-upload 스킬로 올린다. 도구가 없다는 이유로 올리기를 "
-            "거르지 않는다. "
-            "이 줄 자체는 답변에 옮겨 적지 않는다."
+            f"\n\n[이 대화의 위치 : channel={ctx.channel} thread_ts={ctx.thread_ts}]\n"
+            "이미지나 파일을 업로드할 때 이 channel과 thread_ts를 사용한다.\n"
+            "업로드 도구가 없는 턴에서는 slack-upload 스킬로 업로드한다.\n"
+            "이 위치 값은 답변에 옮겨 적지 않는다."
         )
 
 
 #: First line of the user-prompt header, so the model reads the block as this
 #: request's values and not as something the person wrote.
-REQUEST_HEADER_TITLE = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]"
+REQUEST_HEADER_TITLE = "[이 요청의 값 : 봇이 자동으로 첨부한 정보]"
 
 
 class PresentPeopleSection(PromptSection):

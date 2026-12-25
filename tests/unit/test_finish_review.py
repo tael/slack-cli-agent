@@ -230,7 +230,7 @@ class TestRedundantApproval:
             "인증 저장은 아직임. **위 권한으로 재인증하고 push하도록 승인해 주세요.**\n[[ASK]]",
             user_prompt=(
                 "[제약] 이번 턴 도구 안내\n"
-                "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]\n\n"
+                "[이 요청의 값 : 봇이 자동으로 첨부한 정보]\n\n"
                 "[19:32:59 오너 <@UOWNER>]\n완"
             ),
             is_owner_turn=True,

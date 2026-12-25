@@ -1887,7 +1887,7 @@ class TestFallbackEngineConnection:
         engine upload files to the channel top level instead of the review thread."""
         application = Application(profile, client)
         for emoji, system in self._check_system_prompt(application, "점검").items():
-            assert "이 대화의 좌표" not in system, emoji
+            assert "이 대화의 위치" not in system, emoji
         application.close()
 
     def test_the_review_system_guideline_loads_topic_knowledge_with_the_review_prompt(
