@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -12,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -733,7 +735,16 @@ def test_second_instance_is_refused(tmp_path: Path) -> None:
 def test_sigterm_ends_the_group_and_keeps_the_claim(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     issue = repo.add(1)
     (world.fake / "hang").write_text("exec sleep 100\n")
-    world.on_wait = lambda: signal.raise_signal(signal.SIGTERM)
+
+    def terminate() -> None:
+        # To the main thread, where the daemon loop waits, as a signal sent to the process arrives.
+        main = threading.main_thread().ident
+        assert main is not None
+        signal.pthread_kill(main, signal.SIGTERM)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            world.procs[-1].wait(timeout=0.5)
+
+    world.on_wait = terminate
     previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
     im.install_signals(manager)
     try:
@@ -761,13 +772,13 @@ def test_a_failing_round_does_not_end_the_loop(
 ) -> None:
     rounds: list[int] = []
 
-    def boom() -> float:
+    def boom() -> tuple[None, float]:
         rounds.append(1)
         if len(rounds) == 3:
             manager.stop()
         raise RuntimeError("터졌다")
 
-    monkeypatch.setattr(manager, "round", boom)
+    monkeypatch.setattr(manager, "next_unit", boom)
     assert manager.serve() == 0
     assert len(rounds) == 3 and "터졌다" in caplog.text
 
