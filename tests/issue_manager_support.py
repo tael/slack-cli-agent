@@ -78,6 +78,8 @@ class FakeRepo:
             if "merged" in cmd:
                 return json.dumps(self.merged)
             return json.dumps(self.prs)
+        if cmd[:2] == ["pr", "merge"]:
+            return ""
         if cmd[:2] == ["api", "graphql"]:
             nodes = [{"number": n, "reviewThreads": {"nodes": t}} for n, t in self.threads.items()]
             return json.dumps({"data": {"repository": {"pullRequests": {"nodes": nodes}}}})
@@ -227,6 +229,7 @@ def held_elsewhere(repo: FakeRepo, number: int, *labels: str, lease: bool = True
 def pr(number: int, **fields: Any) -> dict[str, Any]:
     return {
         "number": 50, "body": f"Refs #{number}", "headRefName": "feat/x", "headRefOid": "a", "isCrossRepository": False,
+        "isDraft": False,
         "autoMergeRequest": {"enabledAt": "x"}, "mergeable": "MERGEABLE", "statusCheckRollup": [], **fields,
     }
 
