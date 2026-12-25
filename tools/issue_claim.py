@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claim a GitHub issue for one session, even when sessions share a login.
 
-    tools/issue_claim.py claim N [--lease]
+    tools/issue_claim.py claim N [--lease] [--stalled]
     tools/issue_claim.py renew N
     tools/issue_claim.py check N
     tools/issue_claim.py release N --next "<next step>" [--force]
@@ -195,7 +195,7 @@ def write_claim(gh: Gh, number: int, who: Claimant, takeover: int | None) -> Cla
     return held
 
 
-def take_labels(gh: Gh, number: int, labels: set[str], who: Claimant) -> None:
+def take_labels(gh: Gh, number: int, labels: set[str], who: Claimant, *, stalled: bool) -> None:
     mine = ASSIGNEE_PREFIX + who.worker
     ensure_label(gh, WIP_LABEL, "한 세션이 지금 맡아 작업 중")
     ensure_label(gh, mine, "지금 맡은 작업 주체")
@@ -204,22 +204,24 @@ def take_labels(gh: Gh, number: int, labels: set[str], who: Claimant) -> None:
         ensure_label(gh, HOST_PREFIX + who.host, "지금 맡은 장비 별칭")
         add.append(HOST_PREFIX + who.host)
     stale = (ASSIGNEE_PREFIX, HOST_PREFIX)
-    drop = sorted(n for n in labels if n == "status:triage" or (n.startswith(stale) and n not in add))
+    dropped = {"status:triage", "status:blocked"} if stalled else {"status:triage"}
+    drop = sorted(n for n in labels if n in dropped or (n.startswith(stale) and n not in add))
     # No GitHub assignee: sessions share the owner's login, and the Slack app pings an assignee.
     edit = ["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", ",".join(add)]
     gh(edit + (["--remove-label", ",".join(drop)] if drop else []))
 
 
-def claim(gh: Gh, number: int, who: Claimant) -> int:
+def claim(gh: Gh, number: int, who: Claimant, *, stalled: bool = False) -> int:
+    """`stalled` also takes what nothing else would move; a live lease is refused either way."""
     state, labels = read_issue(gh, number)
-    if why := refusal(state, labels):
+    if why := refusal(state, labels - {"epic", "status:blocked"} if stalled else labels):
         return stop(number, why)
     held = holder(gh, number)
     if not held:
-        if WIP_LABEL in labels:
+        if WIP_LABEL in labels and not stalled:
             return stop(number, f"`{WIP_LABEL}` 라벨은 있는데 세션 표식이 없다. 확인 뒤 release --force 로 푼다.")
         held = write_claim(gh, number, who, None)
-    elif held.sid != who.sid and expired(gh, held):
+    elif held.sid != who.sid and ((stalled and not held.lease) or expired(gh, held)):
         held = write_claim(gh, number, who, held.comment_id)
     elif held.sid == who.sid and who.lease:
         heartbeat(gh, held)
@@ -227,7 +229,7 @@ def claim(gh: Gh, number: int, who: Claimant) -> int:
     if not held or held.sid != who.sid:
         other = held.sid if held else "없음"
         return stop(number, f"세션 {other} 이 맡고 있다 (현재 세션 {who.sid}).")
-    take_labels(gh, number, labels, who)
+    take_labels(gh, number, labels, who, stalled=stalled)
     print(f"맡음: 이슈 #{number}, {who.worker} 세션 {who.sid}")
     return OK
 
@@ -284,6 +286,7 @@ def run(argv: list[str] | None, gh: Gh, env: Mapping[str, str]) -> int:
     claiming = commands.add_parser("claim")
     claiming.add_argument("number", type=int)
     claiming.add_argument("--lease", action="store_true")
+    claiming.add_argument("--stalled", action="store_true")
     for name in ("renew", "check"):
         commands.add_parser(name).add_argument("number", type=int)
     releasing = commands.add_parser("release")
@@ -308,7 +311,7 @@ def run(argv: list[str] | None, gh: Gh, env: Mapping[str, str]) -> int:
         return UNKNOWN
     try:
         if args.command == "claim":
-            return claim(gh, args.number, Claimant(sid, worker, host, args.lease))
+            return claim(gh, args.number, Claimant(sid, worker, host, args.lease), stalled=args.stalled)
         if args.command == "renew":
             return renew(gh, args.number, sid)
         if args.command == "check":
