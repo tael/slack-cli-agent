@@ -327,6 +327,35 @@ def test_met_criteria_close_the_issue_with_the_ground(manager: im.Manager, repo:
     assert world.runs() == 3
 
 
+BLOCKED_BY_COUNT = [
+    "<!-- sca-attempt-fail: im-x -->\n이슈 매니저 시도 실패: 시간 초과",
+    "<!-- sca-attempt-fail: im-x -->\n이슈 매니저 시도 실패: 시간 초과",
+    "<!-- sca-attempt-fail: im-x -->\n이슈 매니저 시도 실패: 시간 초과",
+    f"{im._BLOCK_MARK}im-x -->\n소유자 조치: 이슈 매니저 자동 처리 3회 실패 → 원인을 푼 뒤 라벨을 뗀다",
+]
+
+
+def test_an_issue_blocked_by_the_failure_count_is_diagnosed_and_closed(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = repo.add(1, "status:blocked")
+    for body in BLOCKED_BY_COUNT:
+        issue.say(body)
+    repo.prs = [{**pr(1), "number": 7, "state": "MERGED", "autoMergeRequest": None, "mergeable": "UNKNOWN"}]
+    manager.round()
+    assert issue.state == "closed" and "status:blocked" not in issue.labels and holds(issue) == ""
+    assert len(_diagnosed(issue)) == 1 and world.runs() == 0
+    assert any("성공 기준을 충족한 것으로 진단해 종결한다" in c["body"] for c in issue.comments)
+
+
+def test_an_issue_blocked_for_an_owner_reason_is_left_alone(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1, "status:blocked")
+    for body in [*BLOCKED_BY_COUNT, "소유자 조치: 결제 수단 만료 → 카드 교체"]:
+        issue.say(body)
+    assert manager.round() == im.IDLE_SEC
+    assert "status:blocked" in issue.labels and world.runs() == 0 and not _diagnosed(issue)
+
+
 def test_wrong_method_retries_once_with_the_diagnosis_then_backs_off(
     manager: im.Manager, repo: FakeRepo, world: World,
 ) -> None:

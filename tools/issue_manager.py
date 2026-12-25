@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -182,9 +182,11 @@ def priority(issue: Mapping[str, Any]) -> int:
     return next((rank for rank, label in enumerate(PRIORITIES) if label in found), len(PRIORITIES))
 
 
-def candidates(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
-    """Issues that may be claimed, in the order to try them."""
-    return _in_order([i for i in issues if WIP_LABEL not in names(i)], waiting)
+def candidates(
+    issues: list[dict[str, Any]], waiting: set[int], revivable: Collection[int] = (),
+) -> list[dict[str, Any]]:
+    """Issues that may be claimed, in the order to try them. `revivable` are blocked only by failure count."""
+    return _in_order([i for i in issues if WIP_LABEL not in names(i)], waiting, revivable)
 
 
 def abandonable(issues: list[dict[str, Any]], waiting: set[int], own_host: str) -> list[dict[str, Any]]:
@@ -196,11 +198,13 @@ def abandonable(issues: list[dict[str, Any]], waiting: set[int], own_host: str) 
     return _in_order(held, waiting)
 
 
-def _in_order(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
-    skipped = {"epic", BLOCKED}
+def _in_order(
+    issues: list[dict[str, Any]], waiting: set[int], revivable: Collection[int] = (),
+) -> list[dict[str, Any]]:
     workable = [
         i for i in issues
-        if i["author_association"] in TRUSTED and not names(i) & skipped and i["number"] not in waiting
+        if i["author_association"] in TRUSTED and "epic" not in names(i) and i["number"] not in waiting
+        and (BLOCKED not in names(i) or i["number"] in revivable)
     ]
     return sorted(workable, key=lambda i: (priority(i), i["created_at"], i["number"]))
 
@@ -431,12 +435,15 @@ class Manager:
             log.info("wip 가 상한 %d건이다", WIP_CAP)
             self._log_waits(issues, prs, busy)
             return None, IDLE_SEC
-        for issue in candidates(issues, waiting):
+        for issue in candidates(issues, waiting, self._revivable(issues)):
             number = issue["number"]
             if self._unsuited(issue) or self._awaits_deploy(number, self.ports.head()):
                 continue
             if self._awaits_defect(number, {i["number"] for i in issues}) or self._backing_off(number):
                 continue
+            if BLOCKED in names(issue):
+                self._revive(number)
+                return None, 0
             if not self._claim(number):
                 continue
             if wip_count(self.open_issues()) > WIP_CAP:
@@ -446,6 +453,18 @@ class Manager:
             return issue, 0
         self._log_waits(issues, prs, busy)
         return None, IDLE_SEC
+
+    def _revivable(self, issues: list[dict[str, Any]]) -> set[int]:
+        """Blocked issues whose latest word is the old failure-count block, not an owner request."""
+        blocked = [i["number"] for i in issues if BLOCKED in names(i)]
+        return {n for n in blocked if followup.blocked_by_failures([c["body"] or "" for c in self._comments(n)])}
+
+    def _revive(self, number: int) -> None:
+        """Takes the failure-count label off and goes through the diagnosis the failure ladder now uses."""
+        self.ports.gh(["issue", "edit", str(number), "--repo", GH_REPO, "--remove-label", BLOCKED])
+        log.info("이슈 #%s 는 실패 횟수로 막혀 있어 진단부터 다시 처리한다", number)
+        if self._claim(number):
+            self._block(number)
 
     def _awaits_deploy(self, number: int, head: str) -> bool:
         """A run asked to come back once a merged PR is deployed, and `head` does not have it yet."""
@@ -478,9 +497,10 @@ class Manager:
 
     def _why_blocked(self, issue: dict[str, Any]) -> Wait:
         """The latest word counts. The line left after failed attempts asks nothing only an owner can do."""
-        for body in reversed([issue["body"] or "", *(c["body"] or "" for c in self._comments(issue["number"]))]):
-            if body.startswith(_BLOCK_MARK):
-                break
+        bodies = [issue["body"] or "", *(c["body"] or "" for c in self._comments(issue["number"]))]
+        if followup.blocked_by_failures(bodies):
+            return Wait(f"{BLOCKED}, 실패 횟수로 막혀 진단부터 다시 처리한다", ends=True)
+        for body in reversed(bodies):
             if any(text.strip() for text in OWNER_ACTION.findall(body)):
                 return Wait(f"{BLOCKED}, 소유자 조치 대기", owner=True)
         return Wait(BLOCKED)
@@ -855,7 +875,7 @@ class Manager:
         head = self.ports.head()
         open_numbers = {i["number"] for i in issues}
         order = [
-            i["number"] for i in candidates(issues, waiting)
+            i["number"] for i in candidates(issues, waiting, self._revivable(issues))
             if not self._awaits_deploy(i["number"], head) and not self._awaits_defect(i["number"], open_numbers)
         ]
         new = [t.number for t in issue_triage.Triage(self.ports.gh, self.config.sid).unmarked(issues)]
