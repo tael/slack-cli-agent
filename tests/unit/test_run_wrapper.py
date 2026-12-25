@@ -58,6 +58,13 @@ def _until_created(path: Path) -> None:
     _until(path.exists, f"{path} 가 안 생겼다")
 
 
+def _until_lines(path: Path, count: int) -> None:
+    def reached() -> bool:
+        return path.exists() and path.read_text(encoding="utf-8").count("\n") >= count
+
+    _until(reached, f"{path} 가 {count}줄이 안 됐다")
+
+
 def _until_trap_installed(bot_slot: Path) -> None:
     """The wrapper installs its TERM trap a few lines after starting the child, with nothing to observe."""
     _until_created(bot_slot / "불린인자.txt")
@@ -224,11 +231,7 @@ class TestRepeatedSignals:
             _until_trap_installed(bot)
             for count in (1, 2, 3):
                 proc.send_signal(signal.SIGTERM)
-                log = bot / "signals.txt"
-                _until(
-                    lambda: log.exists() and log.read_text(encoding="utf-8").count("\n") >= count,  # noqa: B023
-                    f"본체가 신호를 {count}번 받지 못했다",
-                )
+                _until_lines(bot / "signals.txt", count)
             with pytest.raises(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.3)
             assert len(_timers(grace)) == 1
