@@ -93,7 +93,7 @@ def decide(
 ) -> bool:
     try:
         base = last_verified_sha(sha, api)
-    except Exception:  # noqa: BLE001 - any lookup failure must fall back to running
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return True
     if base is None:
         return True

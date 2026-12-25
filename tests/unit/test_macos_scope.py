@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import ast
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import MACOS_ONLY_FILES
 from test_release_workflow import TESTS, _parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import macos_scope
 
+CONFTEST = Path(__file__).resolve().parents[1] / "conftest.py"
+
+
+def _macos_only_files() -> tuple[str, ...]:
+    for node in ast.parse(CONFTEST.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "MACOS_ONLY_FILES":
+            return tuple(ast.literal_eval(node.value))
+    raise AssertionError("MACOS_ONLY_FILES 가 없다")
+
+
+MACOS_ONLY_FILES = _macos_only_files()
 SHA = "c" * 40
 BASE = "b" * 40
 
@@ -64,7 +75,7 @@ def test_unknown_changed_files_run_macos() -> None:
 
 def test_a_failed_lookup_runs_macos() -> None:
     def api(path: str) -> object:
-        raise RuntimeError("조회 실패")
+        raise OSError("조회 실패")
 
     assert macos_scope.decide(SHA, api, _diff([]))
 

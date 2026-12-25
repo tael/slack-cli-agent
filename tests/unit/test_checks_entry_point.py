@@ -717,9 +717,9 @@ def test_lint_and_unit_run_on_linux() -> None:
     assert re.search(r"runs-on: ubuntu-latest", _job_block("unit"))
 
 
-def test_only_the_aggregate_job_waits_on_others_because_a_skipped_job_satisfies_a_required_check() -> None:
+def test_only_the_aggregate_and_macos_jobs_wait_on_others_since_a_skipped_job_passes_a_required_check() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
-    without_aggregate = text.replace(_job_block("all-green"), "")
+    without_aggregate = text.replace(_job_block("all-green"), "").replace(_job_block("macos"), "")
     assert not re.search(r"^\s+needs:", without_aggregate, re.MULTILINE)
     assert re.search(r"^\s+needs:", _job_block("all-green"), re.MULTILINE)
 
