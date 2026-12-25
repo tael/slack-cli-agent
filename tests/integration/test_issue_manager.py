@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import issue_claim
+import issue_host
 import issue_manager as im
 import owner_report
 from issue_manager_support import (
@@ -625,7 +626,7 @@ def start_orphan(world: World) -> subprocess.Popen[bytes]:
 def test_restart_ends_the_orphan_it_left(manager: im.Manager, world: World, tmp_path: Path) -> None:
     proc = start_orphan(world)
     (tmp_path / "state").mkdir()
-    record = {"pgid": proc.pid, "started": im.start_time(proc.pid)}
+    record = {"pgid": proc.pid, "started": issue_host.start_time(proc.pid)}
     (tmp_path / "state" / "child.json").write_text(json.dumps(record))
     manager.reap_orphan()
     assert proc.wait(timeout=10) < 0
@@ -642,9 +643,10 @@ def test_a_reused_pid_is_left_alone(manager: im.Manager, world: World, tmp_path:
 
 
 def test_second_instance_is_refused(tmp_path: Path) -> None:
-    with im.single_instance(tmp_path / "state") as first, im.single_instance(tmp_path / "state") as second:
+    state = tmp_path / "state"
+    with issue_host.single_instance(state) as first, issue_host.single_instance(state) as second:
         assert first and not second
-    with im.single_instance(tmp_path / "state") as third:
+    with issue_host.single_instance(tmp_path / "state") as third:
         assert third
 
 
@@ -720,7 +722,7 @@ def test_workspace_starts_from_main_or_the_remote_branch(tmp_path: Path) -> None
     git(tmp_path, "clone", "-q", str(origin), str(checkout))
     git(other, "commit", "-q", "--allow-empty", "-m", "theirs")
     git(other, "push", "-q", "origin", "HEAD:im/issue-2")
-    workspace = im.GitWorkspace(checkout, tmp_path / "trees")
+    workspace = issue_host.GitWorkspace(checkout, tmp_path / "trees")
 
     fresh = workspace(1, "")
     assert fresh == tmp_path / "trees" / "issue-1"
