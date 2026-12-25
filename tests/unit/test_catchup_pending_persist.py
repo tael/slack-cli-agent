@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from identity_support import fake_identity
 from test_reliability import FakeHistoryReader
@@ -89,3 +90,51 @@ def test_finishing_the_whole_check_also_clears_the_stored_standby(tmp_path: Path
     restarted = _service(history, db, 1000.0 + CATCHUP_ALERT_AFTER_SEC + 1)
 
     assert restarted.retry_pending() == []
+
+
+class _FailingOn(FakeHistoryReader):
+    def read_history(self, channel: str, oldest: float, limit: int) -> Any:
+        if channel == "C2":
+            raise RuntimeError("boom")
+        return super().read_history(channel, oldest, limit)
+
+
+def test_one_channel_failing_keeps_other_channels_result_and_stays_pending(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    history = _FailingOn(history={"C1": None, "C2": None})
+    _service(history, db, 1000.0).sweep(["C1", "C2"], window=3600)
+    history.history["C1"] = [
+        {"ts": "500.0", "user": "U1", "text": "<@U_BOT> hi"},
+    ]
+    service = _service(history, db, 1031.0)
+
+    statuses = service.retry_pending()
+
+    assert [m.ts for s in statuses if s.channel == "C1" for m in s.missed] == ["500.0"]
+    assert "C2" in service._pending
+    assert "C1" not in service._pending
+
+
+def test_interval_counts_from_last_check_and_survives_restart(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    history = FakeHistoryReader(history={"C1": None})
+    _service(history, db, 1000.0).sweep(["C1"], window=3600)
+    _service(history, db, 1030.0).retry_pending()  # tries 2: next wait is 60s from 1030
+
+    assert _service(history, db, 1089.0).retry_pending() == []
+    _service(history, db, 1090.0).retry_pending()  # tries 3: next wait is 120s from 1090
+
+    assert _service(history, db, 1209.0).retry_pending() == []
+    restarted = _service(history, db, 1210.0)
+    restarted.retry_pending()
+    assert restarted._pending["C1"][1:] == (4, 1210.0)
+
+
+def test_existing_table_without_last_check_column_is_upgraded(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    db.connect().execute(
+        "CREATE TABLE catchup_pending (channel TEXT PRIMARY KEY, first_failure REAL NOT NULL, tries INTEGER NOT NULL)"
+    )
+    db.connect().execute("INSERT INTO catchup_pending VALUES ('C1', 1000.0, 2)")
+
+    assert SqlitePendingChannelStore(db).load() == {"C1": (1000.0, 2, 0.0)}
