@@ -30,6 +30,7 @@ from typing import Any
 
 import issue_claim
 import issue_followup as followup
+import issue_stall
 import issue_triage
 import issue_waiting
 import outside_text
@@ -214,6 +215,8 @@ class Manager:
         self.config, self.ports = config, ports
         self.stopping = False
         self._held: int | None = None
+        # The issue this round took on for a stall, and why.
+        self._stall: tuple[int, str] | None = None
         self._backoff = 0.0
         self._stamping = False
         self._stamped = float("-inf")
@@ -265,6 +268,7 @@ class Manager:
         """One round; returns the seconds to rest before the next one."""
         self._stamped = float("-inf")
         self._stamp()
+        self._stall = None
         try:
             return self._round()
         except (Deferred, FetchFailed, GhFailed, subprocess.TimeoutExpired) as exc:
@@ -385,13 +389,14 @@ class Manager:
                 self._release(number, NEXT_DEPLOY)
             elif number in waiting_issues(self._open_prs(), self.ports.time()):
                 self._release(number, NEXT_PR)
-            elif self._claim(number):
+            # An epic is only ever held for a stall.
+            elif self._claim(number, *(["--stalled"] if "epic" in names(issue) else [])):
                 log.info("이슈 #%s 를 이어서 한다", number)
                 return issue
         return None
 
-    def _claim(self, number: int) -> bool:
-        code = self._claim_tool("claim", str(number), "--lease")
+    def _claim(self, number: int, *flags: str) -> bool:
+        code = self._claim_tool("claim", str(number), "--lease", *flags)
         if code == issue_claim.UNKNOWN:
             raise Deferred(f"이슈 #{number} claim 결과를 확인하지 못했다")
         if code == issue_claim.OK:
@@ -433,7 +438,9 @@ class Manager:
             return left, 0
         if wip_count(issues) >= WIP_CAP:
             log.info("wip 가 상한 %d건이다", WIP_CAP)
-            self._log_waits(issues, prs, busy)
+            stalled = self._log_waits(issues, prs, busy)
+            if front := self._take_stalled(issues, stalled, busy):
+                return front, 0
             return None, IDLE_SEC
         for issue in candidates(issues, waiting, self._revivable(issues)):
             number = issue["number"]
@@ -451,7 +458,9 @@ class Manager:
                 self._log_waits(self.open_issues(), prs, busy)
                 return None, self.ports.jitter(JITTER_SEC)
             return issue, 0
-        self._log_waits(issues, prs, busy)
+        stalled = self._log_waits(issues, prs, busy)
+        if front := self._take_stalled(issues, stalled, busy):
+            return front, 0
         return None, IDLE_SEC
 
     def _revivable(self, issues: list[dict[str, Any]]) -> set[int]:
@@ -479,8 +488,13 @@ class Manager:
 
     # -- waiting
 
-    def _log_waits(self, issues: list[dict[str, Any]], prs: list[dict[str, Any]], busy: set[int]) -> None:
-        """One line for every open issue of a round that found nothing to claim, then one for every stall."""
+    def _log_waits(
+        self, issues: list[dict[str, Any]], prs: list[dict[str, Any]], busy: set[int],
+    ) -> dict[int, tuple[str, str]]:
+        """Logs every open issue of a round that found nothing to claim, then every stall.
+
+        Returns the reason and the finding of each stall.
+        """
         waits = {i["number"]: self._why_left(i, issues, prs, busy) for i in issues}
         verdicts = issue_waiting.settle(waits)
         for number, verdict in verdicts.items():
@@ -488,8 +502,38 @@ class Manager:
         now = self.ports.time()
         progress = {i["number"]: [i["updated_at"], pr_progress(i["number"], prs)] for i in issues}
         since = issue_waiting.track(self.config.state_dir / "waits.json", waits, progress, now)
-        for number, why in issue_waiting.stalls(waits, verdicts, since, now).items():
+        found = issue_waiting.stalls(waits, verdicts, since, now)
+        for number, why in found.items():
             log.warning("정지 #%d: %s", number, why)
+        return {number: (waits[number].reason, why) for number, why in found.items()}
+
+    def _take_stalled(
+        self, issues: list[dict[str, Any]], stalled: dict[int, tuple[str, str]], busy: set[int],
+    ) -> dict[str, Any] | None:
+        """Claims the first front of a stall this host may work on, so that a run can look into it."""
+        full = wip_count(issues) >= WIP_CAP
+        fronts = [
+            i for i in issues
+            if i["number"] in stalled and i["number"] not in busy and i["author_association"] in TRUSTED
+        ]
+        for issue in sorted(fronts, key=lambda i: (priority(i), i["created_at"], i["number"])):
+            number, holds_slot = issue["number"], WIP_LABEL in names(issue)
+            reason, why = stalled[number]
+            if (full and not holds_slot) or self._unsuited(issue) or self._backing_off(number):
+                continue
+            if not issue_stall.due(self._comments(number), reason, self.ports.time()):
+                continue
+            if not self._claim(number, "--stalled"):
+                continue
+            # Posted first, so that a try given up or cut short still counts.
+            issue_claim.post(self.ports.gh, number, issue_stall.comment(self.config.sid, reason))
+            if not holds_slot and wip_count(self.open_issues()) > WIP_CAP:
+                self._release(number, NEXT_CAP)
+                continue
+            self._stall = (number, why)
+            log.info("이슈 #%s 의 정지를 해소한다", number)
+            return issue
+        return None
 
     def _why_outside(self, number: int) -> Wait:
         fixes = tuple(sorted(issue_triage.replacements(c["body"] or "" for c in self._comments(number))))
@@ -594,6 +638,8 @@ class Manager:
         parts = [f"# 이슈 #{number}", issue.get("body") or ""]
         parts += [f"---\n{c['body']}" for c in self._comments(number)]
         parts += pr_notes(number, prs, self.ports.time())
+        if self._stall and self._stall[0] == number:
+            parts.append(issue_stall.note(self._stall[1]))
         path = self.config.state_dir / "context" / f"issue-{number}.md"
         with os.fdopen(private_file(path), "w", encoding="utf-8") as handle:
             handle.write("\n\n".join(parts) + "\n")

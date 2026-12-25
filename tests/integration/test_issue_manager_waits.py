@@ -31,6 +31,12 @@ from issue_manager_support import (
 __all__ = ["manager", "repo", "world"]
 
 
+@pytest.fixture(autouse=True)
+def judge_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests read what a round says about a stall; taking it on is tested next door."""
+    monkeypatch.setattr(im.Manager, "_take_stalled", lambda *args: None)
+
+
 def waits_logged(manager: im.Manager, caplog: pytest.LogCaptureFixture) -> dict[int, str]:
     """One round, and the line it logged for each issue it left alone."""
     caplog.clear()
@@ -124,7 +130,7 @@ def test_an_exclusion_the_manager_cannot_explain_does_not_end(
     manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo.add(1)
-    monkeypatch.setattr(manager, "_claim", lambda number: False)
+    monkeypatch.setattr(manager, "_claim", lambda number, *flags: False)
     assert waits_logged(manager, caplog) == {1: "알 수 없는 이유 | 스스로 끝나지 않음"}
 
 

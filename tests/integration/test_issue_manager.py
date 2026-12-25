@@ -54,7 +54,9 @@ __all__ = ["manager", "repo", "world"]
 
 def test_no_target_runs_nothing(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     repo.add(1, "epic")
-    repo.add(2, "status:blocked")
+    repo.add(2, "status:blocked", body="<!-- sca-part: 1/1 after= -->").say("소유자 조치: 결제 수단 만료 → 카드 교체")
+    for issue in repo.issues.values():
+        issue.writes.clear()
     assert manager.round() == im.IDLE_SEC
     assert world.runs() == 0
     assert not any(i.writes for i in repo.issues.values())
@@ -139,7 +141,7 @@ def test_unknown_claim_result_ends_the_round(manager: im.Manager, repo: FakeRepo
 
 def test_full_wip_claims_nothing(manager: im.Manager, repo: FakeRepo, world: World) -> None:
     for number in range(1, 6):
-        repo.add(number, "wip")
+        held_elsewhere(repo, number, idle=1)
     repo.add(6)
     assert manager.round() == im.IDLE_SEC
     assert not repo.issues[6].writes and world.runs() == 0
@@ -405,6 +407,7 @@ def test_the_original_is_not_picked_while_the_defect_issue_is_open(
     for _ in range(3):
         manager.round()
     repo.issues[2].labels.add("status:blocked")
+    repo.issues[2].say("소유자 조치: 결제 수단 만료 → 카드 교체")
     assert manager.round() == im.IDLE_SEC
     assert world.runs() == 3
 
