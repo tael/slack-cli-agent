@@ -88,6 +88,12 @@ class FakeRepo:
         if "issues?state=open" in text:
             listed = [i.listing() for i in self.issues.values() if i.state == "open"]
             return json.dumps([listed, [{"number": 99, "pull_request": {}, "labels": []}]])
+        if "/labels?" in text:
+            names = sorted(set().union(*(i.repo_labels for i in self.issues.values())))
+            return json.dumps([[{"name": n} for n in names]])
+        if cmd[:2] == ["issue", "close"]:
+            self.issues[int(cmd[2])].state = "closed"
+            return ""
         if cmd[:2] == ["label", "create"]:
             for issue in self.issues.values():
                 issue.repo_labels.add(cmd[2])
@@ -914,3 +920,43 @@ def test_a_broken_triage_answer_is_none_and_a_login_failure_defers(manager: im.M
     world.say({**DONE, "is_error": True, "result": "Invalid API key · Please run /login"}, rc=1)
     with pytest.raises(im.Deferred):
         manager._ask("질문", {})
+
+
+def lack_record(world: World, issue: Issue, alias: str = "box") -> None:
+    world.on_exit = lambda: issue.say(f"<!-- sca-no-record: {alias} -->\n턴 기록이 없다")
+
+
+def test_a_host_without_the_record_hands_the_issue_on_without_a_failure(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = repo.add(1, "host:other")
+    lack_record(world, issue)
+    manager.round()
+    assert not marks(issue) and "status:blocked" not in issue.labels and issue.state == "open"
+    assert holds(issue) == ""
+    manager.round()
+    assert world.runs() == 1
+
+
+def test_an_issue_naming_other_hosts_is_left_to_them(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1, "needs-host:other")
+    assert manager.round() == im.IDLE_SEC
+    assert world.runs() == 0 and not issue.writes
+
+
+def test_an_issue_naming_this_host_is_taken(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1, "needs-host:box")
+    close_on_exit(world, issue)
+    manager.round()
+    assert world.runs() == 1
+
+
+def test_every_host_lacking_the_record_closes_the_issue_with_a_comment(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = repo.add(1, "needs-host:box", "needs-host:other")
+    issue.say("<!-- sca-no-record: other -->\n기록 없음")
+    lack_record(world, issue)
+    manager.round()
+    assert issue.state == "closed" and not marks(issue)
+    assert any("모든 장비" in c["body"] for c in issue.comments)
