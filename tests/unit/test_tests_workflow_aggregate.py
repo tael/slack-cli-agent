@@ -23,8 +23,8 @@ def test_the_aggregate_job_runs_even_when_a_needed_job_failed(jobs: dict[str, An
     assert jobs[AGGREGATE]["if"] == "always()"
 
 
-def test_the_aggregate_job_needs_every_job_except_the_optional_macos_one(jobs: dict[str, Any]) -> None:
-    expected = sorted(name for name in jobs if name not in (AGGREGATE, "macos"))
+def test_the_aggregate_job_needs_every_job_except_the_optional_macos_ones(jobs: dict[str, Any]) -> None:
+    expected = sorted(name for name in jobs if name not in (AGGREGATE, "macos", "macos-scope"))
     assert sorted(jobs[AGGREGATE]["needs"]) == expected
 
 
