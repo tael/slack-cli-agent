@@ -103,3 +103,42 @@ class GitWorkspace:
         if has_remote and current == branch and self._git(path, "merge", "--ff-only", remote).returncode:
             log.warning("이슈 #%s 워크트리를 원격 브랜치로 앞당기지 못했다. 로컬 상태를 그대로 쓴다", number)
         return path
+
+    def _keep_reason(self, path: Path) -> str:
+        """Why the worktree still holds work that is on neither main nor the remote; empty when it holds none."""
+        if self._git(path, "status", "--porcelain").stdout.strip():
+            return "커밋하지 않은 변경이 있다"
+        branch = self._git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        main = self._git(path, "cherry", "refs/remotes/origin/main", "HEAD")
+        if main.returncode:
+            return "main 과 비교하지 못했다"
+        if not any(line.startswith("+") for line in main.stdout.splitlines()):
+            return ""
+        remote = f"refs/remotes/origin/{branch}"
+        if self._has(remote) and self._git(path, "merge-base", "--is-ancestor", "HEAD", remote).returncode == 0:
+            return ""
+        return "main 이나 원격 브랜치에 없는 커밋이 있다"
+
+    def sweep(self, open_numbers: set[int]) -> list[int]:
+        """Removes the worktrees of issues no longer open whose work is on main or the remote; returns their numbers."""
+        if not self.root.is_dir() or self._git(self.checkout, "fetch", "--prune", "origin").returncode:
+            return []
+        removed: list[int] = []
+        for path in sorted(self.root.glob("issue-*")):
+            found = re.fullmatch(r"issue-(\d+)", path.name)
+            if not found or int(found[1]) in open_numbers or not (path / ".git").exists():
+                continue
+            number = int(found[1])
+            reason = self._keep_reason(path)
+            if reason:
+                log.warning("이슈 #%s 워크트리를 지우지 않는다: %s", number, reason)
+                continue
+            branch = self._git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+            if self._git(self.checkout, "worktree", "remove", str(path)).returncode:
+                log.warning("이슈 #%s 워크트리를 지우지 못했다", number)
+                continue
+            if branch.startswith(BRANCH_PREFIX):
+                self._git(self.checkout, "branch", "-D", branch)
+            log.info("이슈 #%s 워크트리를 지웠다", number)
+            removed.append(number)
+        return removed
