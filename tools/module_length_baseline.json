@@ -3,7 +3,7 @@
   "src/slack_cli_agent/engine/claude.py": 1053,
   "src/slack_cli_agent/engine/transcript.py": 1156,
   "src/slack_cli_agent/guard/finish_review.py": 1031,
-  "src/slack_cli_agent/prompt/sections.py": 1004,
+  "src/slack_cli_agent/prompt/sections.py": 1003,
   "src/slack_cli_agent/web/metrics.py": 1029,
   "tests/unit/test_application.py": 3268,
   "tests/unit/test_cli.py": 1541,

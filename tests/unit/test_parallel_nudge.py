@@ -180,7 +180,7 @@ class TestParallelNudge:
         state = tmp_path / "state"
         env = {"SCA_STATE_DIR": str(state)}
         first = [
-            human_row("[이 대화의 좌표 : channel=C0EXAMPLE03 thread_ts=1.1] 조사해 줘"),
+            human_row("[이 대화의 위치 : channel=C0EXAMPLE03 thread_ts=1.1] 조사해 줘"),
             assistant_row("m0", ("Read", {"file_path": "/f0"})), tool_result_row(),
         ]
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, first), env)

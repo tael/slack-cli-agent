@@ -151,4 +151,4 @@ printf '{"type": "result", "is_error": false, "result": "%s %s"}\n' "$MARKER" "$
         assert claude_executable(None, {"PATH": "/nonexistent"}).endswith("/.local/bin/claude")
 
 
-HEADER = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]\n[10:00 사용자] 요청"
+HEADER = "[이 요청의 값 : 봇이 자동으로 첨부한 정보]\n[10:00 사용자] 요청"

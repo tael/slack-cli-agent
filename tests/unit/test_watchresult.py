@@ -329,13 +329,35 @@ class TestLaunchingAsGuidedLeavesFailureAsFailure:
                 )
         raise AssertionError("안내문에 실행 줄이 없다")
 
-    def _runs(self, tmp_path: Path, script: str) -> WatchOutcome:
-        import subprocess
+    def test_the_whole_command_block_runs_with_only_the_placeholder_replaced(self, tmp_path: Path) -> None:
+        import textwrap
 
+        placeholder = "여기에 실제 명령을 쓴다"
+        body = self.NOTE.read_text(encoding="utf-8")
+        intro, rest = body.split("    mkdir -p", 1)
+        block, rules = ("    mkdir -p" + rest).split("지킬 것", 1)
+        assert "세 줄" not in intro
+        assert block.count(placeholder) == 1
+        assert f'"{placeholder}" 줄만 바꾼다' in rules
+        slot = tmp_path / ".watch-out"
+        command = (
+            textwrap.dedent(block).replace(placeholder, "echo '확인'")
+            .replace("<<WATCH_RUN_ID>>", "r1").replace("<<WATCH_OUT_DIR>>", str(slot))
+        )
+        assert self._launches(tmp_path, command) is WatchOutcome.SUCCEEDED
+        assert "확인" in (slot / "r1.out").read_text(encoding="utf-8")
+
+    def _runs(self, tmp_path: Path, script: str) -> WatchOutcome:
         slot = tmp_path / ".watch-out"
         slot.mkdir()
         (slot / "r1.sh").write_text(script, encoding="utf-8")
-        subprocess.run(self._exec_line("r1", slot), shell=True, cwd=tmp_path, check=True)
+        return self._launches(tmp_path, self._exec_line("r1", slot))
+
+    def _launches(self, tmp_path: Path, command: str) -> WatchOutcome:
+        import subprocess
+
+        slot = tmp_path / ".watch-out"
+        subprocess.run(command, shell=True, cwd=tmp_path, check=True)
         result = _read_until_finished(WatchResultReader(slot))
         if result in (WatchOutcome.RUNNING, WatchOutcome.NOT_LAUNCHED):
             output = slot / "r1.out"
