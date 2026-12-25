@@ -90,3 +90,35 @@ def test_open_issue_tree_is_kept(space: GitWorkspace) -> None:
     path = open_tree(space, 6)
     assert space.sweep({6}) == []
     assert path.exists()
+
+
+def rewrite(cwd: Path, old: str, new: str) -> None:
+    path = cwd / "lines"
+    path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    git(cwd, "commit", "-am", new)
+
+
+def shared_lines(space: GitWorkspace) -> None:
+    (space.checkout / "lines").write_text("a\nb\nc\nd\ne\n", encoding="utf-8")
+    git(space.checkout, "add", "lines")
+    git(space.checkout, "commit", "-m", "lines")
+    git(space.checkout, "push", "-q", "origin", "HEAD:main")
+
+
+def test_rebase_merge_next_to_a_changed_line_is_removed(space: GitWorkspace) -> None:
+    shared_lines(space)
+    path = open_tree(space, 7)
+    rewrite(path, "c", "C")
+    rewrite(space.checkout, "a", "A")
+    git(space.checkout, "cherry-pick", "refs/heads/im/issue-7")
+    git(space.checkout, "push", "-q", "origin", "HEAD:main")
+    assert space.sweep(set()) == [7]
+
+
+def test_unpushed_commits_that_cancel_out_are_kept(space: GitWorkspace) -> None:
+    shared_lines(space)
+    path = open_tree(space, 8)
+    rewrite(path, "c", "C")
+    rewrite(path, "C", "c")
+    assert space.sweep(set()) == []
+    assert path.exists()
