@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..guard import finish_hook, prompt_start
-from ..guard.posttool import output_cap, parallel_nudge, slow_subagent, steering
+from ..guard.posttool import circuit_record, output_cap, parallel_nudge, slow_subagent, steering
 from ..guard.pretool import dispatch, engine_hook
 
 
@@ -61,7 +61,18 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # Hands the model messages that reached its thread mid-turn
                     # (guard/posttool/steering).
                     {"type": "command", "command": _hook_command(steering.HOOK_SCRIPT)},
+                    # Closes the cooldown of a tool or host that answered
+                    # (guard/posttool/circuit_record).
+                    {"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)},
                 ],
+            },
+        ],
+        # Counts 429s and timeouts toward that cooldown; a failed call never
+        # reaches PostToolUse.
+        "PostToolUseFailure": [
+            {
+                "matcher": "*",
+                "hooks": [{"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)}],
             },
         ],
         "Stop": [
@@ -87,7 +98,7 @@ def guard_hook_settings() -> dict[str, Any]:
     """The settings fragment registering the engine built-in hooks: the
     PreToolUse guard dispatcher (guard/pretool/dispatch.py), the prompt start
     hook (guard/prompt_start.py, UserPromptSubmit), the PostToolUse hooks
-    (guard/posttool) and the finish-review Stop hook (guard/finish_hook.py).
+    (guard/posttool, one of them also on PostToolUseFailure) and the finish-review Stop hook (guard/finish_hook.py).
 
     Unlike progress_hook_settings(), nothing here is per-request: every
     turn on this engine gets the same guards and the same Stop hook

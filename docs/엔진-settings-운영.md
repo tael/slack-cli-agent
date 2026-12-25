@@ -54,7 +54,7 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 
     Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard, glob_nomatch_guard
     모든 도구   credential_read_guard, grep_syntax_guard, commit_bypass_guard, serial_read_guard, delegation_guard, plan_steps(승인 관문),
-                repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard, fetch_repeat_guard
+                repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard, fetch_repeat_guard, circuit_guard
 
 규칙은 `guard/hookkit.run_guards` 에 있다.
 
@@ -71,6 +71,19 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 - 트랜스크립트는 한 번 읽어 가드끼리 나눠 쓴다. 기다린 가드(serial_read_guard 의 형제 호출 대기)는 다시 읽어 뒤 가드에
   넘긴다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다.
 - scan_guard 는 혼자 돌리면 Grep, Glob, 파일 도구도 보지만 디스패처에서는 예전 등록대로 Bash 에만 건다
+
+## 429·시간 초과가 이어진 도구와 호스트는 쿨다운한다
+
+`guard/pretool/circuit_guard` 가 거부하고 `guard/posttool/circuit_record` 가 `PostToolUse`, `PostToolUseFailure` 에서
+결과를 센다. 상태는 `$SCA_STATE_DIR/tool-circuit.json` 이고 그 봇의 모든 턴이 함께 쓴다.
+
+- 대상: `WebSearch` 와 MCP 도구는 도구 이름, `WebFetch` 와 curl·wget 은 호스트(명령에 호스트가 하나일 때). 다른 도구는 세지 않는다
+- 진입: 10분 안의 429·시간 초과 2회 연속. 응답에 `Retry-After` 가 있으면 1회로 진입한다
+- 길이: `Retry-After`(최대 10분), 없으면 60초. 그동안의 호출은 남은 시간과 대체 경로를 담아 바로 거부한다
+- 복구: 만료 뒤 첫 호출 1건만 통과시킨다. 성공하거나 다른 오류면 닫고, 429·시간 초과면 다시 연다
+- 임계값과 시간은 `guard/tool_circuit.py` 의 상수다
+- claude 엔진에만 적용한다. codex, agy 는 PreToolUse 가드만 등록해 결과를 셀 수 없다
+- 도구 안에서 스스로 재시도하는 시간(MCP 서버, 스크립트 내부의 sleep)은 첫 호출에서는 줄이지 못하고, 거부되는 재호출부터 없어진다
 
 가드마다 `check(call)` 이 있고, 각 모듈의 `HOOK_SCRIPT` 는 그 가드 하나만 같은 응답 모양과 기록으로 돌린다.
 
