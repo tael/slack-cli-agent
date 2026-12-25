@@ -242,6 +242,8 @@ class EventListener:
         `root_self`: did this bot open the thread (its message is the root).
         """
         try:
+            # Without `oldest`, Slack returns the root plus the newest `limit`
+            # replies in ascending order, so one page is enough.
             replies = self._client.conversations_replies(
                 channel=channel, ts=thread_ts, limit=30
             )
