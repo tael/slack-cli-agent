@@ -40,6 +40,8 @@ def write_fake_gh(
     latest_id: int,
     logs: dict[int, str] | None = None,
     open_issues: list[dict[str, object]] | None = None,
+    failures: dict[str, int] | None = None,
+    status: str = "Not Found (HTTP 404)",
 ) -> Path:
     payloads = {
         "run": run,
@@ -53,20 +55,35 @@ def write_fake_gh(
         (directory / f"log-{job_id}.txt").write_text(text, encoding="utf-8")
     for key, value in payloads.items():
         (directory / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
+    for lookup, count in (failures or {}).items():
+        (directory / f"fail-{lookup}").write_text(str(count), encoding="utf-8")
+    fake_sleep = directory / "sleep"
+    fake_sleep.write_text(f'#!/usr/bin/env bash\necho "$1" >> "{directory}/sleeps"\n', encoding="utf-8")
+    fake_sleep.chmod(0o755)
     fake = directory / "gh"
     fake.write_text(
         "#!/usr/bin/env bash\n"
         f'dir="{directory}"\n'
-        'if [ "$1" = run ]; then echo "$*" >> "$dir/calls"; exit 0; fi\n'
-        'if [ "$1 $2" = "issue list" ]; then echo "$*" >> "$dir/calls"; cat "$dir/issues.json"; exit 0; fi\n'
-        'if [ "$1 $2" = "issue create" ]; then echo "$*" >> "$dir/calls"; exit 0; fi\n'
+        'fail() {\n'
+        '  left="$(cat "$dir/fail-$1" 2>/dev/null || echo 0)"\n'
+        '  [ "$left" -gt 0 ] || return 0\n'
+        '  echo $((left - 1)) > "$dir/fail-$1"\n'
+        '  echo \'{"message":"error body"}\'\n'
+        f'  echo "gh: {status}" >&2\n'
+        '  exit 1\n'
+        '}\n'
+        'if [ "$1" = run ]; then echo "$*" >> "$dir/calls"; fail rerun; exit 0; fi\n'
+        'if [ "$1 $2" = "issue list" ]; then echo "$*" >> "$dir/calls"; fail issues; '
+        'cat "$dir/issues.json"; exit 0; fi\n'
+        'if [ "$1 $2" = "issue create" ]; then echo "$*" >> "$dir/calls"; fail create; exit 0; fi\n'
         '[ "$1" = api ] || { echo "unexpected: $*" >> "$dir/calls"; exit 1; }\n'
         'echo "api $2" >> "$dir/calls"\n'
         'case "$2" in\n'
-        f'  */actions/runs/{RUN_ID}) cat "$dir/run.json" ;;\n'
-        f'  */actions/runs/{RUN_ID}/jobs*) cat "$dir/jobs.json" ;;\n'
-        '  */check-runs/*/annotations) id="${2%/annotations}"; id="${id##*/}"; cat "$dir/ann-$id.json" ;;\n'
-        '  */actions/jobs/*/logs) id="${2%/logs}"; id="${id##*/}"; cat "$dir/log-$id.txt" ;;\n'
+        f'  */actions/runs/{RUN_ID}) fail run; cat "$dir/run.json" ;;\n'
+        f'  */actions/runs/{RUN_ID}/jobs*) fail jobs; cat "$dir/jobs.json" ;;\n'
+        '  */check-runs/*/annotations) fail annotations; '
+        'id="${2%/annotations}"; id="${id##*/}"; cat "$dir/ann-$id.json" ;;\n'
+        '  */actions/jobs/*/logs) fail logs; id="${2%/logs}"; id="${id##*/}"; cat "$dir/log-$id.txt" ;;\n'
         '  */workflows/*/runs\\?*) cat "$dir/latest.json" ;;\n'
         '  *) echo "unexpected endpoint: $2" >&2; exit 1 ;;\n'
         'esac\n',
@@ -78,6 +95,9 @@ def write_fake_gh(
 
 def run_script(tmp_path: Path, **fake: object) -> tuple[subprocess.CompletedProcess[str], str]:
     summary = fake.pop("summary", None)
+    event = fake.pop("event_payload", None)
+    if event is not None:
+        (tmp_path / "event.json").write_text(json.dumps(event), encoding="utf-8")
     write_fake_gh(tmp_path, **fake)  # type: ignore[arg-type]
     result = subprocess.run(
         ["bash", str(SCRIPT), str(RUN_ID)],
@@ -88,6 +108,7 @@ def run_script(tmp_path: Path, **fake: object) -> tuple[subprocess.CompletedProc
             "PATH": f"{tmp_path}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
             "HOME": str(tmp_path),
             **({"GITHUB_STEP_SUMMARY": str(summary)} if summary else {}),
+            **({"GITHUB_EVENT_PATH": str(tmp_path / "event.json")} if event is not None else {}),
         },
     )
     calls = tmp_path / "calls"
@@ -296,6 +317,7 @@ def test_the_workflow_reacts_to_cancelled_tests_runs_with_write_access_to_action
     assert "issues: write" in text
     assert "tools/open_main_failure_issue.sh" in text
     assert "actions: write" in text
+    assert "tools/gh_read.sh" in text
     assert "tools/rerun_unassigned.sh ${{ github.event.workflow_run.id }}" in text
 
 
@@ -399,3 +421,139 @@ def test_a_main_run_that_only_lost_its_runner_opens_no_issue(tmp_path: Path) -> 
     result, calls = run_script(tmp_path, **starved(event="push", head_branch="main", run_attempt=3))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "issue create" not in calls
+
+
+ALWAYS = 1000
+RUN_URL = f"https://github.com/o/r/actions/runs/{RUN_ID}"
+JOBS_PATH = f"actions/runs/{RUN_ID}/jobs"
+
+
+def failed_main_run(**overrides: object) -> dict[str, object]:
+    fake = over_budget_run(ASSERTION_LOG, html_url=RUN_URL, head_sha="abc123")
+    fake.update(overrides)
+    return fake
+
+
+@pytest.mark.parametrize("status", ["Not Found (HTTP 404)", "HTTP 502: Bad Gateway"])
+@pytest.mark.parametrize("lookup", ["run", "jobs", "annotations"])
+def test_a_lookup_that_recovers_still_reruns_once(tmp_path: Path, lookup: str, status: str) -> None:
+    result, calls = run_script(tmp_path, **starved(), failures={lookup: 2}, status=status)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("run rerun") == 1
+    assert (tmp_path / "sleeps").read_text(encoding="utf-8").split() == ["15", "30"]
+
+
+@pytest.mark.parametrize("lookup", ["jobs", "logs", "issues"])
+def test_a_lookup_that_recovers_opens_the_usual_issue_once(tmp_path: Path, lookup: str) -> None:
+    result, calls = run_script(tmp_path, **failed_main_run(), failures={lookup: 2})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("issue create") == 1
+    assert "tests/unit/test_b.py::test_y" in calls
+
+
+def test_a_failed_lookup_names_its_path_in_the_log(tmp_path: Path) -> None:
+    result, _ = run_script(tmp_path, **starved(), failures={"jobs": 1})
+    assert JOBS_PATH in result.stderr
+    assert "HTTP 404" in result.stderr
+
+
+def test_an_error_that_is_not_transient_is_not_retried(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(), failures={"jobs": ALWAYS}, status="Forbidden (HTTP 403)")
+    assert result.returncode != 0
+    assert calls.count(JOBS_PATH) == 1
+    assert JOBS_PATH in result.stderr
+
+
+@pytest.mark.parametrize("attempt", [1, 3])
+def test_a_main_failure_whose_jobs_stay_unreadable_opens_an_issue_with_known_facts(
+    tmp_path: Path, attempt: int
+) -> None:
+    fake = failed_main_run()
+    fake["run"] = a_run(event="push", head_branch="main", html_url=RUN_URL, head_sha="abc123", run_attempt=attempt)
+    result, calls = run_script(tmp_path, **fake, failures={"jobs": ALWAYS})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+    assert calls.count(f"api repos/{{owner}}/{{repo}}/{JOBS_PATH}") == 6
+    assert calls.count("issue create") == 1
+    body = calls.split("issue create", 1)[1]
+    assert RUN_URL in body
+    assert "abc123" in body
+    assert JOBS_PATH in body
+    assert "실패한 잡:" not in body
+
+
+def test_an_unreadable_main_failure_is_not_opened_twice(tmp_path: Path) -> None:
+    _, calls = run_script(tmp_path, **failed_main_run(), failures={"jobs": ALWAYS})
+    body = calls.split("--body ", 1)[1]
+    (tmp_path / "calls").unlink()
+    issues = [{"number": 7, "body": body}]
+    result, calls = run_script(tmp_path, **failed_main_run(open_issues=issues), failures={"jobs": ALWAYS})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "issue create" not in calls
+    assert "#7" in result.stdout
+    (tmp_path / "calls").unlink()
+    _, calls = run_script(tmp_path, **failed_main_run(open_issues=issues), failures={"jobs": 0})
+    assert "issue create" not in calls
+
+
+@pytest.mark.parametrize(("suffix", "created"), [("", 0), ("1", 1)])
+def test_an_unreadable_failure_is_matched_to_the_issue_of_the_same_run(
+    tmp_path: Path, suffix: str, created: int
+) -> None:
+    body = f"<!-- sca-main-failure: 000000000000 -->\n- run: {RUN_URL}{suffix}\n"
+    fake = failed_main_run(open_issues=[{"number": 7, "body": body}])
+    result, calls = run_script(tmp_path, **fake, failures={"jobs": ALWAYS})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("issue create") == created
+
+
+@pytest.mark.parametrize(
+    "run",
+    [a_run(), a_run(event="push", head_branch="main", conclusion="cancelled")],
+    ids=["pull_request", "cancelled main"],
+)
+def test_unreadable_jobs_outside_a_main_failure_write_nothing(tmp_path: Path, run: dict[str, object]) -> None:
+    result, calls = run_script(tmp_path, **failed_main_run(run=run), failures={"jobs": ALWAYS})
+    assert result.returncode != 0
+    assert "run rerun" not in calls
+    assert "issue" not in calls
+
+
+def test_unreadable_annotations_do_not_hide_a_main_failure(tmp_path: Path) -> None:
+    fake = failed_main_run()
+    fake["run"] = a_run(event="push", head_branch="main", run_attempt=3)
+    fake["jobs"] = [job(2, "failure"), job(4, "cancelled", "macos")]
+    result, calls = run_script(tmp_path, **fake, failures={"annotations": ALWAYS})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("issue create") == 1
+
+
+def test_an_unreadable_run_falls_back_to_the_event_payload(tmp_path: Path) -> None:
+    fake = failed_main_run()
+    result, calls = run_script(
+        tmp_path, **fake, event_payload={"workflow_run": fake["run"]}, failures={"run": ALWAYS, "jobs": ALWAYS}
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.count("issue create") == 1
+    assert RUN_URL in calls
+
+
+def test_the_event_payload_of_another_run_is_not_used(tmp_path: Path) -> None:
+    fake = failed_main_run()
+    other = {"workflow_run": a_run(id=RUN_ID + 1, event="push", head_branch="main")}
+    result, calls = run_script(tmp_path, **fake, event_payload=other, failures={"run": ALWAYS})
+    assert result.returncode != 0
+    assert "issue create" not in calls
+
+
+def test_a_failed_rerun_is_not_repeated(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(), failures={"rerun": ALWAYS})
+    assert result.returncode != 0
+    assert calls.count("run rerun") == 1
+
+
+@pytest.mark.parametrize("jobs_failures", [0, ALWAYS])
+def test_a_failed_issue_creation_is_not_repeated(tmp_path: Path, jobs_failures: int) -> None:
+    result, calls = run_script(tmp_path, **failed_main_run(), failures={"create": ALWAYS, "jobs": jobs_failures})
+    assert result.returncode != 0
+    assert calls.count("issue create") == 1

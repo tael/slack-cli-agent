@@ -22,7 +22,8 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Two scripts wait up to 10 minutes each on a failing lookup (GH_READ_BUDGET).
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -32,6 +33,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             tools/rerun_unassigned.sh
+            tools/gh_read.sh
             tools/open_main_failure_issue.sh
           sparse-checkout-cone-mode: false
 
