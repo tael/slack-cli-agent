@@ -25,22 +25,32 @@ from issue_manager_support import (
 __all__ = ["manager", "repo", "world"]
 
 
-def test_a_full_disk_takes_no_new_issue_and_says_why(
-    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+GIB = 1024**3
+
+
+# A disk of 19.5GiB in its normal state has 3.3GiB free; a large one has far more.
+@pytest.mark.parametrize(
+    "free", [int(3.3 * GIB), 200 * GIB, issue_host.MIN_FREE_BYTES], ids=["small", "large", "limit"],
+)
+def test_enough_disk_takes_the_issue(manager: im.Manager, repo: FakeRepo, world: World, free: int) -> None:
+    close_on_exit(world, repo.add(1))
+    world.free = free
+    manager.round()
+    assert world.runs() == 1
+
+
+@pytest.mark.parametrize(
+    ("free", "shown"), [(GIB, "1.0"), (issue_host.MIN_FREE_BYTES - 1, "1.9")], ids=["short", "just-short"],
+)
+def test_a_short_disk_takes_no_new_issue_and_says_why(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture, free: int, shown: str,
 ) -> None:
     issue = repo.add(1)
     taken_over = held_elsewhere(repo, 2, idle=31)
-    world.free = issue_host.MIN_FREE_BYTES - 1
+    world.free = free
     with caplog.at_level("WARNING", logger="issue_manager"):
         assert manager.round() == im.IDLE_SEC
     assert world.runs() == 0
     assert not issue.writes
     assert not taken_over.writes
-    assert "남은 디스크 9.9GiB 가 기준 10.0GiB 보다 적어 새 이슈를 맡지 않는다" in caplog.text
-
-
-def test_enough_disk_takes_the_issue(manager: im.Manager, repo: FakeRepo, world: World) -> None:
-    close_on_exit(world, repo.add(1))
-    world.free = issue_host.MIN_FREE_BYTES
-    manager.round()
-    assert world.runs() == 1
+    assert f"남은 디스크 {shown}GiB 가 기준 2.0GiB 보다 적어 새 이슈를 맡지 않는다" in caplog.text

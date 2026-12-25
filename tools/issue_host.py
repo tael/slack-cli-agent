@@ -18,7 +18,8 @@ from issue_claim import GhFailed
 
 BRANCH_PREFIX = "im/issue-"
 _GIB = 1024**3
-MIN_FREE_BYTES = 10 * _GIB
+# Room for one run: a venv with an empty cache, the worktree and the pytest temp dirs, with headroom.
+MIN_FREE_BYTES = 2 * _GIB
 log = logging.getLogger("issue_manager")
 
 
