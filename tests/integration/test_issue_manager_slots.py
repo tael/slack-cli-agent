@@ -22,6 +22,7 @@ import issue_claim
 import issue_host
 import issue_manager as im
 import owner_report
+import pytest_workers
 from issue_manager_support import DONE, ME, FakeRepo, World, holds, manager, marks, repo, world
 
 from slack_cli_agent.storage.atomic_file import write_text_atomic
@@ -36,6 +37,7 @@ echo "$SCA_CONCURRENT_RUNS" > "$FAKE_DIR/up-$number"
 eval "$(cat "$FAKE_DIR/go-$number")"
 """
 GIB = 1024**3
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
 
 
 class Served:
@@ -309,3 +311,35 @@ def test_available_memory_is_read_from_the_host(tmp_path: Path, monkeypatch: pyt
     reply = subprocess.CompletedProcess([], 0, stdout="1000\n25\n")
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: reply)
     assert issue_host.available_memory() == 250
+
+
+def test_an_installed_count_runs_that_many_issues_within_the_single_run_test_budget(
+    manager: im.Manager, repo: FakeRepo, world: World, serving: Callable[..., Served],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    printed = subprocess.run(
+        ["/bin/bash", str(TOOLS / "register-issue-manager.sh"), "--print"], capture_output=True, text=True,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SCA_HOST_ALIAS": "t1", "SCA_CONCURRENT_RUNS": "3"},
+        check=True, timeout=60,
+    ).stdout
+    prefix = "Environment=SCA_CONCURRENT_RUNS="
+    installed = [line.removeprefix(prefix) for line in printed.splitlines() if line.startswith(prefix)]
+    assert installed == ["3"]
+    runs = int(installed[0])
+    issues = [repo.add(number) for number in (1, 2, 3)]
+    served = serving(runs)
+    served.thread.start()
+    # All three are up at once, none ended, so the install count is what runs side by side.
+    assert [served.up(number) for number in (1, 2, 3)] == ["3", "3", "3"]
+    assert all(holds(issue) == "im-box" for issue in issues)
+    for number in (1, 2, 3):
+        issues[number - 1].state = "closed"
+        # The run reports its worker count through the pipe it came up on.
+        served.finish(number, f'echo "$(python3 "{TOOLS}/pytest_workers.py")" > "$FAKE_DIR/up-{number}"')
+    counts = [int(served.up(number)) for number in (1, 2, 3)]
+    manager.stop()
+    served.thread.join(timeout=30)
+    total = sum(counts)
+    alone = pytest_workers.worker_count(os.cpu_count() or 1, pytest_workers.total_memory_mb())
+    assert total <= max(alone, runs)
+    assert served.code == 0
