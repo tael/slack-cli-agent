@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
-import hashlib
 import json
 import logging
 import os
@@ -24,18 +22,20 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import issue_claim
+import issue_followup as followup
 import issue_triage
 import issue_waiting
 import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from issue_diagnosis import DIAG_MARK, FAIL_LINE, diagnose, report
+from issue_host import BRANCH_PREFIX, FetchFailed, GitWorkspace, private_file, single_instance, start_time
 from issue_waiting import Wait
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
 
@@ -69,17 +69,14 @@ REVIEW_BOT = "claude"
 
 BLOCKED = "status:blocked"
 PRIORITIES = ("P1", "P2")
-BRANCH_PREFIX = "im/issue-"
 _LINKED = re.compile(r"\b(?:refs|closes|fixes|resolves)\s+#(\d+)", re.IGNORECASE)
 _DEPLOY_MARK = re.compile(r"<!-- sca-after-deploy: #(\d+) -->")
 NEEDS_PREFIX = "needs-host:"
 _LACK_MARK = re.compile(r"<!-- sca-no-record: ([A-Za-z0-9-]+) -->")
 _FAIL_MARK = "<!-- sca-attempt-fail: "
-_BLOCK_MARK = "<!-- sca-attempt-block: "
-_RESET_MARK = "<!-- sca-attempt-reset: "
-_RETRY_MARK = "<!-- sca-attempt-retry: "
-_DEFECT_KEY = re.compile(r"<!-- sca-defect: ([0-9a-f]{12}) -->")
-_DEFER_MARK = re.compile(r"<!-- sca-defer: #(\d+) -->")
+_BLOCK_MARK = followup.BLOCK_MARK
+followup.RESET_MARK = "<!-- sca-attempt-reset: "
+followup.RETRY_MARK = "<!-- sca-attempt-retry: "
 _THREADS_QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100) { nodes { number reviewThreads(first: 100) { nodes {
@@ -138,10 +135,6 @@ class Deferred(Exception):
     def __init__(self, reason: str, until: float | None = None) -> None:
         super().__init__(reason)
         self.until = until
-
-
-class FetchFailed(Exception):
-    """The remote could not be reached while preparing a worktree."""
 
 
 @dataclass(frozen=True)
@@ -282,72 +275,6 @@ def pr_notes(number: int, prs: list[dict[str, Any]], now: float) -> list[str]:
                 "원인을 확인해 머지되게 한다",
             )
     return notes
-
-
-def start_time(pid: int) -> str:
-    """The process start time as ps words it, empty when there is no such process."""
-    done = subprocess.run(
-        ["ps", "-o", "lstart=", "-p", str(pid)],
-        env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=30, check=False,
-    )
-    return done.stdout.strip()
-
-
-def private_file(path: Path) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    return fd
-
-
-@contextlib.contextmanager
-def single_instance(state_dir: Path) -> Iterator[bool]:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    with (state_dir / "lock").open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        yield True
-
-
-class GitWorkspace:
-    """One worktree per issue, on the PR branch or the manager's branch when the remote has it."""
-
-    def __init__(self, checkout: Path, root: Path) -> None:
-        self.checkout, self.root = checkout, root
-
-    def _git(self, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-        cmd = ["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", *args]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
-
-    def _must(self, *args: str) -> None:
-        done = self._git(self.checkout, *args)
-        done.check_returncode()
-
-    def _has(self, ref: str) -> bool:
-        return self._git(self.checkout, "rev-parse", "--verify", "-q", ref).returncode == 0
-
-    def __call__(self, number: int, pr_branch: str) -> Path:
-        path = self.root / f"issue-{number}"
-        branch = pr_branch or f"{BRANCH_PREFIX}{number}"
-        if self._git(self.checkout, "fetch", "--prune", "origin").returncode:
-            raise FetchFailed("git fetch 실패")
-        remote = f"refs/remotes/origin/{branch}"
-        has_remote = self._has(remote)
-        if not (path / ".git").exists():
-            self.root.mkdir(parents=True, exist_ok=True)
-            self._must("worktree", "prune")
-            if self._has(f"refs/heads/{branch}"):
-                self._must("worktree", "add", str(path), branch)
-            else:
-                start = remote if has_remote else "refs/remotes/origin/main"
-                self._must("worktree", "add", "--no-track", "-b", branch, str(path), start)
-        current = self._git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-        if has_remote and current == branch and self._git(path, "merge", "--ff-only", remote).returncode:
-            log.warning("이슈 #%s 워크트리를 원격 브랜치로 앞당기지 못했다. 로컬 상태를 그대로 쓴다", number)
-        return path
 
 
 class Manager:
@@ -873,7 +800,7 @@ class Manager:
         count = 0
         for comment in self._comments(number):
             body = comment["body"] or ""
-            if body.startswith((_BLOCK_MARK, _RESET_MARK, _RETRY_MARK)):
+            if body.startswith((_BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK)):
                 count = 0
             elif body.startswith(_FAIL_MARK):
                 count += 1
@@ -899,7 +826,8 @@ class Manager:
             log.exception("이슈 #%s 연결 PR 을 읽지 못해 PR 없이 진단한다", number)
             prs = []
         found = diagnose(causes, prs)
-        marked = [b for b in bodies if b.startswith((_FAIL_MARK, _BLOCK_MARK, _RESET_MARK, _RETRY_MARK, DIAG_MARK))]
+        kinds = (_FAIL_MARK, _BLOCK_MARK, followup.RESET_MARK, followup.RETRY_MARK, DIAG_MARK)
+        marked = [b for b in bodies if b.startswith(kinds)]
         if not (marked and marked[-1].startswith(DIAG_MARK)):
             lines = report(self.config.sid, found, causes, others, len(prs))
             issue_claim.post(self.ports.gh, number, "\n".join(lines))
@@ -920,7 +848,7 @@ class Manager:
             return
         handled = {
             "방법 오류": lambda: self._retry_once(number, bodies, ground),
-            "다른 결함": lambda: self._defer_to_defect(number, bodies, ground),
+            "다른 결함": lambda: self._defer_to_defect(number, ground),
         }
         if not handled.get(verdict, lambda: False)():
             self._stop(number)
@@ -933,60 +861,36 @@ class Manager:
         self._release(number, NEXT_BLOCKED)
 
     def _close_met(self, number: int, ground: str) -> None:
-        why = f"성공 기준을 충족한 것으로 진단해 종결한다. 근거: {ground}"
-        issue_claim.post(self.ports.gh, number, f"{_RESET_MARK}{self.config.sid} -->\n{why}")
+        issue_claim.post(self.ports.gh, number, followup.closing_comment(self.config.sid, ground))
         self.ports.gh(["issue", "close", str(number), "--repo", GH_REPO, "--reason", "completed"])
         log.info("이슈 #%s 는 진단에 따라 종결", number)
         self._release(number, "")
 
     def _retry_once(self, number: int, bodies: list[str], ground: str) -> bool:
         """A wrong method is retried once per block, with the diagnosis in the issue file."""
-        since_block: list[str] = []
-        for body in bodies:
-            since_block = [] if body.startswith(_BLOCK_MARK) else [*since_block, body]
-        if any(b.startswith(_RETRY_MARK) for b in since_block):
+        if not (body := followup.retry_comment(self.config.sid, bodies, ground)):
             return False
-        body = f"{_RETRY_MARK}{self.config.sid} -->\n진단을 반영해 다른 접근으로 다시 시도한다. 근거: {ground}"
         issue_claim.post(self.ports.gh, number, body)
         log.info("이슈 #%s 는 진단을 반영해 다시 시도", number)
         self._release(number, NEXT_RETRY)
         return True
 
-    def _defer_to_defect(self, number: int, bodies: list[str], ground: str) -> bool:
+    def _defer_to_defect(self, number: int, ground: str) -> bool:
         """Files the defect as its own issue unless one is open, and holds this issue until it closes."""
-        key = hashlib.sha256(ground.encode("utf-8")).hexdigest()[:12]
         issues = self.open_issues()
         own = next((i for i in issues if i["number"] == number), {})
-        if _DEFECT_KEY.search(own.get("body") or ""):
+        if followup.is_defect(own.get("body") or ""):
             return False
-        tag = f"<!-- sca-defect: {key} -->"
-        found = next((i["number"] for i in issues if i["number"] != number and tag in (i["body"] or "")), 0)
-        if not found:
-            found = self._file_defect(number, key, ground, names(own))
-        body = f"<!-- sca-defer: #{found} -->\n이슈 #{found} 의 결함을 먼저 처리한 뒤 다시 맡는다. 근거: {ground}"
-        issue_claim.post(self.ports.gh, number, f"{_RESET_MARK}{self.config.sid} -->\n{body}")
+        found = followup.find_defect(issues, number, ground)
+        found = found or followup.file_defect(self.ports.gh, GH_REPO, number, ground, names(own))
+        issue_claim.post(self.ports.gh, number, followup.defer_comment(self.config.sid, found, ground))
         log.info("이슈 #%s 는 결함 이슈 #%s 를 기다린다", number, found)
         self._release(number, NEXT_DEFECT)
         return True
 
-    def _file_defect(self, number: int, key: str, ground: str, labels: set[str]) -> int:
-        title = f"이슈 #{number} 처리를 막은 결함을 찾아 고친다"
-        body = (
-            f"<!-- sca-defect: {key} -->\n이슈 #{number} 의 자동 처리가 이 이슈 밖의 결함으로 실패했다.\n\n"
-            f"진단 근거: {ground}\n\n성공 기준(DoD):\n- 근거에 적힌 결함의 원인을 찾아 고친다\n"
-            f"- 고친 뒤 이슈 #{number} 가 같은 이유로 실패하지 않는지 확인한다"
-        )
-        cmd = ["issue", "create", "--repo", GH_REPO, "--title", title, "--body", body]
-        for label in PRIORITIES:
-            if label in labels:
-                cmd += ["--label", label]
-        url = self.ports.gh(cmd).strip()
-        return int(url.rsplit("/", 1)[1])
-
     def _awaits_defect(self, number: int, open_numbers: set[int]) -> bool:
         """The latest deferral of this issue names a defect issue that is still open."""
-        asked = [found[1] for c in self._comments(number) if (found := _DEFER_MARK.search(c["body"] or ""))]
-        return bool(asked) and int(asked[-1]) in open_numbers
+        return followup.deferred_to([c["body"] or "" for c in self._comments(number)]) in open_numbers - {0}
 
     # -- preview
 
