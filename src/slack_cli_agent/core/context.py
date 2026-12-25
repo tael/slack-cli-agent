@@ -23,6 +23,8 @@ ABSORBED_FIELD = "absorbed"
 #: targets of the queued messages collapsed behind it. Kept on the row so a restart or
 #: a requeue does not lose them.
 QUEUE_ABSORBED_KEY = "queue_absorbed"
+#: An app posted under the owner's ID; intake treats it as the owner's message and drops the bot markers.
+VIA_APP_KEY = "via_app"
 
 
 @dataclass(frozen=True)

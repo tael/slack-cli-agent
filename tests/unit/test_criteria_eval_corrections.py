@@ -30,7 +30,7 @@ MONDAY = datetime(2026, 12, 21, tzinfo=KST).timestamp()
 def _row(ts: str, question: str | None = "해줘", **fields: Any) -> dict[str, Any]:
     row = {
         "kind": "request", "channel": "C1", "thread_ts": "1.0", "message_ts": ts, "at": MONDAY + float(ts),
-        "user": OWNER, "session_id": "s", "answer": f"답 {ts}", "from_bot": False, **fields,
+        "user": OWNER, "session_id": "s", "answer": f"답 {ts}", "from_bot": False, "via_app": False, **fields,
     }
     return row if question is None else {**row, "question": question}
 
@@ -52,6 +52,7 @@ def test_turns_without_an_engine_session_are_read_and_retries_count_once(tmp_pat
 @pytest.mark.parametrize("row", [
     _row("1", from_bot=True),
     _row("1", synthetic=True),
+    _row("1", via_app=True),
     _row("1", auto_resume_n=1),
     _row("1", tier="bot"),
     _row("1", CONTINUE_TEXT),
@@ -80,7 +81,7 @@ def test_week_turns_over_at_monday_midnight_in_korea() -> None:
 
 
 def test_weekly_counts_keep_the_denominator_and_what_was_not_judged() -> None:
-    old = {k: v for k, v in _row("5").items() if k != "from_bot"}
+    old = {k: v for k, v in _row("5").items() if k != "via_app"}
     messages = tool.owner_messages([_row("1"), _row("2"), _row("3", None), _row("4"), old], OWNER)
     kinds = ["지시 오해", tool.NOT_CORRECTION, tool.NO_TEXT, tool.RELAYED, tool.FAILED]
     counts = tool.weekly_counts(messages, dict(zip((m.key for m in messages), kinds, strict=True)))
