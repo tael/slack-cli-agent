@@ -33,6 +33,13 @@ INNER_RUN_OF_SPACES = re.compile(r"(?<=\S)[ \t]{2,}(?=\S)")
 #: pairs with a shorter closing run, hiding real body text from every guard.
 CODE_SPANS = re.compile(r"(?<!`)(`{2,})(?!`)[\s\S]*?\1(?!`)|`[^`\n]*`")
 
+#: Before "@": rules out an e-mail local part and an existing "<@ID>".
+MENTION_LEFT_BOUNDARY = r"(?<![A-Za-z0-9_%+\-<])"
+
+#: After the name: rules out a longer name or a domain. Hangul stays allowed
+#: because particles attach to the name directly.
+MENTION_RIGHT_BOUNDARY = r"(?![.\-]?[A-Za-z0-9_])"
+
 
 class CodeSpanMask:
     """Hides code spans while a guard rewrites prose, then puts them back.
@@ -85,7 +92,9 @@ class PlainMentionGuard(OutputGuard):
         changed: list[str] = []
         for name in sorted(table, key=len, reverse=True):
             uid = table[name]
-            pat = re.compile(r"@" + re.escape(name) + r"(?:\s*(?:님|씨))?")
+            pat = re.compile(
+                MENTION_LEFT_BOUNDARY + "@" + re.escape(name) + MENTION_RIGHT_BOUNDARY + r"(?:\s*(?:님|씨))?"
+            )
             if pat.search(out):
                 out = pat.sub(f"<@{uid}>", out)
                 changed.append(name)
