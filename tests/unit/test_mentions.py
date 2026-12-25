@@ -387,9 +387,16 @@ class TestGuidanceAndTranscriptFormatsMatch:
 
     def test_notation_guidance_text_asks_for_remains_in_body(self) -> None:
         """The prompt tells the model to reuse the <@...> notation, so the body must still have it."""
-        assert "대화록 본문의 <@...> 표기를 그대로 쓴다" in self.guidance_text()
+        assert "대화록에 있는 <@사용자ID> 표기를 쓴다" in self.guidance_text()
         body = Test_transcript_keeps_body_and_writes_direction_in_header().transcript("<@U2> 봐줘")
         assert "<@U2>" in body
+
+    def test_guidance_text_does_not_ask_for_a_mention_that_the_guard_removes(self) -> None:
+        """HumanMentionGuard turns a person's mention into a name, so the prompt must not
+        ask for one."""
+        text = self.guidance_text()
+        assert "사람을 가리킬 때는 멘션하지 않고 이름을 쓴다" in text
+        assert "사용자를 호출할 때" not in text
 
 
 class TestDedupByTargetNotByName:
