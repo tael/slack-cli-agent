@@ -153,6 +153,10 @@ class TestPrompt:
         for old in worker_only:
             assert old not in text
 
+    def test_on_the_text_keeps_a_slow_command_out_of_a_worker_batch(self) -> None:
+        text = FlowSection(main_direct=True).render(_ctx("owner"))
+        assert "앞 호출이 끝나야 시작한다" in text and "오래 걸리는 명령은 작업자에게 맡겨" in text
+
     @pytest.mark.parametrize("tier", ["operator_full", "operator"])
     def test_other_senders_read_the_same_text(self, tier: str) -> None:
         ctx = _ctx(tier)
