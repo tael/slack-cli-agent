@@ -111,11 +111,9 @@ def serve(daemon: Daemon) -> int:
 
 def _wait(daemon: Daemon, slots: Slots, *, moved: bool, until: float) -> list[float]:
     """One slice of waiting, short since a signal does not cut a sleep short."""
-    if not slots.free:
-        return slots.ended(timeout=1.0)
-    # The heartbeat is written only while a slot is open.
+    # Runs may outlast the report's limit, so a full daemon stamps too.
     daemon.stamp()
-    if moved:
+    if moved or not slots.free:
         return slots.ended(timeout=1.0)
     daemon.ports.sleep(max(min(1.0, until - daemon.ports.clock()), 0.0))
     return slots.ended()

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import issue_claim
 import issue_host
 import issue_manager as im
+import owner_report
 from issue_manager_support import DONE, ME, FakeRepo, World, holds, manager, marks, repo, world
+
+from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 __all__ = ["manager", "repo", "world"]
 
@@ -138,6 +142,54 @@ def test_one_failed_run_leaves_the_other_and_its_slot_is_refilled(
     for number in (1, 2):
         issues[number - 1].state = "closed"
         served.finish(number)
+
+
+def silent_report(manager: im.Manager, world: World) -> list[str]:
+    stamp = manager.config.state_dir / owner_report.MANAGER_HEARTBEAT.name
+    return owner_report.silent_manager(stamp, {}, datetime.fromtimestamp(world.now, UTC))[0]
+
+
+def pass_the_report_limit(manager: im.Manager, world: World, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Moves the clock past the limit and waits for the daemon to write a new stamp."""
+    world.now += owner_report.IDLE_AFTER.total_seconds() + im.STAMP_SEC
+    written = threading.Event()
+
+    def observed(path: Path, text: str) -> None:
+        write_text_atomic(path, text)
+        if path.name == owner_report.MANAGER_HEARTBEAT.name and not silent_report(manager, world):
+            written.set()
+
+    monkeypatch.setattr(im, "write_text_atomic", observed)
+    written.wait(timeout=5)
+    return silent_report(manager, world)
+
+
+def test_the_report_sees_a_daemon_alive_while_it_runs_and_silent_once_it_stops(
+    manager: im.Manager, repo: FakeRepo, world: World, serving: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issues = [repo.add(1), repo.add(2)]
+    served = serving(2)
+    served.thread.start()
+    served.up(1)
+    served.up(2)
+    # Every slot is taken, for longer than the report waits.
+    assert pass_the_report_limit(manager, world, monkeypatch) == []
+    served.finish(1, "exit 1")
+    served.up(1)
+    assert len(marks(issues[0])) == 1
+    [ended] = [thread for thread in threading.enumerate() if thread.name == "issue-2"]
+    issues[1].state = "closed"
+    served.finish(2)
+    ended.join(timeout=20)
+    # One run failed and the other ended since, and the retaken one is still young enough to pass the limit.
+    assert pass_the_report_limit(manager, world, monkeypatch) == []
+    manager.stop()
+    served.thread.join(timeout=30)
+    assert served.code == 0
+    world.now += owner_report.IDLE_AFTER.total_seconds() + im.STAMP_SEC
+    [line] = silent_report(manager, world)
+    assert line.startswith("[멈춤 의심]")
 
 
 def test_a_moved_checkout_takes_nothing_new_and_ends_after_every_run(
