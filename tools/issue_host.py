@@ -58,19 +58,21 @@ def run_tmp(state_dir: Path, name: str) -> Path:
     return path
 
 
-def sweep_run_tmp(state_dir: Path, keep: str = "") -> None:
-    """Removes every run's TMPDIR except `keep`, the one a live child still uses."""
+def finish_run(record: Path, tmp: Path) -> None:
+    """Drops what a finished child left: its record and its TMPDIR."""
+    record.unlink(missing_ok=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def sweep_run_tmp(state_dir: Path, record: Path, alive: bool) -> None:
+    """Removes every run's TMPDIR, except the one of the child in `record` when it still lives."""
+    try:
+        keep = str(json.loads(record.read_text(encoding="utf-8")).get("name", "")) if alive else ""
+    except (OSError, ValueError, AttributeError):
+        keep = ""
     for path in (state_dir / "tmp").glob("*"):
         if path.name != keep:
             shutil.rmtree(path, ignore_errors=True)
-
-
-def record_name(record: Path) -> str:
-    """The run name in child.json; empty when it is missing or malformed."""
-    try:
-        return str(json.loads(record.read_text(encoding="utf-8")).get("name", ""))
-    except (OSError, ValueError, AttributeError):
-        return ""
 
 
 def private_file(path: Path) -> int:

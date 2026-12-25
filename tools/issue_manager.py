@@ -652,15 +652,13 @@ class Manager:
         tmp = issue_host.run_tmp(self.config.state_dir, name)
         env |= {SESSION_ENV: self.config.sid, HOST_ENV: self.config.alias, "TMPDIR": str(tmp)}
         base = self.config.state_dir / "logs" / name
-        out, err = base.with_suffix(".json"), base.with_suffix(".err")
-        record = self.config.state_dir / "child.json"
+        out, err, record = base.with_suffix(".json"), base.with_suffix(".err"), self.config.state_dir / "child.json"
         with (
             stdin.open("rb") as given, os.fdopen(private_file(out), "wb") as stdout,
             os.fdopen(private_file(err), "wb") as stderr,
         ):
             proc = subprocess.Popen(
-                cmd, cwd=cwd, env=env, stdin=given, stdout=stdout, stderr=stderr,
-                start_new_session=True,
+                cmd, cwd=cwd, env=env, stdin=given, stdout=stdout, stderr=stderr, start_new_session=True,
             )
             try:
                 write_text_atomic(record, json.dumps(child_record(proc.pid, name)))
@@ -668,8 +666,7 @@ class Manager:
                 end = watch(proc)
             finally:
                 self._terminate_group(proc.pid, proc)
-                record.unlink(missing_ok=True)
-                shutil.rmtree(tmp, ignore_errors=True)
+                issue_host.finish_run(record, tmp)
         return Run(end, out.read_text(errors="replace"), err.read_text(errors="replace"), proc.returncode)
 
     def _watch(self, number: int, proc: subprocess.Popen[bytes]) -> str:
@@ -730,13 +727,11 @@ class Manager:
         """Ends a child a killed daemon left, guarding against a reused pid. Returns its issue, 0 if none."""
         record = self.config.state_dir / "child.json"
         pgid, started, number = read_record(record)
-        name = issue_host.record_name(record)
         if pgid > 1 and started and start_time(pgid) == started:
             log.warning("남아 있던 claude 프로세스 그룹을 끝낸다")
             self._terminate_group(pgid, None)
+        issue_host.sweep_run_tmp(self.config.state_dir, record, alive=pgid > 1 and start_time(pgid) == started)
         record.unlink(missing_ok=True)
-        alive = pgid > 1 and bool(started) and start_time(pgid) == started
-        issue_host.sweep_run_tmp(self.config.state_dir, keep=name if alive else "")
         return number
 
     # -- judging
