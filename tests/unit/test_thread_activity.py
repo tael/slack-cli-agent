@@ -81,7 +81,8 @@ class TestRepliedSince:
             {"messages": [{"user": "U_BOT", "ts": "300.0"}]},
         ])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is True
-        assert client.calls[1]["cursor"] == "c2"
+        assert client.calls[1]["oldest"] == "100.0"
+        assert "cursor" not in client.calls[1]
 
     def test_sees_the_newest_bot_reply_in_a_thread_longer_than_the_page_bound(self) -> None:
         thread = [{"user": "U_HUMAN", "ts": "1000.000000"}]
@@ -89,6 +90,13 @@ class TestRepliedSince:
         thread.append({"user": "U_BOT", "ts": "5000.000000"})
         client = ThreadRepliesClient(thread)
         assert _activity(client).replied_since("C", "1000.000000", since=4000.0) is True
+
+    def test_a_bot_reply_on_a_page_boundary_is_found(self) -> None:
+        thread = [{"user": "U_HUMAN", "ts": "1000.000000"}]
+        thread += [{"user": "U_HUMAN", "ts": f"{1001 + i}.000000"} for i in range(150)]
+        thread[101] = {"user": "U_BOT", "ts": thread[101]["ts"]}
+        client = ThreadRepliesClient(thread)
+        assert _activity(client).replied_since("C", "1000.000000", since=1001.0) is True
 
     def test_a_lookup_failure_keeps_the_report_alive_as_false(self) -> None:
         client = FakeClient()

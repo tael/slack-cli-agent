@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from identity_support import fake_identity
 from slack_replies_support import ThreadRepliesClient
 
@@ -139,3 +140,18 @@ class TestResumedTurnRead:
         assert "앞선 말" not in body
         assert all(f"새 말 {i}" in body for i in range(3))
         assert len(client.replies_calls) == 1
+
+    @pytest.mark.parametrize("limit", [1, 10, 40])
+    def test_every_reply_after_after_ts_is_read_across_pages(self, limit: int) -> None:
+        thread = [_msg(f"{1700000000 + i}.000100", f"말 {i:03d}") for i in range(100)]
+        client = ThreadRepliesClient(thread)
+        builder = building(client, history_max_msgs=limit, history_max_pages=200)
+        body = builder.thread_transcript("C1", thread[0]["ts"], None, after_ts=thread[20]["ts"])
+        assert [i for i in range(21, 100) if f"말 {i:03d}" not in body] == []
+
+    def test_after_ts_read_stops_at_the_page_upper_bound(self) -> None:
+        thread = [_msg(f"{1700000000 + i}.000100", f"말 {i:03d}") for i in range(100)]
+        client = ThreadRepliesClient(thread)
+        builder = building(client, history_max_msgs=10, history_max_pages=3)
+        builder.thread_transcript("C1", thread[0]["ts"], None, after_ts=thread[20]["ts"])
+        assert len(client.replies_calls) == 3

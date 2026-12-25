@@ -26,6 +26,7 @@ from slack_cli_agent.slack.channel_context import ChannelRecentContext
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.mentions import CalledNames
 from slack_cli_agent.slack.message_kind import MessageKind
+from slack_cli_agent.slack.reply_pages import reply_pages
 from slack_cli_agent.slack.speaker import SpeakerNamer
 
 from ..core.timezones import KST
@@ -314,34 +315,21 @@ class TranscriptBuilder:
     def _read_all_replies(
         self, channel: str, thread_ts: str, limit: int, oldest: str | None = None
     ) -> list[dict[str, Any]]:
-        """Follows conversations_replies' next_cursor so replies past the
-        first page aren't lost. Slack pages arrive newest-first and repeat
-        the parent on every page, so the result is deduplicated by ts and
-        sorted oldest-first here; truncation downstream keeps the tail.
-        Bounded by history_max_pages.
+        """Reads every page so replies past the first one aren't lost. Pages
+        may arrive newest-first and repeat the parent, so the result is
+        deduplicated by ts and sorted oldest-first here; truncation
+        downstream keeps the tail. Bounded by history_max_pages.
         `oldest` is inclusive so rounding it to 6 decimals drops no reply."""
         msgs: list[dict[str, Any]] = []
         seen: set[str] = set()
-        cursor = ""
-        for _ in range(max(1, self._settings.history_max_pages)):
-            kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
-            if oldest:
-                kwargs["oldest"] = oldest
-                kwargs["inclusive"] = True
-            if cursor:
-                kwargs["cursor"] = cursor
-            resp = self._client.conversations_replies(**kwargs)
-            for m in resp.get("messages", []):
+        query = {"channel": channel, "ts": thread_ts, "limit": limit, "oldest": oldest}
+        for page in reply_pages(self._client, query, self._settings.history_max_pages):
+            for m in page:
                 ts = str(m.get("ts") or "")
                 if ts and ts in seen:
                     continue
                 seen.add(ts)
                 msgs.append(m)
-            if not resp.get("has_more"):
-                break
-            cursor = (resp.get("response_metadata") or {}).get("next_cursor") or ""
-            if not cursor:
-                break
         msgs.sort(key=lambda m: float(m.get("ts") or 0))
         return msgs
 

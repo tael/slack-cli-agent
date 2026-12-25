@@ -17,6 +17,7 @@ from typing import Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.slack.identity import BotIdentity
+from slack_cli_agent.slack.reply_pages import reply_pages
 from slack_cli_agent.slack.transcript import TranscriptBuilder
 
 log = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ class SlackThreadActivity:
 
     `replied_since` has to see the most recent replies — a duplicate is
     always the newest message — so it asks only for replies from `since`
-    onward and follows the cursor the same way the transcript read does,
+    onward and pages the same way the transcript read does,
     bounded by history_max_pages. The transcript itself is delegated to
     the shared TranscriptBuilder so the supersede judge reads the thread
     in the exact form every other turn sees it.
@@ -81,20 +82,9 @@ class SlackThreadActivity:
 
     def _read_replies(self, channel: str, thread_ts: str, since: float) -> list[dict[str, Any]]:
         """`oldest` is inclusive so rounding `since` to 6 decimals drops no reply."""
-        limit = self._settings.history_max_msgs
-        msgs: list[dict[str, Any]] = []
-        cursor = ""
-        for _ in range(max(1, self._settings.history_max_pages)):
-            kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
-            kwargs["oldest"] = f"{since:.6f}"
-            kwargs["inclusive"] = True
-            if cursor:
-                kwargs["cursor"] = cursor
-            resp = self._client.conversations_replies(**kwargs)
-            msgs.extend(resp.get("messages") or [])
-            if not resp.get("has_more"):
-                break
-            cursor = (resp.get("response_metadata") or {}).get("next_cursor") or ""
-            if not cursor:
-                break
-        return msgs
+        query = {
+            "channel": channel, "ts": thread_ts,
+            "limit": self._settings.history_max_msgs, "oldest": f"{since:.6f}",
+        }
+        pages = reply_pages(self._client, query, self._settings.history_max_pages)
+        return [msg for page in pages for msg in page]
