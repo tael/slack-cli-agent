@@ -232,12 +232,15 @@ def test_third_failure_blocks_with_an_action_line(manager: im.Manager, repo: Fak
         manager.round()
     assert "status:blocked" not in issue.labels and len(marks(issue)) == 2
     manager.round()
-    assert "status:blocked" in issue.labels and holds(issue) == "" and world.runs() == 3
+    assert "status:blocked" not in issue.labels and world.runs() == 3
+    for _ in range(3):
+        manager.round()
+    assert "status:blocked" in issue.labels and holds(issue) == "" and world.runs() == 6
     bodies = [c["body"] for c in issue.comments]
     diag = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-diagnosis:"))
     block = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-block:"))
     assert diag < block and "이슈 매니저 진단: 방법 오류" in bodies[diag] and "근거:" in bodies[diag]
-    assert "실패 기록 3건" in bodies[diag] and "연결 PR 0건" in bodies[diag]
+    assert "실패 기록 3건" in bodies[diag]
     node = {"body": issue.body, "authorAssociation": "OWNER", "comments": {"nodes": [
         {"body": c["body"], "authorAssociation": c["author_association"]} for c in issue.comments]}}
     assert owner_report.action_line(node).startswith("이슈 매니저 자동 처리 3회 실패 →")
@@ -250,6 +253,10 @@ def test_third_failure_blocks_with_an_action_line(manager: im.Manager, repo: Fak
     assert "status:blocked" not in issue.labels
 
 
+def _diagnosed(issue: Issue) -> list[str]:
+    return [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
+
+
 def test_diagnosis_reads_linked_prs(manager: im.Manager, repo: FakeRepo) -> None:
     issue = repo.add(1)
     repo.prs = [{
@@ -258,8 +265,93 @@ def test_diagnosis_reads_linked_prs(manager: im.Manager, repo: FakeRepo) -> None
     }]
     for _ in range(3):
         manager.round()
-    [diag] = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
+    [diag] = _diagnosed(issue)
     assert "성공 기준 충족 가능" in diag and "#7" in diag and "연결 PR 1건" in diag
+
+
+def test_met_criteria_close_the_issue_with_the_ground(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1)
+    repo.prs = [{**pr(1), "number": 7, "state": "MERGED", "autoMergeRequest": None, "mergeable": "UNKNOWN"}]
+    for _ in range(3):
+        manager.round()
+    assert issue.state == "closed" and "status:blocked" not in issue.labels and holds(issue) == ""
+    assert any("성공 기준을 충족한 것으로 진단해 종결한다. 근거: 연결 PR #7" in c["body"] for c in issue.comments)
+    assert world.runs() == 3
+
+
+def test_wrong_method_retries_once_with_the_diagnosis_then_blocks(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = repo.add(1)
+    for _ in range(3):
+        manager.round()
+    assert "status:blocked" not in issue.labels and holds(issue) == "" and len(_diagnosed(issue)) == 1
+    assert any(c["body"].startswith("<!-- sca-attempt-retry:") for c in issue.comments)
+    manager.round()
+    context = (manager.config.state_dir / "context" / "issue-1.md").read_text()
+    assert "이슈 매니저 진단: 방법 오류" in context
+    for _ in range(2):
+        manager.round()
+    assert "status:blocked" in issue.labels and len(_diagnosed(issue)) == 2 and world.runs() == 6
+
+
+def _env_failure(repo: FakeRepo, world: World, number: int = 1) -> Issue:
+    issue = repo.add(number)
+    world.say({}, 1)
+    return issue
+
+
+def test_other_defect_files_an_issue_and_the_original_waits_for_it(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    issue = _env_failure(repo, world)
+    for _ in range(3):
+        manager.round()
+    defect = repo.issues[2]
+    assert "sca-defect:" in defect.body and "#1" in defect.body and "status:blocked" not in issue.labels
+    assert any("sca-defer: #2" in c["body"] for c in issue.comments)
+    world.say(DONE)
+    close_on_exit(world, defect)
+    manager.round()
+    assert world.workspaces[-1][0] == 2 and defect.state == "closed"
+    assert holds(issue) == "" and world.runs() == 4
+    close_on_exit(world, issue)
+    manager.round()
+    assert world.workspaces[-1][0] == 1 and issue.state == "closed"
+
+
+def test_the_original_is_not_picked_while_the_defect_issue_is_open(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    _env_failure(repo, world)
+    for _ in range(3):
+        manager.round()
+    repo.issues[2].labels.add("status:blocked")
+    assert manager.round() == im.IDLE_SEC
+    assert world.runs() == 3
+
+
+def test_a_known_defect_issue_is_reused(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    first = _env_failure(repo, world)
+    second = repo.add(5)
+    for _ in range(3):
+        manager.round()
+    defect = repo.issues[6]
+    assert first.state == "open" and not [c for c in repo.calls if c[:2] == ["issue", "create"]][1:]
+    defect.labels.add("status:blocked")
+    for _ in range(3):
+        manager.round()
+    assert not [c for c in repo.calls if c[:2] == ["issue", "create"]][1:]
+    assert any("sca-defer: #6" in c["body"] for c in second.comments)
+    assert len([i for i in repo.issues.values() if "sca-defect:" in i.body]) == 1
+
+
+def test_a_defect_issue_does_not_spawn_another(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    issue = repo.add(1, body="<!-- sca-defect: 0123456789ab -->\nx")
+    world.say({}, 1)
+    for _ in range(3):
+        manager.round()
+    assert "status:blocked" in issue.labels and len(repo.issues) == 1
 
 
 def test_block_survives_failed_pr_lookup(
@@ -271,11 +363,11 @@ def test_block_survives_failed_pr_lookup(
         raise issue_claim.GhFailed("pr list")
 
     monkeypatch.setattr(manager, "_linked_prs", broken)
-    for _ in range(3):
+    for _ in range(6):
         manager.round()
     assert "status:blocked" in issue.labels
-    [diag] = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
-    assert "연결 PR 0건" in diag
+    diags = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
+    assert diags and all("연결 PR 0건" in d for d in diags)
 
 
 @pytest.mark.parametrize(

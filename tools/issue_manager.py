@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -75,6 +76,10 @@ NEEDS_PREFIX = "needs-host:"
 _LACK_MARK = re.compile(r"<!-- sca-no-record: ([A-Za-z0-9-]+) -->")
 _FAIL_MARK = "<!-- sca-attempt-fail: "
 _BLOCK_MARK = "<!-- sca-attempt-block: "
+_RESET_MARK = "<!-- sca-attempt-reset: "
+_RETRY_MARK = "<!-- sca-attempt-retry: "
+_DEFECT_KEY = re.compile(r"<!-- sca-defect: ([0-9a-f]{12}) -->")
+_DEFER_MARK = re.compile(r"<!-- sca-defer: #(\d+) -->")
 _THREADS_QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100) { nodes { number reviewThreads(first: 100) { nodes {
@@ -95,6 +100,7 @@ NEXT_BLOCKED = "소유자 조치 뒤 status:blocked 를 떼면 다시 맡는다"
 NEXT_PR = "열린 PR 이 머지되거나 검사가 실패하면 다시 맡는다"
 NEXT_DEPLOY = "머지한 변경이 운영 체크아웃에 반영되면 다시 맡는다"
 NEXT_ELSEWHERE = "기록이 있는 다른 장비가 맡는다"
+NEXT_DEFECT = "결함 이슈가 닫히면 다시 맡는다"
 NEXT_DEFERRED = "일시 장애가 풀리면 이어서 한다"
 BLOCK_COMMENT = (
     f"이슈 매니저가 {MAX_FAILURES}회 실패해 멈춘다.\n"
@@ -120,6 +126,7 @@ PROMPT = """이 저장소의 이슈 #{number} 를 처리한다.
 - 운영 반영 뒤에만 할 수 있는 확인이 남았고 이를 맡은 다른 이슈가 없으면, 아래 줄로 시작하는 댓글을 남기고
   닫지 않은 채 끝낸다. 반영된 뒤 다시 맡는다. status:blocked 로 두지 않는다
   `<!-- sca-after-deploy: #<머지된 PR 번호> -->`
+- 이슈 파일에 `이슈 매니저 진단` 댓글이 있으면 그 판정과 근거를 반영해 이전과 다른 접근으로 처리한다
 """
 
 log = logging.getLogger("issue_manager")
@@ -573,6 +580,8 @@ class Manager:
             number = issue["number"]
             if self._unsuited(issue) or self._awaits_deploy(number, self.ports.head()):
                 continue
+            if self._awaits_defect(number, {i["number"] for i in issues}):
+                continue
             if not self._claim(number):
                 continue
             if wip_count(self.open_issues()) > WIP_CAP:
@@ -643,6 +652,8 @@ class Manager:
             return Wait(f"선행 이슈 {' '.join(f'#{n}' for n in first)} 대기", blockers=first)
         if self._awaits_deploy(number, self.ports.head()):
             return Wait("운영 반영 대기", ends=True)
+        if self._awaits_defect(number, still_open):
+            return Wait("결함 이슈 처리 대기", ends=True)
         if self._unsuited(issue):
             return Wait("필요한 기록이 있는 다른 장비를 기다린다", ends=True)
         if wip:
@@ -862,7 +873,7 @@ class Manager:
         count = 0
         for comment in self._comments(number):
             body = comment["body"] or ""
-            if body.startswith(_BLOCK_MARK):
+            if body.startswith((_BLOCK_MARK, _RESET_MARK, _RETRY_MARK)):
                 count = 0
             elif body.startswith(_FAIL_MARK):
                 count += 1
@@ -877,13 +888,8 @@ class Manager:
         else:
             self._release(number, NEXT_RETRY)
 
-    def _diagnose(self, number: int) -> None:
+    def _diagnose(self, number: int, bodies: list[str]) -> tuple[str, str]:
         """Posts why the attempts failed, once per block, from the failure records, comments and linked PRs."""
-        comments = self._comments(number)
-        bodies = [c["body"] or "" for c in comments]
-        marked = [b for b in bodies if b.startswith((_FAIL_MARK, _BLOCK_MARK, DIAG_MARK))]
-        if marked and marked[-1].startswith(DIAG_MARK):
-            return
         causes = [b.split(FAIL_LINE, 1)[1].strip() for b in bodies if b.startswith(_FAIL_MARK) and FAIL_LINE in b]
         causes = causes[-MAX_FAILURES:]
         others = sum(1 for b in bodies if not b.startswith("<!-- sca-"))
@@ -892,10 +898,13 @@ class Manager:
         except (GhFailed, subprocess.TimeoutExpired, ValueError):
             log.exception("이슈 #%s 연결 PR 을 읽지 못해 PR 없이 진단한다", number)
             prs = []
-        verdict, ground = diagnose(causes, prs)
-        lines = report(self.config.sid, (verdict, ground), causes, others, len(prs))
-        issue_claim.post(self.ports.gh, number, "\n".join(lines))
-        log.warning("이슈 #%s 진단: %s", number, verdict)
+        found = diagnose(causes, prs)
+        marked = [b for b in bodies if b.startswith((_FAIL_MARK, _BLOCK_MARK, _RESET_MARK, _RETRY_MARK, DIAG_MARK))]
+        if not (marked and marked[-1].startswith(DIAG_MARK)):
+            lines = report(self.config.sid, found, causes, others, len(prs))
+            issue_claim.post(self.ports.gh, number, "\n".join(lines))
+            log.warning("이슈 #%s 진단: %s", number, found[0])
+        return found
 
     def _linked_prs(self) -> list[dict[str, Any]]:
         fields = "number,state,body,headRefName,isCrossRepository,statusCheckRollup"
@@ -904,12 +913,80 @@ class Manager:
         return found
 
     def _block(self, number: int) -> None:
-        self._diagnose(number)
+        bodies = [c["body"] or "" for c in self._comments(number)]
+        verdict, ground = self._diagnose(number, bodies)
+        if verdict == "성공 기준 충족 가능":
+            self._close_met(number, ground)
+            return
+        handled = {
+            "방법 오류": lambda: self._retry_once(number, bodies, ground),
+            "다른 결함": lambda: self._defer_to_defect(number, bodies, ground),
+        }
+        if not handled.get(verdict, lambda: False)():
+            self._stop(number)
+
+    def _stop(self, number: int) -> None:
         # Label first: the block comment restarts the count, so it must not land alone.
         issue_claim.ensure_label(self.ports.gh, BLOCKED, "소유자 조치가 있어야 진행 가능")
         self.ports.gh(["issue", "edit", str(number), "--repo", GH_REPO, "--add-label", BLOCKED])
         issue_claim.post(self.ports.gh, number, f"{_BLOCK_MARK}{self.config.sid} -->\n{BLOCK_COMMENT}")
         self._release(number, NEXT_BLOCKED)
+
+    def _close_met(self, number: int, ground: str) -> None:
+        why = f"성공 기준을 충족한 것으로 진단해 종결한다. 근거: {ground}"
+        issue_claim.post(self.ports.gh, number, f"{_RESET_MARK}{self.config.sid} -->\n{why}")
+        self.ports.gh(["issue", "close", str(number), "--repo", GH_REPO, "--reason", "completed"])
+        log.info("이슈 #%s 는 진단에 따라 종결", number)
+        self._release(number, "")
+
+    def _retry_once(self, number: int, bodies: list[str], ground: str) -> bool:
+        """A wrong method is retried once per block, with the diagnosis in the issue file."""
+        since_block: list[str] = []
+        for body in bodies:
+            since_block = [] if body.startswith(_BLOCK_MARK) else [*since_block, body]
+        if any(b.startswith(_RETRY_MARK) for b in since_block):
+            return False
+        body = f"{_RETRY_MARK}{self.config.sid} -->\n진단을 반영해 다른 접근으로 다시 시도한다. 근거: {ground}"
+        issue_claim.post(self.ports.gh, number, body)
+        log.info("이슈 #%s 는 진단을 반영해 다시 시도", number)
+        self._release(number, NEXT_RETRY)
+        return True
+
+    def _defer_to_defect(self, number: int, bodies: list[str], ground: str) -> bool:
+        """Files the defect as its own issue unless one is open, and holds this issue until it closes."""
+        key = hashlib.sha256(ground.encode("utf-8")).hexdigest()[:12]
+        issues = self.open_issues()
+        own = next((i for i in issues if i["number"] == number), {})
+        if _DEFECT_KEY.search(own.get("body") or ""):
+            return False
+        tag = f"<!-- sca-defect: {key} -->"
+        found = next((i["number"] for i in issues if i["number"] != number and tag in (i["body"] or "")), 0)
+        if not found:
+            found = self._file_defect(number, key, ground, names(own))
+        body = f"<!-- sca-defer: #{found} -->\n이슈 #{found} 의 결함을 먼저 처리한 뒤 다시 맡는다. 근거: {ground}"
+        issue_claim.post(self.ports.gh, number, f"{_RESET_MARK}{self.config.sid} -->\n{body}")
+        log.info("이슈 #%s 는 결함 이슈 #%s 를 기다린다", number, found)
+        self._release(number, NEXT_DEFECT)
+        return True
+
+    def _file_defect(self, number: int, key: str, ground: str, labels: set[str]) -> int:
+        title = f"이슈 #{number} 처리를 막은 결함을 찾아 고친다"
+        body = (
+            f"<!-- sca-defect: {key} -->\n이슈 #{number} 의 자동 처리가 이 이슈 밖의 결함으로 실패했다.\n\n"
+            f"진단 근거: {ground}\n\n성공 기준(DoD):\n- 근거에 적힌 결함의 원인을 찾아 고친다\n"
+            f"- 고친 뒤 이슈 #{number} 가 같은 이유로 실패하지 않는지 확인한다"
+        )
+        cmd = ["issue", "create", "--repo", GH_REPO, "--title", title, "--body", body]
+        for label in PRIORITIES:
+            if label in labels:
+                cmd += ["--label", label]
+        url = self.ports.gh(cmd).strip()
+        return int(url.rsplit("/", 1)[1])
+
+    def _awaits_defect(self, number: int, open_numbers: set[int]) -> bool:
+        """The latest deferral of this issue names a defect issue that is still open."""
+        asked = [found[1] for c in self._comments(number) if (found := _DEFER_MARK.search(c["body"] or ""))]
+        return bool(asked) and int(asked[-1]) in open_numbers
 
     # -- preview
 
@@ -919,7 +996,11 @@ class Manager:
         mine = [i["number"] for i in self._mine(issues)]
         waiting = waiting_issues(self._open_prs(), self.ports.time()) | issue_triage.held_back(issues)
         head = self.ports.head()
-        order = [i["number"] for i in candidates(issues, waiting) if not self._awaits_deploy(i["number"], head)]
+        open_numbers = {i["number"] for i in issues}
+        order = [
+            i["number"] for i in candidates(issues, waiting)
+            if not self._awaits_deploy(i["number"], head) and not self._awaits_defect(i["number"], open_numbers)
+        ]
         new = [t.number for t in issue_triage.Triage(self.ports.gh, self.config.sid).unmarked(issues)]
         print(f"[예행] wip {wip_count(issues)}/{WIP_CAP}")
         print("[예행] 재개 대상: " + (" ".join(f"#{n}" for n in mine) or "없음"))
