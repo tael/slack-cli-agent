@@ -81,19 +81,21 @@ def resolve_commit_prefix(spec: str) -> str:
     return text
 
 
-def pick_assets(release: dict[str, Any]) -> tuple[str, str]:
-    """(wheel url, constraints url). GitHub may rewrite characters in asset names, so match by suffix."""
-    wheel = constraints = ""
+def pick_assets(release: dict[str, Any]) -> tuple[str, str, str]:
+    """(wheel name, wheel url, constraints url). GitHub may rewrite characters in asset names, so match by suffix."""
+    wheel_name = wheel = constraints = ""
     for asset in release.get("assets", []):
         name = str(asset.get("name", ""))
         url = str(asset.get("browser_download_url", ""))
         if name.endswith(".whl"):
-            wheel = url
+            wheel_name, wheel = name, url
         elif name == CONSTRAINTS_ASSET:
             constraints = url
     if not wheel or not constraints:
         raise AgentError(f"릴리스에 wheel 과 {CONSTRAINTS_ASSET} 자산이 둘 다 있어야 한다")
-    return wheel, constraints
+    if "/" in wheel_name or "\\" in wheel_name:
+        raise AgentError(f"자산 이름에 경로 구분자가 있다 : {wheel_name!r}")
+    return wheel_name, wheel, constraints
 
 
 def _get(url: str, timeout: int) -> bytes:
@@ -111,9 +113,9 @@ def _get(url: str, timeout: int) -> bytes:
 def fetch_release(repo: str, prefix: str, dest: Path) -> tuple[Path, Path]:
     tag = f"{TAG_PREFIX}{prefix[:MIN_PREFIX]}"
     meta = json.loads(_get(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", _API_TIMEOUT_SEC))
-    wheel_url, constraints_url = pick_assets(meta)
+    wheel_name, wheel_url, constraints_url = pick_assets(meta)
     dest.mkdir(parents=True, exist_ok=True)
-    wheel = dest / Path(wheel_url).name
+    wheel = dest / wheel_name
     constraints = dest / CONSTRAINTS_ASSET
     wheel.write_bytes(_get(wheel_url, _DOWNLOAD_TIMEOUT_SEC))
     constraints.write_bytes(_get(constraints_url, _DOWNLOAD_TIMEOUT_SEC))
