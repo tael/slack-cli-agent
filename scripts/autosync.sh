@@ -14,7 +14,8 @@
 #   2. a bot still runs another commit long after the move and no restart is
 #      pending -> write its restart marker, the same one scripts/deploy.sh writes.
 #   3. every bot runs the checkout's commit -> restart each supervisor once for
-#      that commit; a supervisor does not reload its own code.
+#      that commit; a supervisor does not reload its own code. A failed restart is
+#      not recorded, so the next pass retries it.
 #
 # A pinned rollback (scripts/deploy.sh --to writes source "rollback"; a plain
 # deploy.sh run clears it), a dirty or off-main checkout, a commit origin/main
@@ -235,7 +236,7 @@ if [ -z "$late" ]; then
     marker_pending "$dir" && continue
     name="$(name_of "$dir")"
     [ "$(cat "$STATE/supervisor-$name" 2>/dev/null)" = "$head" ] && continue
-    restart_supervisor "$name" || say "$name 감독 재기동 실패"
+    restart_supervisor "$name" || { say "$name 감독 재기동 실패. 다음 회차에 다시 시도한다"; continue; }
     echo "$head" > "$STATE/supervisor-$name"
     say "$name 감독을 ${head:0:7} 로 재기동했다"
   done
