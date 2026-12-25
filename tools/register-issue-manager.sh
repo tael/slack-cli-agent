@@ -2,12 +2,13 @@
 # Registers tools/issue_manager.py of this checkout as a service that is always restarted:
 # a launchd agent on macOS, a systemd user service on Linux.
 #
-#   SCA_HOST_ALIAS=<alias> tools/register-issue-manager.sh [--print]
+#   SCA_HOST_ALIAS=<alias> [SCA_CONCURRENT_RUNS=<count>] tools/register-issue-manager.sh [--print]
 #
 # The daemon needs no bot: owner reports go out through tools/agent_bus_issue_bridge.py.
 # Sets core.hooksPath of this checkout to .beads/hooks when unset.
 # --print writes the service file to stdout and changes nothing. SCA_GH_REPO, when set here,
-# is passed on to rehearse against a practice repository.
+# is passed on to rehearse against a practice repository. Without SCA_CONCURRENT_RUNS the count
+# in the installed service file is kept; with none there the daemon runs one issue at a time.
 set -euo pipefail
 CO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$CO/tools/issue_manager.py"
@@ -15,6 +16,9 @@ SCRIPT="$CO/tools/issue_manager.py"
 PYTHON="$CO/.venv/bin/python"
 ALIAS="${SCA_HOST_ALIAS:-}"
 GH_REPO_OVERRIDE="${SCA_GH_REPO:-}"
+RUNS="${SCA_CONCURRENT_RUNS:-}"
+PLIST="$HOME/Library/LaunchAgents/local.sca-issue-manager.plist"
+UNIT="$HOME/.config/systemd/user/sca-issue-manager.service"
 PRINT=0
 [ "${1:-}" = "--print" ] && PRINT=1
 
@@ -23,6 +27,24 @@ if ! [[ "$ALIAS" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,31}$ ]]; then
   echo "SCA_HOST_ALIAS 에 32자 이하 영문·숫자·- 값을 준다" >&2
   exit 2
 fi
+
+if [ -n "$RUNS" ] && ! [[ "$RUNS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "SCA_CONCURRENT_RUNS 에 1 이상의 정수를 준다" >&2
+  exit 2
+fi
+
+installed_runs() {
+  if [ "$(uname)" = "Darwin" ]; then
+    [ -f "$PLIST" ] || return 0
+    # Joined into one line: plist editors move the value below its key.
+    tr -d '\n' < "$PLIST" |
+      sed -n 's|.*<key>SCA_CONCURRENT_RUNS</key>[[:space:]]*<string>\([1-9][0-9]*\)</string>.*|\1|p'
+  else
+    [ -f "$UNIT" ] || return 0
+    sed -n 's/^Environment=SCA_CONCURRENT_RUNS=\([1-9][0-9]*\)$/\1/p' "$UNIT"
+  fi
+}
+[ -n "$RUNS" ] || RUNS="$(installed_runs)"
 
 plist() {
   cat <<EOF
@@ -45,6 +67,7 @@ plist() {
     <key>PYTHONUNBUFFERED</key><string>1</string>
     <key>SCA_HOST_ALIAS</key><string>$ALIAS</string>
     <key>SCA_GH_REPO</key><string>$GH_REPO_OVERRIDE</string>
+    <key>SCA_CONCURRENT_RUNS</key><string>$RUNS</string>
   </dict>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/sca-issue-manager.log</string>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/sca-issue-manager.log</string>
@@ -64,6 +87,7 @@ Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 Environment=SCA_HOST_ALIAS=$ALIAS
 Environment=SCA_GH_REPO=$GH_REPO_OVERRIDE
+Environment=SCA_CONCURRENT_RUNS=$RUNS
 WorkingDirectory=$CO
 ExecStart=$PYTHON $SCRIPT
 Restart=always
@@ -91,7 +115,6 @@ fi
 
 if [ "$(uname)" = "Darwin" ]; then
   if [ "$PRINT" = 1 ]; then plist; exit 0; fi
-  PLIST="$HOME/Library/LaunchAgents/local.sca-issue-manager.plist"
   mkdir -p "$(dirname "$PLIST")" "$HOME/Library/Logs"
   plist > "$PLIST"
   plutil -lint "$PLIST"
@@ -105,7 +128,6 @@ if [ "$(uname)" = "Darwin" ]; then
   echo "local.sca-issue-manager 등록 : 로그 $HOME/Library/Logs/sca-issue-manager.log"
 else
   if [ "$PRINT" = 1 ]; then unit; exit 0; fi
-  UNIT="$HOME/.config/systemd/user/sca-issue-manager.service"
   mkdir -p "$(dirname "$UNIT")"
   unit > "$UNIT"
   systemctl --user daemon-reload

@@ -66,7 +66,7 @@
 | `SCA_PUBLISH_RELEASE` | 저장소 변수. true 일 때만 릴리스 워크플로가 빌드 릴리스를 게시한다 | `.github/workflows/release.yml` |
 | `SCA_PUSH_FULL` | 1 이면 푸시 전 게이트가 빠른 게이트 대신 전체 unit 스위트와 type 을 돌린다 | `tools/prepush-tests.sh` |
 | `SCA_PYTEST_COVERAGE` | 0 이면 커버리지 없이 시험을 돌린다. 비면 Python 버전으로 정한다 | `.github/workflows/tests.yml`, `tools/checks.sh` |
-| `SCA_CONCURRENT_RUNS` | 이 장비에서 동시에 처리하는 실행 수. 이슈 매니저는 이 값만큼 이슈를 동시에 맡고(기본 1) 각 실행에 같은 값을 넘긴다. `tools/pytest_workers.py` 가 1건 실행 때의 워커 수를 이 값으로 나눈다(실행당 최소 1). 비었거나 1 이상의 정수가 아니면 1. `SCA_PYTEST_WORKERS` 를 주면 그 값을 그대로 쓴다 | `tools/issue_manager.py`, `tools/pytest_workers.py`, `tools/prepush-tests.sh` |
+| `SCA_CONCURRENT_RUNS` | 이 장비에서 동시에 처리하는 실행 수. 이슈 매니저는 이 값만큼 이슈를 동시에 맡고(기본 1) 각 실행에 같은 값을 넘긴다. `tools/pytest_workers.py` 가 1건 실행 때의 워커 수를 이 값으로 나눈다(실행당 최소 1). 비었거나 1 이상의 정수가 아니면 1. 데몬의 값은 `tools/register-issue-manager.sh` 에 줘서 서비스 파일에 남긴다 `SCA_PYTEST_WORKERS` 를 주면 그 값을 그대로 쓴다 | `tools/issue_manager.py`, `tools/pytest_workers.py`, `tools/prepush-tests.sh`, `tools/register-issue-manager.sh` |
 | `SCA_PYTEST_WORKERS` | pytest 병렬 워커 수(-n 값). 비면 `tools/pytest_workers.py` 가 코어와 메모리(컨테이너 상한 포함)로 정한다(최대 12) | `.github/workflows/tests.yml`, `tools/checks.sh`, `tools/prepush-tests.sh` |
 | `SCA_PYTHON` | 가상환경을 만들 인터프리터 경로. 비면 `.python-version` 판을 찾는다. 판이 다르면 거부한다 | `tools/venv-python.sh` |
 | `SCA_REQUEST_RECEIVED_AT` | 봇이 요청 처리를 시작한 epoch 초. 감사 경과 시간과 트레이스 스팬 시작에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/reliability/restart.py` |
