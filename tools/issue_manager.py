@@ -30,6 +30,7 @@ from typing import Any
 
 import issue_claim
 import issue_followup as followup
+import issue_host
 import issue_linger
 import issue_stall
 import issue_triage
@@ -262,7 +263,7 @@ class Manager:
         if not shutil.which(self.config.claude):
             raise Deferred("claude 실행 파일이 없다")
         issue_stall.settle(self._stalls_file, self.ports.gh, self.config.sid, self._comments, self.open_issues)
-        self._sweep()
+        issue_host.sweep_quietly(self.ports.sweep, lambda: {int(i["number"]) for i in self.open_issues()})
         issue = self._resume()
         if issue is None:
             busy = self._triage()
@@ -272,13 +273,6 @@ class Manager:
             if issue is None:
                 return rest
         return self._work(issue)
-
-    def _sweep(self) -> None:
-        """Clearing old worktrees never stops the issue work."""
-        try:
-            self.ports.sweep({int(i["number"]) for i in self.open_issues()})
-        except (GhFailed, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
-            log.exception("작업 폴더 정리를 마치지 못했다")
 
     # -- triage
 
@@ -965,12 +959,10 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
         alias=env.get(HOST_ENV, ""), checkout=checkout, state_dir=state_dir,
         claude=claude_executable(None, env), env=env,
     )
-    workspace = GitWorkspace(checkout, state_dir / "worktrees")
     ports = Ports(
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
-        head=lambda: checkout_head(checkout),
-        contains=lambda head, commit: checkout_contains(checkout, head, commit),
-        workspace=workspace, sweep=workspace.sweep,
+        head=lambda: checkout_head(checkout), contains=lambda head, commit: checkout_contains(checkout, head, commit),
+        workspace=(ws := GitWorkspace(checkout, state_dir / "worktrees")), sweep=ws.sweep,
         jitter=lambda limit: random.uniform(0, limit),
         triage=issue_triage.Triage(gh_or_fail, config.sid).run,
     )

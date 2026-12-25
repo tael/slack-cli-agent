@@ -9,9 +9,11 @@ import logging
 import os
 import re
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+
+from issue_claim import GhFailed
 
 BRANCH_PREFIX = "im/issue-"
 log = logging.getLogger("issue_manager")
@@ -65,6 +67,14 @@ def single_instance(state_dir: Path) -> Iterator[bool]:
             yield False
             return
         yield True
+
+
+def sweep_quietly(sweep: Callable[[set[int]], object], open_numbers: Callable[[], set[int]]) -> None:
+    """Clearing old worktrees never stops the issue work."""
+    try:
+        sweep(open_numbers())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, GhFailed):
+        log.exception("작업 폴더 정리를 마치지 못했다")
 
 
 class GitWorkspace:
