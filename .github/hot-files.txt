@@ -4,25 +4,49 @@
 # One repository path per line. Blank lines and lines starting with # are ignored.
 
 # ratchet baselines
-tools/module_length_baseline.json
-tools/broad_except_baseline.json
 tools/args_and_imports_baseline.json
+tools/broad_except_baseline.json
+tools/module_length_baseline.json
 tools/suppression_baseline.json
 
-# hub modules
-src/slack_cli_agent/core/pipeline.py
-src/slack_cli_agent/core/application.py
-src/slack_cli_agent/engine/environment.py
-src/slack_cli_agent/config/settings.py
-
 # prompt and instructions
-src/slack_cli_agent/prompt/sections.py
 AGENTS.md
+WORKFLOW.md
+src/slack_cli_agent/prompt/sections.py
 
-# registries and check wiring
+# issue manager and tools
+tools/guard_fire_tally.py
+tools/issue_host.py
+tools/issue_manager.py
+tools/owner_report.py
+
+# core, engine and config
+src/slack_cli_agent/config/settings.py
+src/slack_cli_agent/core/pipeline.py
+src/slack_cli_agent/core/pipeline_ack.py
+src/slack_cli_agent/core/pipeline_deps.py
+src/slack_cli_agent/core/pipeline_env.py
+src/slack_cli_agent/core/pipeline_warm.py
+src/slack_cli_agent/core/wiring/pipeline.py
+src/slack_cli_agent/engine/environment.py
+
+# guards
+src/slack_cli_agent/guard/finish_hook.py
+src/slack_cli_agent/guard/plan_steps.py
+src/slack_cli_agent/guard/pretool/agent_cap.py
+src/slack_cli_agent/guard/pretool/agent_schema_guard.py
+src/slack_cli_agent/guard/pretool/dispatch.py
+src/slack_cli_agent/guard/pretool/main_direct_guard.py
+
+# registries and docs
+docs/OPERATIONS.md
 docs/env-vars.md
-docs/coding-rules.md
-tools/checks.sh
-tools/prepush-tests.sh
+
+# tests
+tests/integration/test_issue_manager.py
+tests/unit/test_agent_schema_guard.py
+tests/unit/test_auto_resume_continuation.py
 tests/unit/test_checks_entry_point.py
-pyproject.toml
+tests/unit/test_guard_dispatch.py
+tests/unit/test_intake_ack.py
+tests/unit/test_pipeline.py

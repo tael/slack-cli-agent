@@ -30,6 +30,12 @@ def linked_issues(pr: Mapping[str, Any]) -> set[int]:
     return found
 
 
+def changed_files(gh: Gh) -> dict[int, set[str]]:
+    """Files each open PR changes. Asked apart from the other fields, so that its failure costs only this."""
+    cmd = ["pr", "list", "--repo", GH_REPO, "--state", "open", "--limit", "200", "--json", "number,files"]
+    return {pr["number"]: {f["path"] for f in pr["files"] or []} for pr in json.loads(gh(cmd))}
+
+
 def is_stuck(pr: Mapping[str, Any], now: float) -> bool:
     """Armed and passed for a while, yet still open."""
     gates = [c for c in pr["statusCheckRollup"] or [] if c.get("name") == REQUIRED_CHECK]
