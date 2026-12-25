@@ -1,0 +1,133 @@
+"""What an idle round of the issue manager says about the issues it left alone."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import issue_manager as im
+from issue_manager_support import (
+    FakeRepo,
+    World,
+    close_on_exit,
+    held_elsewhere,
+    manager,
+    merged,
+    pr,
+    repo,
+    world,
+)
+
+__all__ = ["manager", "repo", "world"]
+
+
+def waits_logged(manager: im.Manager, caplog: pytest.LogCaptureFixture) -> dict[int, str]:
+    """One round, and the line it logged for each issue it left alone."""
+    caplog.clear()
+    with caplog.at_level("INFO", logger="issue_manager"):
+        manager.round()
+    found = (re.match(r"대기 #(\d+): (.*)", record.getMessage()) for record in caplog.records)
+    return {int(line[1]): line[2] for line in found if line}
+
+
+def test_an_idle_round_says_why_each_open_issue_was_left(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1, "status:blocked")
+    repo.add(2, "epic")
+    repo.add(3, "P1", body="<!-- sca-part: 2/1 after=1 -->")
+    held_elsewhere(repo, 4, lease=True, idle=1)
+    held_elsewhere(repo, 5, lease=False, idle=600)
+    repo.add(6).say("<!-- sca-after-deploy: #50 -->")
+    merged(repo)
+    repo.add(7)
+    repo.prs.append({**pr(7), "number": 70})
+    repo.add(8, author="NONE")
+    repo.add(9)
+    world.triage = lambda ask, stopping: {9}
+    lines = waits_logged(manager, caplog)
+    assert world.runs() == 0 and sorted(lines) == list(range(1, 10))
+    assert lines[1] == "status:blocked | 스스로 끝나지 않음"
+    assert lines[2] == "하위 이슈 #3 대기 | 스스로 끝나지 않음 | 맨 앞 #1"
+    assert lines[3] == "선행 이슈 #1 대기 | 스스로 끝나지 않음 | 맨 앞 #1"
+    assert lines[4] == "진행 중 (세션 im-other) | 정상 대기"
+    assert lines[5] == "진행 중 (세션 im-other, 만료 없는 claim) | 정상 대기"
+    assert lines[6] == "운영 반영 대기 | 정상 대기"
+    assert lines[7] == "PR #70 머지 대기 | 정상 대기"
+    assert lines[8] == "외부 작성자, 점검이 처리한다 | 정상 대기"
+    assert lines[9] == "점검 중 | 정상 대기"
+
+
+def test_issues_waiting_on_each_other_are_logged_as_a_cycle(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1, body="<!-- sca-part: 9/1 after=2 -->")
+    repo.add(2, body="<!-- sca-part: 9/2 after=1 -->")
+    lines = waits_logged(manager, caplog)
+    assert lines[1] == "선행 이슈 #2 대기 | 스스로 끝나지 않음 | 순환 #1 → #2 → #1"
+
+
+@pytest.mark.parametrize(("lease", "ends"), [(True, "정상 대기"), (False, "스스로 끝나지 않음")])
+def test_a_full_cap_waits_on_the_issues_in_progress(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, lease: bool, ends: str,
+) -> None:
+    for number in range(1, 5):
+        repo.add(number, "wip")
+    if lease:
+        held_elsewhere(repo, 5, idle=1)
+    else:
+        repo.add(5, "wip")
+    repo.add(6)
+    lines = waits_logged(manager, caplog)
+    assert lines[1] == "wip 라벨만 있고 세션 표식이 없다 | 스스로 끝나지 않음"
+    assert lines[6].startswith(f"동시 진행 상한 {im.WIP_CAP}건 | {ends}")
+
+
+@pytest.mark.parametrize(("lease", "expected"), [
+    (True, "남은 claim 표식 (세션 im-other) | 정상 대기"),
+    (False, "남은 claim 표식 (세션 im-other) | 스스로 끝나지 않음"),
+])
+def test_a_marker_left_without_the_label_is_named(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, lease: bool, expected: str,
+) -> None:
+    held_elsewhere(repo, 1, lease=lease, idle=1).labels.discard("wip")
+    assert waits_logged(manager, caplog) == {1: expected}
+
+
+def test_an_expired_claim_nobody_takes_over_does_not_end(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture,
+) -> None:
+    issue = held_elsewhere(repo, 1, idle=31)
+    issue.labels -= {"host:other"}
+    assert waits_logged(manager, caplog) == {1: "lease 가 만료됐는데 넘겨받지 못한다 | 스스로 끝나지 않음"}
+
+
+def test_an_exclusion_the_manager_cannot_explain_does_not_end(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo.add(1)
+    monkeypatch.setattr(manager, "_claim", lambda number: False)
+    assert waits_logged(manager, caplog) == {1: "알 수 없는 이유 | 스스로 끝나지 않음"}
+
+
+def test_a_round_that_works_on_an_issue_logs_no_waits(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1, "status:blocked")
+    close_on_exit(world, repo.add(2))
+    assert waits_logged(manager, caplog) == {}
+
+
+def test_an_issue_left_for_another_host_is_named(
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo.add(1, "needs-host:other")
+    repo.add(2).say("<!-- sca-no-record: box -->")
+    lines = waits_logged(manager, caplog)
+    assert lines == dict.fromkeys((1, 2), "필요한 기록이 있는 다른 장비를 기다린다 | 정상 대기")

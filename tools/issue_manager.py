@@ -31,8 +31,10 @@ from typing import Any
 
 import issue_claim
 import issue_triage
+import issue_waiting
 import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
+from issue_waiting import Wait
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
 
 from slack_cli_agent.core.oneshot_claude import claude_executable
@@ -557,12 +559,14 @@ class Manager:
 
     def _claim_next(self, busy: set[int]) -> tuple[dict[str, Any] | None, float]:
         issues = self.open_issues()
-        waiting = waiting_issues(self._open_prs(), self.ports.time()) | busy | issue_triage.held_back(issues)
+        prs = self._open_prs()
+        waiting = waiting_issues(prs, self.ports.time()) | busy | issue_triage.held_back(issues)
         # Before the cap: a takeover does not add to the count.
         if left := self._take_over(issues, waiting):
             return left, 0
         if wip_count(issues) >= WIP_CAP:
             log.info("wip 가 상한 %d건이다", WIP_CAP)
+            self._log_waits(issues, prs, busy)
             return None, IDLE_SEC
         for issue in candidates(issues, waiting):
             number = issue["number"]
@@ -572,8 +576,10 @@ class Manager:
                 continue
             if wip_count(self.open_issues()) > WIP_CAP:
                 self._release(number, NEXT_CAP)
+                self._log_waits(self.open_issues(), prs, busy)
                 return None, self.ports.jitter(JITTER_SEC)
             return issue, 0
+        self._log_waits(issues, prs, busy)
         return None, IDLE_SEC
 
     def _awaits_deploy(self, number: int, head: str) -> bool:
@@ -586,6 +592,67 @@ class Manager:
         merged = json.loads(self.ports.gh([*cmd, "--json", "number,mergeCommit"]))
         commit = next((p["mergeCommit"]["oid"] for p in merged if p["number"] == int(asked[-1])), "")
         return bool(commit) and not self.ports.contains(head, commit)
+
+    # -- waiting
+
+    def _log_waits(self, issues: list[dict[str, Any]], prs: list[dict[str, Any]], busy: set[int]) -> None:
+        """One line for every open issue of a round that found nothing to claim."""
+        waits = {i["number"]: self._why_left(i, issues, prs, busy) for i in issues}
+        for number, verdict in issue_waiting.settle(waits).items():
+            log.info("대기 #%d: %s", number, issue_waiting.describe(number, waits[number], verdict))
+
+    def _why_epic(self, number: int, issues: list[dict[str, Any]]) -> Wait:
+        parts = tuple(i["number"] for i in issues if (p := issue_triage.part_of(i)) and p[0] == number)
+        if not parts:
+            return Wait("남은 하위 이슈가 없는 epic")
+        return Wait(f"하위 이슈 {' '.join(f'#{n}' for n in parts)} 대기", blockers=parts)
+
+    def _why_wip(self, held: issue_claim.Claim | None) -> Wait | None:
+        """None when the lease ran out, so the rest of the reasons still apply."""
+        if held is None:
+            return Wait("wip 라벨만 있고 세션 표식이 없다")
+        if not held.lease:
+            return Wait(f"진행 중 (세션 {held.sid}, 만료 없는 claim)", ends=True)
+        if not issue_claim.expired(self.ports.gh, held):
+            return Wait(f"진행 중 (세션 {held.sid})", ends=True)
+        return None
+
+    def _why_left(
+        self, issue: dict[str, Any], issues: list[dict[str, Any]], prs: list[dict[str, Any]], busy: set[int],
+    ) -> Wait:
+        number, labels = issue["number"], names(issue)
+        if issue["author_association"] not in TRUSTED:
+            return Wait("외부 작성자, 점검이 처리한다", ends=True)
+        if BLOCKED in labels:
+            return Wait(BLOCKED)
+        if "epic" in labels:
+            return self._why_epic(number, issues)
+        held = issue_claim.holder(self.ports.gh, number)
+        wip = WIP_LABEL in labels
+        if wip and (running := self._why_wip(held)):
+            return running
+        if number in busy:
+            return Wait("점검 중", ends=True)
+        now = self.ports.time()
+        if merging := [p["number"] for p in prs if number in linked_issues(p) and is_waiting(p, now)]:
+            return Wait(f"PR #{merging[0]} 머지 대기", ends=True)
+        part = issue_triage.part_of(issue)
+        still_open = {i["number"] for i in issues}
+        if part and (first := tuple(sorted(part[2] & still_open))):
+            return Wait(f"선행 이슈 {' '.join(f'#{n}' for n in first)} 대기", blockers=first)
+        if self._awaits_deploy(number, self.ports.head()):
+            return Wait("운영 반영 대기", ends=True)
+        if self._unsuited(issue):
+            return Wait("필요한 기록이 있는 다른 장비를 기다린다", ends=True)
+        if wip:
+            return Wait("lease 가 만료됐는데 넘겨받지 못한다")
+        if wip_count(issues) >= WIP_CAP:
+            busy_slots = tuple(i["number"] for i in issues if WIP_LABEL in names(i) and "epic" not in names(i))
+            return Wait(f"동시 진행 상한 {WIP_CAP}건", blockers=busy_slots, any_one=True)
+        if held and held.sid != self.config.sid:
+            # Only a lease runs out.
+            return Wait(f"남은 claim 표식 (세션 {held.sid})", ends=held.lease)
+        return Wait("알 수 없는 이유")
 
     # -- running
 
