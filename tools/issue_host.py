@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -35,7 +36,7 @@ def start_time(pid: int) -> str:
 def child_record(pid: int, name: str) -> dict[str, Any]:
     """What child.json holds: the group, its start time and, for an issue run named issue-N-*, the issue."""
     found = re.match(r"issue-(\d+)-", name)
-    return {"pgid": pid, "started": start_time(pid), "issue": int(found[1]) if found else 0}
+    return {"pgid": pid, "started": start_time(pid), "issue": int(found[1]) if found else 0, "name": name}
 
 
 def read_record(record: Path) -> tuple[int, str, int]:
@@ -48,6 +49,28 @@ def read_record(record: Path) -> tuple[int, str, int]:
     except (ValueError, KeyError, TypeError):
         log.warning("child.json 형식이 달라 지운다")
         return 0, "", 0
+
+
+def run_tmp(state_dir: Path, name: str) -> Path:
+    """The private TMPDIR of one child run."""
+    path = state_dir / "tmp" / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def sweep_run_tmp(state_dir: Path, keep: str = "") -> None:
+    """Removes every run's TMPDIR except `keep`, the one a live child still uses."""
+    for path in (state_dir / "tmp").glob("*"):
+        if path.name != keep:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def record_name(record: Path) -> str:
+    """The run name in child.json; empty when it is missing or malformed."""
+    try:
+        return str(json.loads(record.read_text(encoding="utf-8")).get("name", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def private_file(path: Path) -> int:
