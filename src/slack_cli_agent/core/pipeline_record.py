@@ -22,6 +22,7 @@ from ..observability.stage_marks import StageMarks
 from ..routing.workflow_router import ThreadContext, route
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import audit_fields as auto_resume_audit_fields
+from .auto_resume import is_synthetic_request
 from .pipeline_slow import first_reaction_sec, queue_wait_sec
 from .turn_contention import turn_contention_fields
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -34,6 +35,11 @@ if TYPE_CHECKING:
 
 # Same name as the pipeline module so log lines keep their %(name)s.
 log = logging.getLogger("slack_cli_agent.core.pipeline")
+
+
+def _origin_fields(ctx: RequestContext) -> dict[str, Any]:
+    """Who the request came from: `user` alone cannot tell, as a bot may post under the owner's ID."""
+    return {"from_bot": bool(ctx.from_bot), "synthetic": is_synthetic_request(ctx)}
 
 
 class TurnRecorder:
@@ -73,7 +79,7 @@ class TurnRecorder:
         """The request row of a turn that reached the engine."""
         ctx, decision, response = turn.ctx, turn.decision, turn.response
         model_usage = _turn_model_usage(turn.calls)
-        extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: turn.context_reset}
+        extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: turn.context_reset, **_origin_fields(ctx)}
         if posted is not None:
             extra["posted"] = posted
         if turn.timing is not None:
@@ -159,6 +165,7 @@ class TurnRecorder:
                 ok=False,
                 user=ctx.user,
                 failure=failure,
+                **_origin_fields(ctx),
             )
         except Exception as exc:  # noqa: BLE001 — an audit-log failure must not mask the original processing failure
             log.warning("최소 감사 기록 실패 : %s", exc)
