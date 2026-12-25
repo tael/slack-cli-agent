@@ -43,11 +43,11 @@ def _profile(tmp_path: Path, primary: dict[str, Any]) -> Profile:
     })
 
 
-def _request(**overrides: Any) -> EngineRequest:
+def _request(workdir: Path, **overrides: Any) -> EngineRequest:
     base: dict[str, Any] = {
         "prompt": "안녕", "system_prompt": "s",
         "session_id": "11111111-1111-1111-1111-111111111111", "resume": False,
-        "model": "m", "effort": "medium", "workdir": Path("/tmp/work"),
+        "model": "m", "effort": "medium", "workdir": workdir,
     }
     base.update(overrides)
     return EngineRequest(**base)
@@ -95,7 +95,7 @@ class TestTimeoutPartialOutput:
             json.dumps({"type": "turn.completed", "usage": {"input_tokens": 50, "output_tokens": 9}}),
         ])
 
-        resp = _timeout_runner(portion).run(engine, _request())
+        resp = _timeout_runner(portion).run(engine, _request(tmp_path))
 
         assert resp.ok is False
         assert resp.failure_reason == "timeout"
@@ -106,7 +106,7 @@ class TestTimeoutPartialOutput:
         profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}})
         engine = command_pinned_claude(profile, SETTINGS)
 
-        resp = _timeout_runner(json.dumps(_claude_result())).run(engine, _request())
+        resp = _timeout_runner(json.dumps(_claude_result())).run(engine, _request(tmp_path))
 
         assert resp.failure_reason == "timeout"
         assert resp.session_id == "sess-real"
@@ -118,7 +118,7 @@ class TestTimeoutPartialOutput:
         profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m", "options": {"sdk": False}})
         engine = command_pinned_claude(profile, SETTINGS)
 
-        resp = _timeout_runner(json.dumps(_claude_result(result="중간 답"))).run(engine, _request())
+        resp = _timeout_runner(json.dumps(_claude_result(result="중간 답"))).run(engine, _request(tmp_path))
 
         assert resp.ok is False
         assert "시간이 오래 걸려" in resp.body
@@ -131,7 +131,7 @@ class TestTimeoutPartialOutput:
 
         engine = raising_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
 
-        resp = _timeout_runner("{깨짐").run(engine, _request())
+        resp = _timeout_runner("{깨짐").run(engine, _request(tmp_path))
 
         assert resp.failure_reason == "timeout"
         assert resp.session_id is None
@@ -147,7 +147,7 @@ class TestTimeoutPartialOutput:
 
         engine = recording_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
 
-        resp = _timeout_runner("").run(engine, _request())
+        resp = _timeout_runner("").run(engine, _request(tmp_path))
 
         assert resp.failure_reason == "timeout"
         assert invoked == []
@@ -196,7 +196,7 @@ class TestOutputCollectionTruncation:
             return StreamedProcess(cmd, 0, output, "", output_truncated=True)
 
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
-        resp = runner.run(engine, _request())
+        resp = runner.run(engine, _request(tmp_path))
 
         assert resp.raw.get(OUTPUT_TRUNCATED_RAW_KEY) is True
 
@@ -208,6 +208,6 @@ class TestOutputCollectionTruncation:
             return StreamedProcess(cmd, 0, output, "", output_truncated=False)
 
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
-        resp = runner.run(engine, _request())
+        resp = runner.run(engine, _request(tmp_path))
 
         assert OUTPUT_TRUNCATED_RAW_KEY not in resp.raw

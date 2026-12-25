@@ -15,6 +15,8 @@ import time_gate
 from git_support import git_admin_prefixes
 from thread_support import join_threads_started_by_test
 
+pytest_plugins = ["engine_support"]
+
 _CALL_CPU = pytest.StashKey[float]()
 _REAL_HOME = Path.home()
 _ALLOWED_PREFIXES: list[str] = []

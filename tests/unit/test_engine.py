@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine_support import named
+from engine_support import default_workdir, named
 
 from slack_cli_agent.auth.policy import DEFAULT_EFFORT, EFFORT_LEVELS
 from slack_cli_agent.auth.principal import TrustLevel
@@ -66,14 +66,16 @@ def profile_with(
     return Profile.from_dict(data)
 
 
+pytestmark = pytest.mark.usefixtures("isolated_workdir")
+
+
 def claude_profile(tmp_path: Path, **extra: Any) -> Profile:
     primary = {"type": "claude", "binary": "claude", "model": "claude-sonnet-5", **extra}
     return profile_with({**primary, "options": {"sdk": False, **extra.get("options", {})}}, tmp_path=tmp_path)
 
 
 def gemini_profile(tmp_path: Path, **extra: Any) -> Profile:
-    primary = {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash", **extra}
-    return profile_with(primary, tmp_path=tmp_path)
+    return profile_with({"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash", **extra}, tmp_path=tmp_path)
 
 
 def request(**overrides: Any) -> EngineRequest:
@@ -84,7 +86,7 @@ def request(**overrides: Any) -> EngineRequest:
         "resume": False,
         "model": "claude-sonnet-5",
         "effort": "medium",
-        "workdir": Path("/tmp/work"),
+        "workdir": default_workdir(),
         "readable_dirs": (Path("/tmp/a"), Path("/tmp/b")),
         "tools": ToolSelection.allow(["Read", "Grep"]),
         "trust_level": TrustLevel.GENERAL,
@@ -98,8 +100,6 @@ class FakeCompleted:
         self.stdout = stdout
         self.stderr = stderr
         self.returncode = returncode
-
-
 
 
 class TestUsage:

@@ -121,10 +121,10 @@ def _fallback(tmp_path: Path) -> FallbackEngine:
     return FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), EngineRunner(SETTINGS))
 
 
-def _request() -> EngineRequest:
+def _request(workdir: Path) -> EngineRequest:
     return EngineRequest(
         prompt="안녕", system_prompt="시스템 지침", session_id="11111111-1111-1111-1111-111111111111",
-        resume=False, model="claude-sonnet-5", effort="medium", workdir=Path("/tmp/work"),
+        resume=False, model="claude-sonnet-5", effort="medium", workdir=workdir,
         readable_dirs=(Path("/tmp/a"),), tools=ToolSelection.allow(["Read"]), trust_level=TrustLevel.GENERAL,
     )
 
@@ -133,9 +133,9 @@ def _response() -> EngineResponse:
     return EngineResponse(ok=True, body="ok", session_id=None, model_actual=None, elapsed=0.1, turns=1, usage=None)
 
 
-def _dummy(param: str) -> Any:
+def _dummy(param: str, workdir: Path) -> Any:
     table: dict[str, Any] = {
-        "request": _request(), "response": _response(), "paths": [Path("/tmp/a")], "line": "",
+        "request": _request(workdir), "response": _response(), "paths": [Path("/tmp/a")], "line": "",
         "stdout": "", "stderr": "", "returncode": 0, "env": {}, "interactive_session": False,
     }
     if param not in table:
@@ -143,7 +143,7 @@ def _dummy(param: str) -> Any:
     return table[param]
 
 
-def _call_all(engine: FallbackEngine) -> list[str]:
+def _call_all(engine: FallbackEngine, workdir: Path) -> list[str]:
     called = []
     for name in PUBLIC_ENGINE_MEMBERS:
         if name in SKIPPED_IN_SWEEP:
@@ -154,7 +154,7 @@ def _call_all(engine: FallbackEngine) -> list[str]:
                 p.name for p in inspect.signature(member).parameters.values()
                 if p.default is inspect.Parameter.empty and p.kind is p.POSITIONAL_OR_KEYWORD
             ]
-            member(*[_dummy(param) for param in required])
+            member(*[_dummy(param, workdir) for param in required])
         called.append(name)
     return called
 
@@ -162,13 +162,13 @@ def _call_all(engine: FallbackEngine) -> list[str]:
 class TestRealFallbackEngine:
     def test_every_member_can_be_read_before_the_switch_is_approved(self, tmp_path: Path) -> None:
         fallback = _fallback(tmp_path)
-        assert _call_all(fallback)
+        assert _call_all(fallback, tmp_path)
         assert fallback.spec is fallback.primary.spec
 
     def test_every_member_can_be_read_after_the_switch_is_approved(self, tmp_path: Path) -> None:
         fallback = _fallback(tmp_path)
         fallback.switcher.begin_switch("limit")
         fallback.switcher.approve()
-        assert _call_all(fallback)
+        assert _call_all(fallback, tmp_path)
         assert fallback.spec is fallback.secondary.spec
         assert fallback.spec.type == "codex"
