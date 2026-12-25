@@ -437,7 +437,7 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     python.chmod(0o755)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
-    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py"):
+    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py", "pytest_workers.py"):
         shutil.copy2(REPO_ROOT / "tools" / helper, repo / "tools" / helper)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
@@ -461,7 +461,7 @@ def _gate_repo(tmp_path: Path) -> Path:
     python.chmod(0o755)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
-    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py"):
+    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py", "pytest_workers.py"):
         shutil.copy2(REPO_ROOT / "tools" / helper, repo / "tools" / helper)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
