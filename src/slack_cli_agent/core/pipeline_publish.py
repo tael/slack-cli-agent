@@ -153,7 +153,9 @@ class PublishStage:
         footer_config = self._channels.get(ctx.channel)
 
         # One value feeds both the ETA line and the stored report_due_at.
-        next_check_at = self._watch_follow_up.next_check_at(draft.watch_due_raw)
+        next_check_at = self._watch_follow_up.next_check_at(
+            draft.watch_due_raw, draft.watch_desc, turn.run_id, turn.earlier_run_id,
+        )
         body = self._watch_follow_up.with_watch_eta(
             body, draft.closing, draft.watch_desc, turn.run_id, turn.earlier_run_id,
             draft.watch_due_raw, next_check_at,

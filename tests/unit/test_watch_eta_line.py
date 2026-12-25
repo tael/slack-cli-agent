@@ -50,3 +50,11 @@ def test_no_line_without_watch_or_on_closing_or_unwired() -> None:
 def test_dated_watch_shows_date() -> None:
     out = _pipeline().with_watch_eta("본문", False, "x", "r1", "", "2026-12-01")
     assert out.endswith("> 다음 확인 : 12-01 09:10 까지")
+
+
+def test_a_time_stated_in_the_sentence_sets_the_next_check_time() -> None:
+    desc = "2026-11-30 09:00 에 결재 상태를 조회"
+    nine = datetime(2026, 11, 30, 9, 0, tzinfo=KST).timestamp()
+    assert _pipeline().next_check_at(None, desc) == nine + 600
+    # Launched work reports when it exits, so its first check is not put off.
+    assert _pipeline(launched=True).next_check_at(None, desc, "r1") == NOW + 600

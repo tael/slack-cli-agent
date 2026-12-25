@@ -27,6 +27,8 @@ from ..guard.watch import (
     WATCH_STILL_TAG,
     WATCH_SUPERSEDED_TAG,
     format_watch_time,
+    held_until,
+    stated_check_times,
 )
 from ..observability.audit import (
     ENGINE_SPEND_KIND,
@@ -389,8 +391,11 @@ class WatchJobChecker:
             # The report has to go out here, not in the loop below -- the check
             # cap excludes the job there, so skipping left it open forever with
             # its report never posted.
+            outcome = self._outcome_of(job)
+            if outcome is WatchOutcome.UNKNOWN and self._age_starts_later(job, now):
+                continue
             handled_ids.add(job.id)
-            if self._outcome_of(job) in _TERMINAL:
+            if outcome in _TERMINAL:
                 self._check_one(job, now)
                 continue
             reason = _give_up_reason(job, self._settings.watch_job_max_checks)
@@ -450,6 +455,11 @@ class WatchJobChecker:
             # not written its exit status yet.
             self._queue.mark_polled(job.id, now)
             self._report_progress(job, now)
+            return
+
+        if outcome not in _TERMINAL and held_until(job.condition, job.last_run, now) is not None:
+            # The sentence names a later time to look. A check before it cannot
+            # settle the watch and would spend the check limit.
             return
 
         if outcome not in _TERMINAL and not self._backoff_elapsed(job, now):
@@ -546,6 +556,14 @@ class WatchJobChecker:
         self._queue.mark_checked(job.id, now)
         if response.ok and WATCH_STILL_TAG in response.body:
             self._report_progress(job, now, response.body)
+
+    def _age_starts_later(self, job: WatchJob, now: float) -> bool:
+        """Whether a job under the check cap is over age only because it waited for its stated time."""
+        times = stated_check_times(job.condition)
+        return (
+            bool(times) and job.checks < self._settings.watch_job_max_checks
+            and now - times[-1] < self._settings.watch_job_max_age_sec
+        )
 
     def _backoff_elapsed(self, job: WatchJob, now: float) -> bool:
         last = job.last_run if job.last_run is not None else job.created_at

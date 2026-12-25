@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..auth.principal import Principal
-from ..guard.watch import format_watch_time, watch_due_at, watch_next_check_at
+from ..guard.watch import format_watch_time, held_until, watch_due_at, watch_next_check_at
 from ..observability.audit import IncidentKind
 from .auto_resume import reaction_ts
 from .context import WATCH_FOLLOWUP_KEY, RequestContext, watch_extra
@@ -39,11 +39,22 @@ class WatchFollowUp:
         self._watch_eta_sec = watch.watch_eta_sec
         self._now = seams.now
 
-    def next_check_at(self, due_raw: str | None) -> float | None:
-        """The latest time the first check runs, or None when this bot reports no such time."""
+    def next_check_at(
+        self, due_raw: str | None, watch_desc: str = "", run_id: str = "", earlier_run_id: str = "",
+    ) -> float | None:
+        """The latest time the first check runs, or None when this bot reports no such time.
+
+        A time stated in the description counts unless background work was launched: that
+        watch reports as soon as the work exits."""
         if self._watch_eta_sec is None:
             return None
-        return watch_next_check_at(watch_due_at(due_raw), self._now(), self._watch_eta_sec)
+        now = self._now()
+        due_at = watch_due_at(due_raw)
+        if due_at is None and watch_desc and not self._watch_results.launched(
+            self._watch_run_id(run_id, earlier_run_id)
+        ):
+            due_at = held_until(watch_desc, None, now)
+        return watch_next_check_at(due_at, now, self._watch_eta_sec)
 
     def with_watch_eta(
         self, body: str, closing: bool, watch_desc: str, run_id: str, earlier_run_id: str,

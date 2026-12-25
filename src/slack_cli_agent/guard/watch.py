@@ -80,6 +80,40 @@ def watch_due_at(due: str | None) -> float | None:
         return None
 
 
+#: A check time written in the watch sentence: the particle after it must mean "at", "after"
+#: or "from". One that means "until" or "before" names a time limit, not a time to look.
+_STATED_TIME_RE = re.compile(
+    r"(\d{4}-\d{2}-\d{2})(?:\([월화수목금토일]\))?[ T](\d{2}:\d{2})(?::\d{2})?(?:\s*KST)?\s*(?:에|이후|부터)"
+)
+
+
+def stated_check_times(desc: str) -> list[float]:
+    """The KST check times written in a watch description, as sorted epoch timestamps."""
+    times: set[float] = set()
+    for day, clock in _STATED_TIME_RE.findall(desc or ""):
+        try:
+            at = datetime.strptime(f"{day} {clock}", "%Y-%m-%d %H:%M").replace(tzinfo=KST)
+        except ValueError:
+            continue
+        times.add(at.timestamp())
+    return sorted(times)
+
+
+def held_until(desc: str, last_run: float | None, now: float) -> float | None:
+    """The stated time an undecided watch waits for, or None when it may be checked now.
+
+    Each stated time that has passed gets one check before the wait for the next one starts.
+    """
+    times = stated_check_times(desc)
+    upcoming = [t for t in times if t > now]
+    if not upcoming:
+        return None
+    passed = [t for t in times if t <= now]
+    if passed and (last_run is None or last_run < passed[-1]):
+        return None
+    return upcoming[0]
+
+
 def watch_next_check_at(due_at: float | None, now: float, eta_sec: float) -> float:
     """Latest time the first check runs. The reply's ETA line and the stored
     `report_due_at` both come from here so the two never drift apart."""
