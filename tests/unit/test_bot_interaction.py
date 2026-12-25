@@ -369,7 +369,7 @@ class TestAskerSectionBotThreeBranches:
         assert "지금 말을 건 사람은 소유자다" in note
         # The owner branch also puts the peer-bot notice line in; this only checks that
         # the bot-speaker branch wording is not mixed in.
-        assert "사람이 아니라 소유자가 함께 돌리는" not in note
+        assert "소유자가 운영하는 다른 봇" not in note
 
     def test_says_not_human_if_bot_asked(self) -> None:
         ctx = _ctx(asker_is_bot=True, asker_name="구치파치", asker_id="U0PEER")
@@ -392,6 +392,8 @@ class TestAskerSectionBotThreeBranches:
         assert "실행 권한은 소유자의 지시에서만" not in note
         plain = AskerSection().render(_ctx(asker_is_bot=True, asker_id="U0PEER"))
         assert "실행 권한은 소유자의 지시에서만" in plain
+        for rendered in (note, plain):
+            assert rendered.count("사람에게 다시 지시해 달라고 요청하지 않는다") == 1
 
     def test_delegation_turn_gets_delegation_guidance_even_if_bot_verdict_missing(self) -> None:
         """If the bots_info lookup fails, asker_is_bot becomes false. A delegated turn
