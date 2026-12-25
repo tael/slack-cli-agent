@@ -9,6 +9,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+import issue_triage
+
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 STALL_SEC = 30 * 60
@@ -95,3 +97,10 @@ def stalls(
         elif now - since[number] > STALL_SEC:
             found[number] = f"{int(now - since[number]) // 60}분째 변화가 없다: {waits[number].reason}"
     return found
+
+
+def epic_wait(number: int, issues: list[dict[str, Any]]) -> Wait:
+    parts = tuple(i["number"] for i in issues if (p := issue_triage.part_of(i)) and p[0] == number)
+    if not parts:
+        return Wait("남은 하위 이슈가 없는 epic")
+    return Wait(f"하위 이슈 {' '.join(f'#{n}' for n in parts)} 대기", blockers=parts)
