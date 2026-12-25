@@ -100,6 +100,45 @@ class TestPlainMentionGuard:
         assert result.changed is False
         assert result.body == body
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "user@sample.invalid",
+            "first.last+tag@sample.invalid",
+            "@sampleuser",
+            "@sample_user",
+            "@sample2",
+            "@sample.user",
+            "@sample-team",
+            "<@U0EXAMPLE03>",
+            "<@U0EXAMPLE03|sample>",
+        ],
+    )
+    def test_email_longer_name_and_real_mention_are_untouched(self, body: str) -> None:
+        names = {"sample": "U0EXAMPLE03", "U0EXAMPLE03": "U0EXAMPLE03"}
+        result = PlainMentionGuard().apply(body, GuardContext(mention_names=names))
+        assert result.changed is False
+        assert result.body == body
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ("@sample 확인", "<@U1> 확인"),
+            ("@sample 님 확인", "<@U1> 확인"),
+            ("@sample님 확인", "<@U1> 확인"),
+            ("@sample에게 전달", "<@U1>에게 전달"),
+            ("담당은@sample", "담당은<@U1>"),
+            ("(@sample)", "(<@U1>)"),
+            ("끝. @sample.", "끝. <@U1>."),
+            ("@sample...", "<@U1>..."),
+        ],
+    )
+    def test_mention_with_suffix_or_punctuation_is_converted(
+        self, body: str, expected: str
+    ) -> None:
+        result = PlainMentionGuard().apply(body, GuardContext(mention_names={"sample": "U1"}))
+        assert result.body == expected
+
 
 
 
