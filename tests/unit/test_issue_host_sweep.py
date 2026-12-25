@@ -1,0 +1,85 @@
+"""Which closed issues' worktrees the issue manager clears."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+from issue_host import GitWorkspace
+
+
+def git(cwd: Path, *args: str) -> str:
+    cmd = ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", *args]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def commit(cwd: Path, name: str) -> None:
+    (cwd / name).write_text(name, encoding="utf-8")
+    git(cwd, "add", name)
+    git(cwd, "commit", "-m", name)
+
+
+@pytest.fixture
+def space(tmp_path: Path) -> GitWorkspace:
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", "origin.git")
+    checkout = tmp_path / "checkout"
+    git(tmp_path, "clone", "-q", "origin.git", "checkout")
+    commit(checkout, "base")
+    git(checkout, "push", "-q", "origin", "HEAD:main")
+    return GitWorkspace(checkout, tmp_path / "worktrees")
+
+
+def open_tree(space: GitWorkspace, number: int) -> Path:
+    return space(number, "")
+
+
+def test_merged_tree_is_removed(space: GitWorkspace) -> None:
+    path = open_tree(space, 1)
+    assert space.sweep(set()) == [1]
+    assert not path.exists()
+
+
+def test_rebase_merged_tree_is_removed(space: GitWorkspace) -> None:
+    path = open_tree(space, 2)
+    commit(path, "work")
+    commit(space.checkout, "other")
+    git(space.checkout, "push", "-q", "origin", "HEAD:main")
+    git(space.checkout, "cherry-pick", "refs/heads/im/issue-2")
+    git(space.checkout, "push", "-q", "origin", "HEAD:main")
+    assert space.sweep(set()) == [2]
+    assert not path.exists()
+
+
+def test_pushed_branch_tree_is_removed(space: GitWorkspace) -> None:
+    path = open_tree(space, 3)
+    commit(path, "work")
+    git(path, "push", "-q", "origin", "HEAD:refs/heads/im/issue-3")
+    assert space.sweep(set()) == [3]
+
+
+def test_unmerged_commit_is_kept(space: GitWorkspace, caplog: pytest.LogCaptureFixture) -> None:
+    path = open_tree(space, 4)
+    commit(path, "work")
+    with caplog.at_level(logging.WARNING, logger="issue_manager"):
+        assert space.sweep(set()) == []
+    assert path.exists()
+    assert "#4" in caplog.text
+
+
+def test_dirty_tree_is_kept(space: GitWorkspace) -> None:
+    path = open_tree(space, 5)
+    (path / "scratch").write_text("x", encoding="utf-8")
+    assert space.sweep(set()) == []
+    assert path.exists()
+
+
+def test_open_issue_tree_is_kept(space: GitWorkspace) -> None:
+    path = open_tree(space, 6)
+    assert space.sweep({6}) == []
+    assert path.exists()
