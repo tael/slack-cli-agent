@@ -75,7 +75,6 @@ _PARTS = {
     "items": _schema(title=_TEXT, body=_TEXT, after={"type": "array", "items": {"type": "integer"}}),
 }
 OWN_SCHEMA = _schema(priority=_PRIORITY, duplicate_of=_NUMBER, parts=_PARTS)
-OUTSIDE_SCHEMA = _schema(priority=_PRIORITY, duplicate_of=_NUMBER)
 _SEVERITIES = {"must": "수정 필요", "check": "확인 필요"}
 REVIEW_SCHEMA = _schema(
     summary=_TEXT,
@@ -312,6 +311,8 @@ class Triage:
         """False when another host has the target."""
         if target.outside_pr:
             return self._outside(target, ask, stopping)
+        if not target.is_pr and not target.trusted:
+            return self._outside_issue(target, ask, stopping)
         key = (target.number, target.key)
         marks = self._marks(target)
         if (marks and marks[0].state in (DONE, SPLIT)) or (not marks and EPIC in target.labels):
@@ -415,6 +416,46 @@ class Triage:
             self._land(target, mark)
         else:
             self._review(target, mark, ask, stopping)
+        return True
+
+    # -- outside issues
+
+    def _outside_issue(self, target: Target, ask: Ask, stopping: Callable[[], bool]) -> bool:
+        """False when another host has it. The worker only ever reads the restated issue."""
+        marks = self._marks(target)
+        if marks and marks[0].state == DONE:
+            self._finished.add((target.number, target.key))
+            return True
+        mark = self._take(target, marks)
+        if mark is None:
+            return False
+        if mark.state == MOVED:
+            self._close_moved(target, mark)
+            return True
+        item = target.item
+        material = f"## 제목\n\n{item['title']}\n\n## 본문\n\n{(item['body'] or '')[:MAX_BODY_CHARS]}"
+        try:
+            restated = outside_text.restate(ask, material, [], judge=True)
+        except Exception:
+            self._drop(mark)
+            raise
+        if stopping():
+            return True
+        self._confirm(target, mark)
+        if restated is None:
+            self._finish(target, mark, "요구를 정리하지 못해 처리하지 않음")
+            return True
+        if restated.invalid or restated.refused:
+            if restated.invalid:
+                result = f"처리할 요구가 아니라({restated.invalid}) 종결"
+            else:
+                result = f"위험한 요구({restated.refused})라 처리하지 않고 종결"
+            self._write("PATCH", f"issues/{target.number}", "-f", "state=closed", "-f", "state_reason=not_planned")
+            self._finish(target, mark, result)
+            return True
+        number = self._restated_issue(target, restated.body)
+        moved = f"필요한 수정을 #{number} 로 옮겼다. 그 이슈가 끝나면 이 이슈를 종결한다."
+        self._rewrite(target, mark, MOVED, f"<!-- sca-fix: {number} -->\n{moved}")
         return True
 
     def _review(self, target: Target, mark: Mark, ask: Ask, stopping: Callable[[], bool]) -> None:
@@ -533,12 +574,14 @@ class Triage:
 
     def _restated_issue(self, target: Target, text: str) -> int:
         """One issue per pull request. Its tag hides the number, so the worker is not led to the original."""
-        tag = f"<!-- sca-restated: {hashlib.sha256(f'pr:{target.number}'.encode()).hexdigest()[:16]} -->"
+        kind = "pr" if target.is_pr else "issue"
+        tag = f"<!-- sca-restated: {hashlib.sha256(f'{kind}:{target.number}'.encode()).hexdigest()[:16]} -->"
         for issue in self._issues(f"state=all&since={target.item['created_at']}"):
             if (issue["body"] or "").startswith(tag) and issue["author_association"] in TRUSTED:
                 return int(issue["number"])
         issue_claim.ensure_label(self.gh, "P2", "이슈 우선순위")
-        fields = ("-f", "title=외부 기여 리뷰에서 나온 수정", "-f", f"body={tag}\n{text}", "-f", "labels[]=P2")
+        title = "외부 기여 리뷰에서 나온 수정" if target.is_pr else "외부 제보에서 나온 수정"
+        fields = ("-f", f"title={title}", "-f", f"body={tag}\n{text}", "-f", "labels[]=P2")
         return int(json.loads(self._write("POST", "issues", *fields))["number"])
 
     def _close_moved(self, target: Target, mark: Mark) -> None:
@@ -546,8 +589,14 @@ class Triage:
         if not found:
             raise ValueError("점검 표식에 수정 이슈 번호가 없다")
         number = int(found[1])
-        if issue_claim.read_issue(self.gh, number)[0] != "open":
+        if issue_claim.read_issue(self.gh, number)[0] == "open":
+            return
+        if target.is_pr:
             self._close(target, mark, f"수정 이슈 #{number} 가 종결돼 PR 을 닫음")
+        else:
+            self._confirm(target, mark)
+            self._write("PATCH", f"issues/{target.number}", "-f", "state=closed", "-f", "state_reason=completed")
+            self._finish(target, mark, f"수정 이슈 #{number} 가 종결돼 함께 종결")
 
     def _close(self, target: Target, mark: Mark, result: str) -> None:
         self._confirm(target, mark)
@@ -609,25 +658,21 @@ class Triage:
 
     def _question(self, target: Target, issues: list[Item]) -> tuple[str, dict[str, Any]]:
         item = target.item
-        parts = [_ISSUE_PROMPT + (_SPLIT_PROMPT if target.trusted else "")]
+        parts = [_ISSUE_PROMPT + _SPLIT_PROMPT]
         parts.append(f"## 이슈 #{target.number} {item['title']}\n\n{(item['body'] or '')[:MAX_BODY_CHARS]}")
-        if target.trusted:
-            texts = [c["body"] for c in self._comments(target.number) if not c["body"].startswith("<!-- sca-")]
-            parts += [f"### 댓글\n\n{text[:MAX_BODY_CHARS]}" for text in texts]
+        texts = [c["body"] for c in self._comments(target.number) if not c["body"].startswith("<!-- sca-")]
+        parts += [f"### 댓글\n\n{text[:MAX_BODY_CHARS]}" for text in texts]
         listed = [
             f"- #{i['number']} {i['title']}\n  {' '.join((i['body'] or '').split())[:600]}"
             for i in self._originals(target, issues)
         ]
         parts.append("## 열린 이슈 목록\n\n" + ("\n".join(listed) or "없음"))
         prompt = "\n\n".join(parts)[:MAX_PROMPT_CHARS]
-        return prompt, OWN_SCHEMA if target.trusted else OUTSIDE_SCHEMA
+        return prompt, OWN_SCHEMA
 
     def _originals(self, target: Target, issues: list[Item]) -> list[Item]:
-        """Older issues only, and for a trusted issue only trusted ones: its answer may become instructions."""
-        return [
-            i for i in issues
-            if i["number"] < target.number and (not target.trusted or i["author_association"] in TRUSTED)
-        ]
+        """Older trusted issues only: the answer may become instructions."""
+        return [i for i in issues if i["number"] < target.number and i["author_association"] in TRUSTED]
 
     def _diff(self, target: Target) -> str:
         return self.gh(["api", "-H", "Accept: application/vnd.github.diff", f"{_REPO}/pulls/{target.number}"])
@@ -662,7 +707,7 @@ class Triage:
         original = answer["duplicate_of"]
         if original not in {i["number"] for i in self._originals(target, issues)}:
             original = None
-        if original and target.trusted:
+        if original:
             if issue_claim.read_issue(self.gh, original)[0] == "open":
                 self._write("PATCH", f"issues/{target.number}", "-f", "state=closed", "-f", "state_reason=duplicate")
                 self._finish(target, mark, f"#{original} 과 중복이라 종결")
@@ -675,7 +720,7 @@ class Triage:
         if not kept:
             issue_claim.ensure_label(self.gh, priority, "이슈 우선순위")
             self._add_label(target.number, priority)
-        parts = valid_parts(answer["parts"]) if target.trusted else []
+        parts = valid_parts(answer["parts"])
         if parts:
             plan = json.dumps({"priority": priority, "parts": parts}, ensure_ascii=False)
             text = f"하위 이슈로 나누는 중\n\n```json\n{plan}\n```"
