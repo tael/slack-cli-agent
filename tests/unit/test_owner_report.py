@@ -43,8 +43,11 @@ class FakeGh:
         self.closed = list(closed)
         self.merged = list(merged)
         self.sub_states = ["closed"]
+        self.comments: list[dict[str, Any]] = []
 
     def __call__(self, cmd: list[str]) -> str:
+        if "/issues/comments?" in cmd[-1]:
+            return json.dumps([self.comments])
         if "graphql" not in cmd:
             return json.dumps([{"state": s} for s in self.sub_states])
         nodes = {"open": self.open, "prs": self.prs, "closed": self.closed, "epics": self.epics}
@@ -292,3 +295,41 @@ def test_failed_idle_send_is_retried(tmp_path: Path) -> None:
         owner_report.run(FakeGh(_idle()), fail, fail, state, NOW)
     _run(FakeGh(_idle()), state, sent)
     assert len(sent) == 1
+
+
+def _mark(number: int, line: str, key: str = "issue", state: str = "done", author: str = "OWNER") -> dict[str, Any]:
+    return {
+        "id": 500 + number, "author_association": author, "issue_url": f"https://api.example.test/issues/{number}",
+        "body": f"<!-- sca-triage: im-box {key} {state} -->\n{line}\n\n모델이 쓴 글",
+    }
+
+
+def test_triage_results_go_to_the_channel_once_even_for_closed_issues(tmp_path: Path) -> None:
+    gh = FakeGh(_issue(1))
+    gh.comments = [
+        _mark(1, "점검 결과: 우선순위 P2 지정"), _mark(2, "점검 결과: #1 과 중복이라 종결"),
+        _mark(3, "점검 결과: 외부 PR 자동 리뷰 확인 필요 1건, 머지 판단 필요", key="a" * 40),
+        _mark(4, "점검 중", state="open"), _mark(5, "점검 결과: 가짜", author="NONE"),
+    ]
+    sent: list[str] = []
+    _run(gh, tmp_path / "s.json", sent)
+    _run(gh, tmp_path / "s.json", sent, NOW + timedelta(minutes=5))
+    assert [text.splitlines() for text in sent] == [[
+        "[점검] #1 title 1 우선순위 P2 지정 https://example.test/1",
+        "[점검] #2 #1 과 중복이라 종결",
+        "[점검] PR #3 외부 PR 자동 리뷰 확인 필요 1건, 머지 판단 필요",
+    ]]
+
+
+def test_failed_triage_send_is_retried(tmp_path: Path) -> None:
+    gh = FakeGh()
+    gh.comments = [_mark(1, "점검 결과: 우선순위 P2 지정")]
+
+    def fail(_text: str) -> None:
+        raise OSError("down")
+
+    with pytest.raises(OSError, match="down"):
+        owner_report.run(gh, fail, fail, tmp_path / "s.json", NOW)
+    sent: list[str] = []
+    _run(gh, tmp_path / "s.json", sent)
+    assert sent == ["[점검] #1 우선순위 P2 지정"]

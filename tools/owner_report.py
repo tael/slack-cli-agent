@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Report GitHub state: blocked issues to the owner's DM; other exceptions, three lines a day and finished
-epics to the board channel.
+"""Report GitHub state: blocked issues to the owner's DM; other exceptions, triage results, three lines a day
+and finished epics to the board channel.
 
     tools/owner_report.py [--dry-run] [--state FILE] [--gh-repo OWNER/NAME]
 
@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,12 @@ WIP_LABEL = "wip"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 _ACTION = re.compile(r"^[ \t>*-]*소유자 조치[ \t*]*:[ \t*]*(.*)$", re.MULTILINE)
 _ETA = re.compile(r"\bETA[ \t:*]*(\d{1,2}:\d{2}(?:[ \t]*(?:→|->)[ \t]*\d{1,2}:\d{2})*)")
+
+# First line of the comment tools/issue_triage.py leaves on what it looked over; the second is the result.
+TRIAGE_MARK = re.compile(
+    r"<!-- sca-triage: (?P<sid>[A-Za-z0-9._-]{4,64}) (?P<key>issue|[0-9a-f]{40}) (?P<state>open|plan|done|split) -->"
+)
+_TRIAGE_RESULT = "점검 결과: "
 
 _POST = "body createdAt authorAssociation"
 _ISSUE = "number title url updatedAt authorAssociation labels(first: 30) { nodes { name } }"
@@ -241,6 +247,33 @@ def alerts(snapshot: Snapshot, state: State, now: datetime) -> tuple[list[str], 
     return urgent, lines, {"blocked": blocked, "stale": stale, "eta": eta, "idle": idle}
 
 
+def triage_results(
+    gh: Gh, repo: str, snapshot: Snapshot, state: State, now: datetime,
+) -> tuple[list[str], State]:
+    """One line per finished triage comment. The comment list covers closed issues and pull requests too."""
+    last = state.get("triage", {})
+    since = datetime.fromisoformat(last["since"]) if last else now - timedelta(hours=24)
+    path = f"repos/{repo}/issues/comments?since={since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}&per_page=100"
+    pages = json.loads(gh(["api", "--paginate", "--slurp", path]))
+    known = {i["number"]: i for key in ("closed", "open", "prs") for i in snapshot[key]}
+    sent = list(last.get("sent", []))
+    lines = []
+    for comment in (c for page in pages for c in page):
+        body = (comment["body"] or "").splitlines()
+        mark = TRIAGE_MARK.fullmatch(body[0]) if len(body) > 1 else None
+        if not mark or mark["state"] not in ("done", "split") or comment["id"] in sent:
+            continue
+        if comment["author_association"] not in TRUSTED or not body[1].startswith(_TRIAGE_RESULT):
+            continue
+        number = int(comment["issue_url"].rsplit("/", 1)[1])
+        head = f"PR #{number}" if mark["key"] != "issue" else f"#{number}"
+        text = clean(body[1].removeprefix(_TRIAGE_RESULT), 200)
+        lines.append(f"[점검] {describe(known.get(number, {}), 80, text, head=head)}")
+        sent.append(comment["id"])
+    # An hour of overlap, so a comment written during this call is not missed.
+    return lines, {"since": (now - timedelta(hours=1)).isoformat(timespec="seconds"), "sent": sent}
+
+
 def unblocked_forgotten(snapshot: Snapshot, state: State) -> State:
     """Drops issues no longer blocked, so blocking them again reports again."""
     still = {str(i["number"]) for i in snapshot["open"] if "status:blocked" in labels(i)}
@@ -356,6 +389,8 @@ def run(
     state["epics"] = known
     silent, sent["manager"] = silent_manager(heartbeat, state, now)
     lines += silent
+    results, sent["triage"] = triage_results(gh, repo, snapshot, state, now)
+    lines += results
 
     if dry_run:
         return [
@@ -388,7 +423,7 @@ def run(
         record("blocked")
         save()
     if lines and deliver(send_channel, "\n".join(lines), f"즉시 알림 {len(lines)}건"):
-        record("stale", "eta", "idle", "manager")
+        record("stale", "eta", "idle", "manager", "triage")
         state["epics"] = known + [e["number"] for e in finished]
         save()
     if daily_due(state, now) and deliver(send_channel, daily_text(snapshot, since), "일일 보고"):

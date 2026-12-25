@@ -76,6 +76,8 @@ class FakeRepo:
         text = " ".join(cmd)
         if cmd[:2] == ["pr", "list"]:
             return json.dumps(self.prs)
+        if "pulls?state=open" in text:
+            return "[[]]"
         if "issues?state=open" in text:
             listed = [i.listing() for i in self.issues.values() if i.state == "open"]
             return json.dumps([listed, [{"number": 99, "pull_request": {}, "labels": []}]])
@@ -109,6 +111,7 @@ class World:
         self.work = tmp_path / "work"
         self.work.mkdir()
         self.workspaces: list[tuple[int, str]] = []
+        self.triage: Callable[[Any, Callable[[], bool]], set[int]] = lambda ask, stopping: set()
         self.procs: list[subprocess.Popen[bytes]] = []
 
     def say(self, payload: dict[str, Any], rc: int = 0) -> None:
@@ -165,6 +168,7 @@ def build(world: World, repo: FakeRepo, tmp_path: Path) -> im.Manager:
     ports = im.Ports(
         gh=repo, clock=world.clock, time=world.clock, sleep=world.sleep, wait=world.wait,
         head=lambda: world.head, workspace=world.workspace, jitter=lambda limit: limit / 2,
+        triage=lambda ask, stopping: world.triage(ask, stopping),
     )
     return im.Manager(config, ports)
 
@@ -570,7 +574,7 @@ def test_dry_run_changes_nothing(
     repo.add(2, "P1")
     manager.dry_run()
     out = capsys.readouterr().out
-    assert "#2" in out and out.index("#2") < out.index("#1")
+    assert "점검 대상: #1 #2\n" in out and "고를 순서: #2 #1\n" in out
     assert not any(i.writes for i in repo.issues.values())
     assert world.runs() == 0 and not (tmp_path / "state").exists()
 
@@ -616,7 +620,7 @@ def stamp_report(tmp_path: Path, hours: float | None) -> list[str]:
             "merged": {"issueCount": 0, "nodes": []}}
     sent: list[str] = []
     for _ in range(2):
-        owner_report.run(lambda cmd: json.dumps({"data": data}), sent.append, sent.append,
+        owner_report.run(lambda cmd: json.dumps({"data": data} if "graphql" in cmd else []), sent.append, sent.append,
                          tmp_path / "report.json", now, heartbeat=heartbeat)
     return sent
 
@@ -669,3 +673,59 @@ def test_systemd_unit_restarts_always(tmp_path: Path) -> None:
 
 def test_register_needs_a_host_alias(tmp_path: Path) -> None:
     assert register(tmp_path, "Darwin").returncode != 0
+
+
+def test_triage_runs_before_picking_and_its_busy_issues_are_left_alone(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    repo.add(1, "P1")
+    free = repo.add(2)
+    close_on_exit(world, free)
+    world.triage = lambda ask, stopping: {1}
+    manager.round()
+    assert world.workspaces == [(2, "")]
+
+
+def test_a_part_waits_for_the_open_parts_before_it(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    repo.add(2, "P1", body="<!-- sca-part: 9/2 after=3 -->")
+    first = repo.add(3, "P2")
+    close_on_exit(world, first)
+    manager.round()
+    manager.round()
+    assert [number for number, _ in world.workspaces] == [3, 2]
+
+
+@pytest.mark.parametrize("error", [issue_claim.GhFailed("HTTP 502"), KeyError("x"), OSError("down")])
+def test_issue_work_goes_on_when_triage_fails(
+    manager: im.Manager, repo: FakeRepo, world: World, error: Exception,
+) -> None:
+    close_on_exit(world, repo.add(1))
+
+    def broken(_ask: Any, _stopping: Callable[[], bool]) -> set[int]:
+        raise error
+
+    world.triage = broken
+    manager.round()
+    assert world.workspaces == [(1, "")]
+
+
+def test_the_triage_model_has_no_tools_and_reads_the_prompt_from_stdin(
+    manager: im.Manager, world: World, tmp_path: Path,
+) -> None:
+    world.say({**DONE, "structured_output": {"priority": "P1"}})
+    (world.fake / "hang").write_text('cat > "$FAKE_DIR/stdin"\n')
+    assert manager._ask("질문", {"type": "object"}) == {"priority": "P1"}
+    argv = (world.fake / "argv").read_text().splitlines()
+    assert argv[argv.index("--tools") + 1] == ""
+    assert {"--safe-mode", "--strict-mcp-config"} <= set(argv) and "bypassPermissions" not in argv
+    assert (world.fake / "stdin").read_text() == "질문" and "질문" not in argv
+    assert (world.fake / "cwd").read_text().strip() == str((tmp_path / "state" / "triage").resolve())
+
+
+def test_a_broken_triage_answer_is_none_and_a_login_failure_defers(manager: im.Manager, world: World) -> None:
+    world.say(DONE)
+    assert manager._ask("질문", {}) is None
+    (world.fake / "stderr").write_text("Invalid API key · Please run /login")
+    world.say({**DONE, "is_error": True, "result": "Invalid API key · Please run /login"}, rc=1)
+    with pytest.raises(im.Deferred):
+        manager._ask("질문", {})

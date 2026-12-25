@@ -3,8 +3,8 @@
 
     tools/issue_manager.py [--dry-run] [--once] [--state-dir DIR]
 
-One round: check, resume an issue this host still holds, else pick and claim one, run claude while
-renewing the claim, judge the result from GitHub, rest. Needs SCA_HOST_ALIAS.
+One round: check, resume an issue this host still holds, else look over what is new (issue_triage.py), pick
+and claim one, run claude while renewing the claim, judge the result from GitHub, rest. Needs SCA_HOST_ALIAS.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import issue_claim
+import issue_triage
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
 
@@ -37,6 +38,7 @@ from slack_cli_agent.core.oneshot_claude import claude_executable
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.claude_limit_reset import reset_epoch
+from slack_cli_agent.engine.claude_result import result_event
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 RENEW_SEC = 600
@@ -44,6 +46,7 @@ RENEW_RETRY_SEC = 60
 # Short of the 30 minute lease, so the run ends before another host may take over.
 RENEW_GIVE_UP_SEC = 25 * 60
 RUN_CAP_SEC = 3 * 3600
+TRIAGE_CAP_SEC = 15 * 60
 POLL_SEC = 2
 GRACE_SEC = 30
 MIN_GAP_SEC = 60
@@ -127,6 +130,7 @@ class Ports:
     head: Callable[[], str]
     workspace: Callable[[int, str], Path]
     jitter: Callable[[float], float]
+    triage: Callable[[issue_triage.Ask, Callable[[], bool]], set[int]]
 
 
 @dataclass(frozen=True)
@@ -338,10 +342,56 @@ class Manager:
             raise Deferred("claude 실행 파일이 없다")
         issue = self._resume()
         if issue is None:
-            issue, rest = self._claim_next()
+            busy = self._triage()
+            if self.stopping:
+                return 0
+            issue, rest = self._claim_next(busy)
             if issue is None:
                 return rest
         return self._work(issue)
+
+    # -- triage
+
+    def _triage(self) -> set[int]:
+        """Issues to leave alone this round. A failure here never stops the issue work."""
+        try:
+            return self.ports.triage(self._ask, lambda: self.stopping)
+        except (GhFailed, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+            log.exception("점검을 마치지 못했다")
+            return set()
+
+    def _ask(self, prompt: str, schema: dict[str, Any]) -> dict[str, Any] | None:
+        """One answer from a claude without tools, settings or project files; None when it gave none."""
+        self._stamp()
+        room = self.config.state_dir / "triage"
+        room.mkdir(parents=True, exist_ok=True)
+        question = self.config.state_dir / "context" / "triage.md"
+        with os.fdopen(private_file(question), "w", encoding="utf-8") as handle:
+            handle.write(prompt)
+        cmd = [
+            self.config.claude, "-p", "--output-format", "json", "--safe-mode", "--tools", "",
+            "--strict-mcp-config", "--no-session-persistence", "--json-schema", json.dumps(schema),
+        ]
+        run = self._spawn(cmd, room, f"triage-{uuid.uuid4()}", self._watch_triage, question)
+        if run.end != "exited":
+            return None
+        event = result_event(run.stdout) or {}
+        answer = event.get("structured_output")
+        if run.returncode == 0 and not event.get("is_error") and isinstance(answer, dict):
+            return answer
+        self._raise_if_interrupted(run)
+        return None
+
+    def _watch_triage(self, proc: subprocess.Popen[bytes]) -> str:
+        deadline = self.ports.clock() + TRIAGE_CAP_SEC
+        while True:
+            self.ports.wait(proc, POLL_SEC)
+            if proc.poll() is not None:
+                return "exited"
+            if self.stopping:
+                return "stopped"
+            if self.ports.clock() >= deadline:
+                return "timeout"
 
     # -- GitHub
 
@@ -408,9 +458,9 @@ class Manager:
                 return issue
         return None
 
-    def _claim_next(self) -> tuple[dict[str, Any] | None, float]:
+    def _claim_next(self, busy: set[int]) -> tuple[dict[str, Any] | None, float]:
         issues = self.open_issues()
-        waiting = waiting_issues(self._open_prs())
+        waiting = waiting_issues(self._open_prs()) | busy | issue_triage.held_back(issues)
         # Before the cap: a takeover does not add to the count.
         if left := self._take_over(issues, waiting):
             return left, 0
@@ -468,24 +518,34 @@ class Manager:
             "--setting-sources", "project", "--settings", CLAUDE_SETTINGS, "--session-id", session,
             PROMPT.format(number=number, context=context),
         ]
+        log.info("이슈 #%s claude 실행", number)
+        run = self._spawn(cmd, workdir, f"issue-{number}-{session}", lambda proc: self._watch(number, proc))
+        log.info("이슈 #%s claude 종료 (%s, 종료 코드 %s)", number, run.end, run.returncode)
+        return run
+
+    def _spawn(
+        self, cmd: list[str], cwd: Path, name: str, watch: Callable[[subprocess.Popen[bytes]], str],
+        stdin: Path = Path(os.devnull),
+    ) -> Run:
         env = {k: v for k, v in self.config.env.items() if k not in _DROPPED_ENV}
         env |= {SESSION_ENV: self.config.sid, HOST_ENV: self.config.alias}
-        base = self.config.state_dir / "logs" / f"issue-{number}-{session}"
+        base = self.config.state_dir / "logs" / name
         out, err = base.with_suffix(".json"), base.with_suffix(".err")
         record = self.config.state_dir / "child.json"
-        log.info("이슈 #%s claude 실행", number)
-        with os.fdopen(private_file(out), "wb") as stdout, os.fdopen(private_file(err), "wb") as stderr:
+        with (
+            stdin.open("rb") as given, os.fdopen(private_file(out), "wb") as stdout,
+            os.fdopen(private_file(err), "wb") as stderr,
+        ):
             proc = subprocess.Popen(
-                cmd, cwd=workdir, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                cmd, cwd=cwd, env=env, stdin=given, stdout=stdout, stderr=stderr,
                 start_new_session=True,
             )
             try:
                 write_text_atomic(record, json.dumps({"pgid": proc.pid, "started": start_time(proc.pid)}))
-                end = self._watch(number, proc)
+                end = watch(proc)
             finally:
                 self._terminate_group(proc.pid, proc)
                 record.unlink(missing_ok=True)
-        log.info("이슈 #%s claude 종료 (%s, 종료 코드 %s)", number, end, proc.returncode)
         return Run(end, out.read_text(errors="replace"), err.read_text(errors="replace"), proc.returncode)
 
     def _watch(self, number: int, proc: subprocess.Popen[bytes]) -> str:
@@ -624,9 +684,12 @@ class Manager:
         """Prints what a round would pick. Reads only."""
         issues = self.open_issues()
         mine = [i["number"] for i in self._mine(issues)]
-        order = [i["number"] for i in candidates(issues, waiting_issues(self._open_prs()))]
+        waiting = waiting_issues(self._open_prs()) | issue_triage.held_back(issues)
+        order = [i["number"] for i in candidates(issues, waiting)]
+        new = [t.number for t in issue_triage.Triage(self.ports.gh, self.config.sid).unmarked(issues)]
         print(f"[예행] wip {wip_count(issues)}/{WIP_CAP}")
         print("[예행] 재개 대상: " + (" ".join(f"#{n}" for n in mine) or "없음"))
+        print("[예행] 점검 대상: " + (" ".join(f"#{n}" for n in new) or "없음"))
         print("[예행] 고를 순서: " + (" ".join(f"#{n}" for n in order) or "없음"))
 
 
@@ -658,6 +721,7 @@ def build_manager(state_dir: Path, env: Mapping[str, str]) -> Manager:
         gh=gh_or_fail, clock=time.monotonic, time=time.time, sleep=time.sleep, wait=wait_child,
         head=lambda: checkout_head(checkout), workspace=GitWorkspace(checkout, state_dir / "worktrees"),
         jitter=lambda limit: random.uniform(0, limit),
+        triage=issue_triage.Triage(gh_or_fail, config.sid).run,
     )
     return Manager(config, ports)
 
