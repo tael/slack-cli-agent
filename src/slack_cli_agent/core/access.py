@@ -93,10 +93,11 @@ class RequestAccess:
         self._permalink = permalink
         self._audit = audit
 
-    def allows(self, channel: str, user: str) -> bool:
+    def allows(self, channel: str, user: str, bot_id: str = "") -> bool:
         """The check itself says nothing; a mention in an unregistered channel
-        is answered separately by `call_owner`."""
-        principal = self._policy.principal_for(channel, user)
+        is answered separately by `call_owner`. A bot listed by bot_id passes
+        like one listed by user id."""
+        principal = self._policy.principal_for(channel, user, bot_id=bot_id)
         if self._policy.accepts_request(principal):
             return True
         log.info("허용되지 않은 대화에서 온 요청이라 무시한다 : %s : %s", channel, user)

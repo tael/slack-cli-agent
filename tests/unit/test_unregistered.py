@@ -401,3 +401,33 @@ class TestAttemptAuditRecord:
         assert IncidentKind.UNREGISTERED_MENTION.value == "unregistered_mention"
         assert IncidentKind.UNREGISTERED_INVITE.value == "unregistered_invite"
         assert {"unregistered_mention", "unregistered_invite"} <= BASELINE_KIND_VALUES
+
+
+class TestTrustedDelegateAccess:
+    def _access(self, tmp_path: Path, listed: str) -> RequestAccess:
+        access = make_access(tmp_path, [])
+        profile = Profile.from_dict(
+            {
+                "name": "testbot",
+                "display_name": "테스트봇",
+                "owner_user_id": OWNER,
+                "trusted_delegate_bots": [listed],
+                "primary_engine": {"type": "claude", "binary": "claude", "model": "m"},
+                "troubleshoot_channel": "C1",
+                "state_dir": str(tmp_path / "state"),
+            }
+        )
+        access._policy = AccessPolicy(profile, access._channels)
+        return access
+
+    def test_bot_id_and_user_id_registration_give_the_same_answer(self, tmp_path: Path) -> None:
+        by_bot_id = self._access(tmp_path, "B_DELEGATE")
+        by_user_id = self._access(tmp_path, "U_DELEGATE")
+        for channel in ("CUNREG", "D123"):
+            assert by_bot_id.allows(channel, "U_DELEGATE", "B_DELEGATE")
+            assert by_user_id.allows(channel, "U_DELEGATE", "B_DELEGATE")
+
+    def test_unlisted_bot_is_refused(self, tmp_path: Path) -> None:
+        access = self._access(tmp_path, "B_DELEGATE")
+        assert not access.allows("CUNREG", "U_OTHER", "B_OTHER")
+        assert not access.allows("CUNREG", "U_DELEGATE")
