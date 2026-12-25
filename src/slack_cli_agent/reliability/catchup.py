@@ -14,7 +14,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..config.settings import RuntimeSettings
-from ..core.context import RequestContext
+from ..core.channel_kind import is_direct_message_channel
+from ..core.context import VIA_APP_KEY, RequestContext
 from ..core.result import Outcome
 from ..guard.mentions import PeerExchangeLimiter, calls_other_bot, talking_to_peer
 from ..observability.notices import NoticeCatalog
@@ -23,7 +24,7 @@ from ..slack.blocks import event_body
 from ..slack.gate import ResponseGate
 from ..slack.identity import BotIdentity
 from ..slack.mentions import SelfMentionStripper
-from ..slack.message_kind import HUMAN_SUBTYPES, MessageKind
+from ..slack.message_kind import HUMAN_SUBTYPES, MessageKind, owner_via_app
 from ..slack.policy import addresses_someone_else
 from ..slack.reactions import SILENT_REASON_EMOJI
 from .pending_store import MemoryPendingChannelStore, PendingChannelStore
@@ -157,7 +158,6 @@ class CatchupService:
         notices: NoticeCatalog,
         settings: RuntimeSettings,
         identity: BotIdentity,
-        message_text: Callable[[Mapping[str, Any]], str] = lambda m: m.get("text") or "",
         now: Callable[[], float] = time.time,
         started_at: float | None = None,
         attachments: AttachmentStore | None = None,
@@ -165,7 +165,9 @@ class CatchupService:
         bot_user_of: Callable[[str], str] = lambda _bot_id: "",
         peer_limiter: PeerExchangeLimiter | None = None,
         pending_store: PendingChannelStore | None = None,
+        owner_user_id: str = "",
     ) -> None:
+        self._owner_user_id = owner_user_id
         self._history = history
         self._gate = gate
         self._notices = notices
@@ -175,7 +177,6 @@ class CatchupService:
         # The live path strips this through ingress. Built from the same class
         # so a body recovered here reads like one received on the socket.
         self._self_mention = SelfMentionStripper(identity)
-        self._message_text = message_text
         self._now = now
         self._started_at = started_at if started_at is not None else now()
         self._pending_store = pending_store or MemoryPendingChannelStore()
@@ -275,6 +276,12 @@ class CatchupService:
                     continue
                 thread = [msg]
 
+            # Same rewrite as the live path, before any human/bot judgment below.
+            thread = [
+                owner_via_app(x, owner_user_id=self._owner_user_id, is_self=self._identity.is_self)
+                for x in thread
+            ]
+
             asked: list[Mapping[str, Any]] = []
             bot_in_thread = any(self._identity.is_self(x) for x in thread)
             # Tracks, per human message, whether the bot had just asked a
@@ -284,7 +291,7 @@ class CatchupService:
             for x in thread:
                 if x.get("bot_id"):
                     if self._identity.is_self(x):
-                        pending_ask = self._gate.asked_back(self._message_text(x))
+                        pending_ask = self._gate.asked_back(x.get("text") or "")
                 else:
                     asked_before[x.get("ts")] = pending_ask
             for m in thread:
@@ -358,17 +365,24 @@ class CatchupService:
                 # would fetch every candidate's attachment even though only
                 # the thread's representative survives _pick_representatives.
                 files=tuple(m.get("files") or ()),
+                unfurl_attachments=tuple(m.get("attachments") or ()),
                 missed_files=0,
+                is_direct_message=is_direct_message_channel(channel),
                 # Mirrors listener.py's from_app_mention (mentioned ->
                 # unaddressed=False) vs from_message (thread continuation
                 # without a mention -> True). Left unset, SilenceRuleSection
                 # never applies to a recovered continuation.
                 unaddressed=not called,
-                # Marks a peer's request so the bot-to-bot cap can count it
-                # # in _pick_representatives. raw_text feeds the bot-addressed arrow at the
-                # # head of the current line.
-                bot_id=str(bot_id or ""),
-                extra={**({"bot_id": bot_id} if bot_id else {}), "raw_text": event_body(m)},
+                # The fields the live listener sets. extra's bot_id is what the
+                # bot-to-bot cap counts in _pick_representatives; raw_text feeds the
+                # bot-addressed arrow at the head of the current line.
+                from_bot=bool(bot_id),
+                bot_id=bot_id,
+                extra={
+                    **({"bot_id": bot_id} if bot_id else {}),
+                    **({VIA_APP_KEY: True} if m.get(VIA_APP_KEY) else {}),
+                    "raw_text": event_body(m),
+                },
             )
             # The socket path asks back instead of queueing this; without the
             # same judgment here the call costs an engine turn anyway, just
