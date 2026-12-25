@@ -495,8 +495,43 @@ def keypad_denial(
     ), "keypad_without_order_spec"
 
 
-def _is_ledger_command(command: str) -> bool:
-    return str(HOOK_SCRIPT) in command or "plan_steps.py" in command
+_PYTHON_NAME = re.compile(r"python(?:3(?:\.\d+)?)?")
+_QUOTED_OR_ESCAPED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
+_HARMLESS_REDIRECT = re.compile(r"\d*>&\d|(?:\d*|&)>>?\s*/dev/null(?![^\s])")
+
+
+def _is_ledger_segment(segment: str, cwd: str | None) -> bool:
+    """``<python> <this script> ...`` and nothing else: no environment assignment, which
+    could forge the approving turn, and no redirect that writes a file."""
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        # Cut at a substitution inside quotes: the command also runs something else.
+        return False
+    if len(words) < 2 or (words[0] != sys.executable and not _PYTHON_NAME.fullmatch(words[0])):
+        return False
+    script = hookkit.resolve(words[1], cwd)
+    if script is None or os.path.realpath(script) != str(HOOK_SCRIPT):
+        return False
+    return ">" not in _HARMLESS_REDIRECT.sub(" ", _QUOTED_OR_ESCAPED.sub("q", segment))
+
+
+def _without_ledger_commands(command: str, cwd: str | None) -> str:
+    """``command`` with each ledger command replaced by ``true``, so the rest is judged
+    on its own; "" when it runs nothing but ledger commands."""
+    kept: list[str] = []
+    position = cursor = ledger_count = 0
+    segments = hookkit.command_segments(command, cwd)
+    for segment in segments:
+        start = command.find(segment.text, cursor)
+        cursor = start + len(segment.text)
+        if _is_ledger_segment(segment.text, segment.cwd):
+            kept += [command[position:start], "true "]
+            position = cursor
+            ledger_count += 1
+    if ledger_count and ledger_count == len(segments):
+        return ""
+    return "".join([*kept, command[position:]])
 
 
 #: Without one of these, a lookup such as grep that merely contains the word is not blocked.
@@ -601,6 +636,9 @@ def _script_text(command: str) -> str:
     out = []
     for word in command.split():
         word = word.strip("\"';")
+        # The ledger script names the browser APIs it looks for; reading it would deny its own calls.
+        if os.path.realpath(word) == str(HOOK_SCRIPT):
+            continue
         if word.endswith((".mjs", ".cjs", ".js", ".py", ".ts")) and not word.endswith("browser.mjs"):
             with contextlib.suppress(OSError):
                 out.append(Path(word).read_text(encoding="utf-8", errors="replace")[:200_000])
@@ -794,6 +832,19 @@ def _resolve_ledger_for_approved_click(
     return path, ledger
 
 
+def _judged_call(data: dict[str, Any]) -> tuple[str, dict[str, Any], str] | None:
+    """(tool, input, Bash command) with the ledger commands taken out; None for a call
+    that runs nothing else."""
+    tool = str(data.get("tool_name") or "")
+    raw_input = data.get("tool_input")
+    tool_input: dict[str, Any] = raw_input if isinstance(raw_input, dict) else {}
+    command = str(tool_input.get("command") or "") if tool == "Bash" else ""
+    if not command:
+        return tool, tool_input, ""
+    rest = _without_ledger_commands(command, str(data.get("cwd") or "") or None)
+    return (tool, {**tool_input, "command": rest}, rest) if rest else None
+
+
 def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
     """(deny reason, rule id, matched text); the reason is "" to let the call through."""
     env = env if env is not None else os.environ
@@ -802,12 +853,10 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
         return "", "", ""
     path = ledger_path(transcript)
     ledger = read(path)
-    tool = str(data.get("tool_name") or "")
-    raw_input = data.get("tool_input")
-    tool_input: dict[str, Any] = raw_input if isinstance(raw_input, dict) else {}
-    command = str(tool_input.get("command") or "") if tool == "Bash" else ""
-    if command and _is_ledger_command(command):
+    call = _judged_call(data)
+    if call is None:
         return "", "", ""
+    tool, tool_input, command = call
     browser_match = _direct_browser_match(tool, tool_input, command)
     if browser_match is not None:
         skill_md = find_browser_skill(env)
