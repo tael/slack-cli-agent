@@ -57,6 +57,7 @@ from .pipeline_ports import (
     FallbackPair,
 )
 from .ports import HandleOutcome
+from .turn_state import AwaitingState
 from .unposted_render import (
     NOTICE_UNPOSTED_RENDER,
     rendered_and_posted,
@@ -554,26 +555,35 @@ class ReplyStage:
             )
         return clean, ""
 
-    def apply_ask_tag(self, body: str, ctx: RequestContext, *, closing: bool = False) -> str:
-        """Strips `[[ASK]]` and records the awaiting-reply state it (or a
-        plain-vocabulary question) implies.
+    def apply_ask_tag(
+        self, body: str, ctx: RequestContext, *, closing: bool = False,
+    ) -> tuple[str, AwaitingState | None]:
+        """Strips `[[ASK]]` and works out the awaiting-reply state it (or a
+        plain-vocabulary question) implies. Nothing is stored here: the state
+        is saved by `commit_awaiting` once the reply is in the thread.
 
         Runs after guards so the tag is read from the final body, not a
-        draft a guard might still rewrite. Writes the state unconditionally
-        when a store is wired — a turn that isn't waiting on a reply has to
-        clear the thread's previous mark, or an old "awaiting" stays stuck
-        on from a prior turn that was never resolved.
+        draft a guard might still rewrite. The state is given whenever a store
+        is wired — a turn that isn't waiting on a reply has to clear the
+        thread's previous mark, or an old "awaiting" stays stuck on from a
+        prior turn that was never resolved. None when no store is wired.
         """
         clean, had_tag = take_ask_tag(body)
-        if self._awaiting is not None:
-            waiting = not closing and (had_tag or self._gate.asked_back(clean))
-            self._awaiting.set_awaiting(ctx.channel, ctx.thread_ts, waiting)
-            if waiting:
-                self._audit.record(
-                    IncidentKind.AWAITING_REPLY.value, channel=ctx.channel,
-                    thread_ts=ctx.thread_ts, by="tag" if had_tag else "pattern",
-                )
-        return clean
+        if self._awaiting is None:
+            return clean, None
+        waiting = not closing and (had_tag or self._gate.asked_back(clean))
+        return clean, AwaitingState(waiting=waiting, by="tag" if had_tag else "pattern")
+
+    def commit_awaiting(self, ctx: RequestContext, state: AwaitingState | None) -> None:
+        """Saves the awaiting state of a reply that reached the thread."""
+        if self._awaiting is None or state is None:
+            return
+        self._awaiting.set_awaiting(ctx.channel, ctx.thread_ts, state.waiting)
+        if state.waiting:
+            self._audit.record(
+                IncidentKind.AWAITING_REPLY.value, channel=ctx.channel,
+                thread_ts=ctx.thread_ts, by=state.by,
+            )
 
     def record_delegation(
         self,
