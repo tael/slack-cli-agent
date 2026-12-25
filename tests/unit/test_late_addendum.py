@@ -50,58 +50,41 @@ def make_checker(history, owner_user_id="", owner_display_name=""):
 
 
 class TestThreadConsumption:
-    def test_mark_then_read(self):
+    def test_only_the_marked_messages_are_covered(self):
         c = ThreadConsumption()
-        c.mark("T1", "100.000001")
-        assert c.consumed_ts("T1") == 100.000001
+        c.mark("C1", ("101.000001", "103.000001"))
+        assert c.covers("C1", "101.000001")
+        assert c.covers("C1", "103.000001")
+        assert not c.covers("C1", "102.000001")
 
-    def test_unmarked_thread_defaults_to_zero(self):
+    def test_channels_are_independent(self):
         c = ThreadConsumption()
-        assert c.consumed_ts("없는스레드") == 0.0
+        c.mark("C1", ("100.0",))
+        assert not c.covers("C2", "100.0")
 
-    def test_monotonic_does_not_go_backwards(self):
+    def test_a_blank_ts_is_never_covered(self):
         c = ThreadConsumption()
-        c.mark("T1", "200.0")
-        c.mark("T1", "100.0")
-        assert c.consumed_ts("T1") == 200.0
-
-    def test_mark_with_falsy_ts_is_noop(self):
-        c = ThreadConsumption()
-        c.mark("T1", None)
-        c.mark("T1", "")
-        c.mark("T1", 0)
-        assert c.consumed_ts("T1") == 0.0
-
-    def test_forget_removes_entry(self):
-        c = ThreadConsumption()
-        c.mark("T1", "150.0")
-        c.forget("T1")
-        assert c.consumed_ts("T1") == 0.0
-
-    def test_threads_are_independent(self):
-        c = ThreadConsumption()
-        c.mark("T1", "100.0")
-        c.mark("T2", "999.0")
-        assert c.consumed_ts("T1") == 100.0
-        assert c.consumed_ts("T2") == 999.0
+        c.mark("C1", ("",))
+        assert not c.covers("C1", "")
+        assert not c.covers("C1", None)
 
 
 class TestLateAddendumCheckerNoNewMessages:
     def test_no_messages_returns_empty(self):
         history = FakeHistory(thread_msgs=[])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_only_old_messages_returns_empty(self):
         history = FakeHistory(thread_msgs=[
             {"ts": "50.0", "user": "U1", "text": "그 전 말"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_history_unavailable_returns_empty(self):
         class UnavailableHistory:
@@ -112,9 +95,9 @@ class TestLateAddendumCheckerNoNewMessages:
                 return []
 
         checker = make_checker(UnavailableHistory())
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="channel")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="channel")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
 
 class TestLateAddendumCheckerNewMessages:
@@ -124,10 +107,10 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "150.5", "user": "U2", "text": "그 사이 새로 단 말"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert "그 사이 새로 단 말" in addendum
         assert "원래 물음" not in addendum
-        assert latest == "150.5"
+        assert absorbed == ("150.5",)
 
     def test_multiple_new_messages_all_captured_in_order(self):
         history = FakeHistory(thread_msgs=[
@@ -136,9 +119,9 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "120.0", "user": "U3", "text": "두 번째 추가"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum.index("첫 번째 추가") < addendum.index("두 번째 추가")
-        assert latest == "120.0"
+        assert absorbed == ("110.0", "120.0")
 
     def test_addendum_speech_with_file_attached_is_also_reflected(self):
         history = FakeHistory(thread_msgs=[
@@ -146,9 +129,18 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "150.5", "user": "U2", "subtype": "file_share", "text": "이 그림도 같이 봐줘"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, _ = checker.check("C1", "T1", "100.0", scope="thread")
         assert "이 그림도 같이 봐줘" in addendum
-        assert latest == "150.5"
+
+    def test_a_message_whose_file_was_not_read_is_left_to_its_own_turn(self):
+        history = FakeHistory(thread_msgs=[
+            {"ts": "150.5", "user": "U2", "subtype": "file_share", "text": "이 그림도 봐줘", "files": [{"id": "F1"}]},
+            {"ts": "151.5", "user": "U2", "subtype": "file_share", "text": "", "files": [{"id": "F2"}]},
+            {"ts": "152.5", "user": "U2", "text": "급합니다"},
+        ])
+        addendum, absorbed = make_checker(history).check("C1", "T1", "100.0", scope="thread")
+        assert "이 그림도 봐줘" in addendum
+        assert absorbed == ("152.5",)
 
     def test_channel_join_notification_is_not_reflected(self):
         history = FakeHistory(thread_msgs=[
@@ -156,7 +148,7 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "150.5", "user": "U2", "subtype": "channel_join", "text": "들어왔습니다"},
         ])
         checker = make_checker(history)
-        addendum, _latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, _ = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
 
     def test_bot_messages_are_skipped(self):
@@ -164,18 +156,18 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "110.0", "bot_id": "B1", "text": "봇이 남긴 말"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_subtype_messages_are_skipped(self):
         history = FakeHistory(thread_msgs=[
             {"ts": "110.0", "subtype": "channel_join", "user": "U1", "text": "들어옴"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_notice_messages_are_skipped(self):
         notices = NoticeCatalog()
@@ -191,18 +183,18 @@ class TestLateAddendumCheckerNewMessages:
             identity=fake_identity(),
             bot_display_name="시험봇",
         )
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_blank_text_is_skipped(self):
         history = FakeHistory(thread_msgs=[
             {"ts": "110.0", "user": "U1", "text": "   "},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="thread")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="thread")
         assert addendum == ""
-        assert latest is None
+        assert absorbed == ()
 
     def test_owner_display_name_used_for_owner(self):
         history = FakeHistory(thread_msgs=[
@@ -219,14 +211,24 @@ class TestLateAddendumCheckerNewMessages:
             {"ts": "150.0", "user": "U1", "text": "채널에 새로 단 말"},
         ])
         checker = make_checker(history)
-        addendum, latest = checker.check("C1", "T1", "100.0", scope="channel")
+        addendum, absorbed = checker.check("C1", "T1", "100.0", scope="channel")
         assert "채널에 새로 단 말" in addendum
-        assert latest == "150.0"
+        assert absorbed == ("150.0",)
         assert history.read_history_calls
         called_channel, called_oldest, called_limit = history.read_history_calls[0]
         assert called_channel == "C1"
         assert called_oldest == 100.0
         assert called_limit == 40
+
+    def test_channel_history_newest_first_is_read_in_time_order(self):
+        history = FakeHistory(channel_msgs=[
+            {"ts": "103.0", "user": "U1", "text": "셋째 말"},
+            {"ts": "102.0", "user": "U1", "text": "둘째 말"},
+            {"ts": "101.0", "user": "U1", "text": "첫째 말"},
+        ])
+        addendum, absorbed = make_checker(history).check("C1", "", "100.0", scope="channel")
+        assert addendum.index("첫째 말") < addendum.index("둘째 말") < addendum.index("셋째 말")
+        assert absorbed == ("101.0", "102.0", "103.0")
 
     def test_message_after_the_request_is_found_in_a_thread_longer_than_one_read(self) -> None:
         thread = [{"ts": f"{1700000000 + i}.000100", "user": "U1", "text": f"앞선 말 {i}"} for i in range(59)]
@@ -235,10 +237,10 @@ class TestLateAddendumCheckerNewMessages:
         client = ThreadRepliesClient(thread)
         reader = HistoryReader(client, RuntimeSettings(), clock=lambda: 0.0, sleep=lambda _s: None)
         checker = make_checker(SlackHistoryPort(reader, client))
-        addendum, latest = checker.check("C1", thread[0]["ts"], request_ts, scope="thread")
+        addendum, absorbed = checker.check("C1", thread[0]["ts"], request_ts, scope="thread")
         assert "올리기 전에 단 말" in addendum
         assert "앞선 말" not in addendum
-        assert latest == "1700000100.000100"
+        assert absorbed == ("1700000100.000100",)
 
     def test_thread_scope_uses_read_thread_port(self):
         history = FakeHistory(thread_msgs=[])

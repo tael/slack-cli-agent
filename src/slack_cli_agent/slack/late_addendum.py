@@ -9,14 +9,14 @@ port rather than directly — this module only turns the result into a
 transcript string.
 
 When messages land in a thread in quick succession, two code paths
-could consume the same one. ThreadConsumption records the timestamp
-already absorbed so both paths see the same watermark.
+could consume the same one. ThreadConsumption records the messages
+already absorbed so both paths see the same set.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -32,40 +32,28 @@ from ..core.timezones import KST
 
 
 class ThreadConsumption:
-    """Tracks, per thread, the latest message timestamp already folded
-    into a reply. A watermark, not a log — it only moves forward.
-    Guarded by a lock since multiple runs can touch the same thread
+    """The messages already folded into a reply, by channel and timestamp.
+
+    Exact messages rather than the latest timestamp: a message the recheck did
+    not fold in (a file without text) can be older than one it did. Not per
+    thread either, since every DM message is its own thread.
+    Guarded by a lock since multiple runs can touch the same channel
     concurrently.
     """
 
     def __init__(self) -> None:
-        self._consumed: dict[str, float] = {}
+        self._consumed: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
 
-    def mark(self, thread_ts: str, ts: str | float | None) -> None:
-        """Records ts as absorbed for this thread. Never moves the watermark backward."""
-        if not ts:
-            return
+    def mark(self, channel: str, stamps: Iterable[str]) -> None:
+        """Records the messages at these timestamps as absorbed."""
         with self._lock:
-            cur = self._consumed.get(thread_ts, 0.0)
-            self._consumed[thread_ts] = max(cur, float(ts))
+            self._consumed.update((channel, ts) for ts in stamps if ts)
 
-    def consumed_ts(self, thread_ts: str) -> float:
-        """Latest timestamp absorbed for this thread, or 0.0 if none yet."""
+    def covers(self, channel: str, ts: str | None) -> bool:
+        """Whether a reply already folded in the message at ts."""
         with self._lock:
-            return self._consumed.get(thread_ts, 0.0)
-
-    def covers(self, thread_ts: str, ts: str | float | None) -> bool:
-        """Whether a reply in this thread already folded in the message at ts."""
-        try:
-            return bool(ts) and float(ts or 0) <= self.consumed_ts(thread_ts)
-        except (TypeError, ValueError):
-            return False
-
-    def forget(self, thread_ts: str) -> None:
-        """Clears the watermark for this thread, e.g. once no more requests will run against it."""
-        with self._lock:
-            self._consumed.pop(thread_ts, None)
+            return (channel, ts) in self._consumed
 
 
 class LateAddendumChecker:
@@ -105,25 +93,28 @@ class LateAddendumChecker:
         thread_ts: str,
         ts: str | float,
         scope: str = "thread",
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, tuple[str, ...]]:
         """Reads messages that landed after `ts` and formats them as a transcript.
 
-        Returns (transcript, last message ts), or ("", None) if
+        Returns (transcript, timestamps it answers in full), or ("", ()) if
         there's nothing new — including when the read itself is
         inconclusive. "Don't know" is treated the same as "nothing new".
+        A message with files is in the transcript but not in the timestamps:
+        only its text is read here, so its own turn still has to read the files.
         """
         base_ts = float(ts)
         limit = self._settings.history_max_msgs
         if scope == "channel":
             msgs = self._history.read_history(channel, base_ts, limit)
             if msgs is None:
-                return "", None
+                return "", ()
         else:
             msgs = self._history.read_thread(channel, thread_ts, limit, oldest=base_ts)
 
         lines: list[str] = []
-        latest: str | None = None
-        for m in msgs:
+        absorbed: list[str] = []
+        # Channel history comes newest first, a thread oldest first.
+        for m in sorted(msgs, key=lambda m: float(m.get("ts", 0) or 0)):
             if not self._kind.is_human(m):
                 continue
             mts = float(m.get("ts", 0) or 0)
@@ -137,8 +128,9 @@ class LateAddendumChecker:
             called = self._called.called_in(text)
             head = f"{who} -> {', '.join(called)}" if called else who
             lines.append(f"[{when} {head}]\n{text}")
-            latest = m.get("ts")
-        return "\n\n".join(lines), latest
+            if not m.get("files"):
+                absorbed.append(str(m.get("ts")))
+        return "\n\n".join(lines), tuple(absorbed)
 
 
 def late_addendum_prompt(addendum: str) -> str:

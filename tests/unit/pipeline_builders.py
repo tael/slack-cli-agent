@@ -414,14 +414,14 @@ def fail_response(
 
 class FakeLateAddendum:
 
-    def __init__(self, addendum: str = "", latest: str | None = None) -> None:
+    def __init__(self, addendum: str = "", *absorbed: str) -> None:
         self.addendum = addendum
-        self.latest = latest
+        self.absorbed = absorbed
         self.calls: list[tuple[str, str, str, str]] = []
 
     def check(self, channel: str, thread_ts: str, ts, scope: str = "thread"):
         self.calls.append((channel, thread_ts, str(ts), scope))
-        return self.addendum, self.latest
+        return self.addendum, self.absorbed
 
 
 class FakeQuestionLiveness:

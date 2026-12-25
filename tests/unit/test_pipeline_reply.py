@@ -533,7 +533,7 @@ class TestPreSendReconfirmation:
         )
         ctx = make_ctx()
         pipeline.handle(ctx)
-        assert consumption.consumed_ts(ctx.thread_ts) == 1700000009.0
+        assert consumption.covers(ctx.channel, "1700000009.000000")
 
     def test_if_the_re_execution_fails_the_earlier_response_is_posted_and_no_record_is_left(self) -> None:
         from slack_cli_agent.slack.late_addendum import ThreadConsumption
@@ -547,7 +547,7 @@ class TestPreSendReconfirmation:
         ctx = make_ctx()
         pipeline.handle(ctx)
         assert parts["publisher"].posted[-1]["text"] == "첫 답"
-        assert consumption.consumed_ts(ctx.thread_ts) == 0.0
+        assert not consumption.covers(ctx.channel, "1700000009.000000")
 
 
 class TestClosingAnswer:
