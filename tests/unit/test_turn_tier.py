@@ -80,7 +80,7 @@ class TestGradeNoticeSection:
         assert section.applies_to(ctx)
         text = section.render(ctx)
         assert text.startswith("[이 턴 권한 : 비소유자 턴. 이 턴은 조회만 한다")
-        assert "'수단이 없다'고 쓰지 않는다" in text
+        assert "'수단이 없다'고 답하지 않는다" in text
         assert "'이 턴 권한 밖'" in text
 
     def test_does_not_announce_if_the_grade_is_unknown(self) -> None:
@@ -371,7 +371,7 @@ class TestDelegationTurnNotice:
         assert "작업자에게 조회를 맡겨 답한다" in text
         assert text.count("메인은 Agent 만 부른다") == 1
         assert "붙은 조회 도구로 먼저 찾아" not in text
-        assert "'수단이 없다'고 쓰지 않는다" in text
+        assert "'수단이 없다'고 답하지 않는다" in text
 
     def test_delegation_turn_without_named_tools_still_hands_off(self) -> None:
         text = _render(turn_tier="owner_trusted", delegation=True)
@@ -388,7 +388,7 @@ class TestDelegationTurnNotice:
         assert text == (
             "[이 턴 권한 : 소유자 턴. 이 턴에 붙은 실행 도구는 Write, Edit 이다. "
             "그 밖의 실행은 이 턴 권한 밖이다. "
-            "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다. "
+            "권한 밖인 수단은 '이 턴 권한 밖'이라고 답한다. '수단이 없다'고 답하지 않는다. "
             "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다]"
         )
         assert "Agent 만 부른다" not in text

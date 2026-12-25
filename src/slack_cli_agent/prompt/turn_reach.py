@@ -18,10 +18,10 @@ _READS_ONLY = "파일 쓰기, 쓰기 명령, 외부 쓰기는 이 턴 권한 밖
 #: main_direct_guard refuses every tool but Agent and Task on a delegation turn.
 _AGENT_ONLY = "메인은 Agent 만 부른다"
 #: A single-loop turn (guard/main_direct): the main works itself and hands off only long work.
-_LOOKUPS_DIRECT = "조회는 메인이 직접, 독립 조회는 한 응답에 묶어 부른다"
+_LOOKUPS_DIRECT = "조회는 메인이 직접 하고, 서로 독립인 조회는 한 응답에서 함께 호출한다"
 _WORK_DIRECT = (
-    "명령 몇 번으로 끝나는 쓰기와 실행도 메인이 직접 하고, "
-    "오래 걸리거나 읽을 것이 많은 일은 작업자에게 Agent 로 맡긴다"
+    "몇 번의 명령으로 끝나는 쓰기와 실행도 메인이 직접 한다. "
+    "오래 걸리거나 읽을 것이 많은 일은 Agent 로 작업자에게 맡긴다"
 )
 _HAND_OFF = "메인은 맞는 작업자에게 Agent 로 맡긴다"
 

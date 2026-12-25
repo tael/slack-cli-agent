@@ -366,7 +366,7 @@ class TestAskerSectionBotThreeBranches:
             user_id="U_OWNER", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False,
         ))
         note = AskerSection().render(ctx)
-        assert "소유자 본인" in note
+        assert "지금 말을 건 사람은 소유자다" in note
         # The owner branch also puts the peer-bot notice line in; this only checks that
         # the bot-speaker branch wording is not mixed in.
         assert "사람이 아니라 소유자가 함께 돌리는" not in note
