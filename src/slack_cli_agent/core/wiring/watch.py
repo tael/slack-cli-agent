@@ -130,13 +130,14 @@ class WatchWiring:
 
     def runner(self, hold: Callable[[], bool] | None = None) -> PeriodicRunner:
         # without this runner, watch jobs get registered but never checked.
-        # `hold` skips a tick: a check is an engine turn outside the claim
-        # loop, and one started after an apply request is cut by the restart.
+        # `hold` skips a tick and stops a running one: a check is an engine turn
+        # outside the claim loop, and one started after an apply request is cut
+        # by the restart.
         check = self._app.watch_checker().check_once
 
         def tick() -> None:
             if hold is None or not hold():
-                check()
+                check(hold)
 
         return PeriodicRunner(
             tick,
