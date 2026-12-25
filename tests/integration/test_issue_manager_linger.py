@@ -14,6 +14,7 @@ import issue_linger
 import issue_manager as im
 from issue_manager_support import (
     FakeRepo,
+    Issue,
     World,
     close_on_exit,
     holds,
@@ -64,9 +65,9 @@ def test_a_long_call_before_the_answer_is_not_ended(manager: im.Manager, repo: F
     assert len(marks(issue)) == 1
 
 
-def say_wait(world: World, issue: object, target: int) -> None:
+def say_wait(world: World, issue: Issue, target: int) -> None:
     def comment() -> None:
-        issue.say(f"<!-- sca-wait-issue: #{target} -->\n#{target} 의 결과를 기다린다")  # type: ignore[attr-defined]
+        issue.say(f"<!-- sca-wait-issue: #{target} -->\n#{target} 의 결과를 기다린다")
 
     world.on_exit = comment
 
