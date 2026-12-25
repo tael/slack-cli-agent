@@ -25,7 +25,7 @@ HOOKS_DIR = ".beads/hooks"
 _GIB = 1024**3
 # Room for one run: a venv with an empty cache, the worktree and the pytest temp dirs, with headroom.
 MIN_FREE_BYTES = 2 * _GIB
-# Room for one more run beside others: one run peaked at 2.9GB on a small host.
+# Room for one more run beside others, above the peak of a single run.
 MIN_AVAILABLE_BYTES = 3 * _GIB
 MEMINFO = Path("/proc/meminfo")
 log = logging.getLogger("issue_manager")
