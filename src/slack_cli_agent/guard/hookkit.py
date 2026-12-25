@@ -443,6 +443,26 @@ def strip_heredocs(command: str, runs_body: BodyRule = shell_runs_body) -> str:
     return "".join(kept)
 
 
+def map_heredocs(command: str, transform: Callable[[Sequence[str], str], str]) -> str:
+    """``command`` with each heredoc body replaced by ``transform(head, body)``,
+    where ``head`` is the words before its ``<<``."""
+    heads: list[Sequence[str]] = []
+
+    def record(head: Sequence[str]) -> bool:
+        heads.append(head)
+        return False
+
+    _, bodies, _ = _scan(command, record)
+    mapped: list[str] = []
+    position = 0
+    for head, (a, b) in zip(heads, bodies, strict=False):
+        mapped.append(command[position:a])
+        mapped.append(transform(head, command[a:b]))
+        position = b
+    mapped.append(command[position:])
+    return "".join(mapped)
+
+
 def split_substitutions(command: str) -> tuple[str, list[str]]:
     """``command`` with each command substitution replaced by ``_``, and the
     substituted commands. Splitting the first keeps the words after a

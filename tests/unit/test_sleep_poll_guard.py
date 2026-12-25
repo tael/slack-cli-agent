@@ -123,6 +123,26 @@ class TestSleepPollGuard:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
 
+    @pytest.mark.parametrize("command", [
+        ("python3 - <<'E'\nfrom pathlib import Path\nPath('c.py').write_text('''\nimport time\n"
+         "for _ in range(20):\n    time.sleep(2)\n''')\nE"),
+        "cd ~/x && uv run python - <<'E'\ns = 'for _ in range(20):\\n    time.sleep(2)'\nprint('한글', s)\nE",
+        "python3 <<EOF\n# 주석\nnew = \"\"\"\ntime.sleep(60)\n\"\"\"\nEOF",
+    ])
+    def test_sleep_code_held_in_a_python_string_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
+
+    @pytest.mark.parametrize("command", [
+        "python3 - <<'E'\nimport time\nprint('대기')\nfor _ in range(20):\n    time.sleep(2)\nE",
+        "python3 - <<'E'\nimport time\nwhile not ready('한글'): time.sleep(5)\nE",
+        "python3 - <<'E'\nimport time; x = '긴 대기'; time.sleep(60)\nE",
+        "python3 - <<'E'\nimport os, time\nfor i in range(40):\n    os.wait(); time.sleep(3)\nE",
+    ])
+    def test_python_heredoc_that_really_sleeps_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+
     def test_non_bash_passes(self) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
                              {"tool_name": "Read", "tool_input": {"file_path": "/x"}})

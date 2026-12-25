@@ -22,13 +22,15 @@ Behaviour
   (fewer than POLL_MIN_ITER iterations and within the total above), which is
   a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
-  run by the command, so it is ignored.
+  run by the command, so it is ignored. So is a string literal in a heredoc
+  that Python runs: it is data, such as the text of a file being patched.
 
 Never fails the tool call on its own error.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import sys
@@ -62,6 +64,7 @@ POLL_MIN_ITER = 20
 #: Commands that only write a heredoc body to a file: the loop inside is
 #: not run by this command.
 FILE_WRITERS = frozenset({"cat", "tee"})
+PYTHON_NAME = re.compile(r"python[\d.]*$")
 DETACHED = re.compile(r"\bnohup\b")
 #: Quoted text that is only printed or stored, never run.
 INERT_QUOTED = re.compile(r"""(?:-m|--message|echo|printf)\s+(?:'[^']*'|"[^"]*")""")
@@ -105,7 +108,7 @@ CI_WATCH_REASON = (
 
 
 def is_ci_watch(command: str) -> bool:
-    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    command = INERT_QUOTED.sub("", _run_text(command))
     for match in CI_WATCH.finditer(command):
         rest = command[match.end():].split("\n", 1)[0]
         if not SHELL_BACKGROUND.search(rest.split(";", 1)[0].split("&&", 1)[0]):
@@ -117,10 +120,56 @@ def _runs_heredoc(head: Sequence[str]) -> bool:
     return not any(os.path.basename(word) in FILE_WRITERS for word in head)
 
 
+def _blank_strings(source: str) -> str:
+    """Python ``source`` with every string literal emptied; unchanged if it
+    does not parse. The last line is the heredoc delimiter."""
+    code, newline, delimiter = source.rstrip("\n").rpartition("\n")
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return source
+    # ast columns count UTF-8 bytes.
+    data = code.encode("utf-8")
+    starts = [0]
+    for line in data.split(b"\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    literals = (
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.JoinedStr) or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+    )
+    spans = sorted(
+        (starts[node.lineno - 1] + node.col_offset, starts[(node.end_lineno or 1) - 1] + (node.end_col_offset or 0))
+        for node in literals
+    )
+    kept: list[bytes] = []
+    position = 0
+    for start, end in spans:
+        if start < position:
+            continue
+        kept.extend((data[position:start], b"''"))
+        position = end
+    kept.append(data[position:])
+    return b"".join(kept).decode("utf-8") + newline + delimiter + "\n"
+
+
+def _run_text(command: str) -> str:
+    """``command`` reduced to what it runs: file-writer heredocs dropped,
+    string literals of Python heredocs emptied."""
+
+    def transform(head: Sequence[str], body: str) -> str:
+        if not _runs_heredoc(head):
+            return ""
+        if any(PYTHON_NAME.match(os.path.basename(word)) for word in head):
+            return _blank_strings(body)
+        return body
+
+    return hookkit.map_heredocs(command, transform)
+
+
 def is_long_sleep(command: str) -> bool:
     if DETACHED.search(command):
         return False
-    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    command = INERT_QUOTED.sub("", _run_text(command))
     for match in SHELL_SLEEP.finditer(command):
         if float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= LONG_SLEEP_SECONDS:
             return True
@@ -158,7 +207,7 @@ def _python_loop_waits(command: str) -> list[float]:
 
 
 def is_long_counted_wait(command: str) -> bool:
-    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    command = INERT_QUOTED.sub("", _run_text(command))
     command = NOHUP_COMMAND.sub("", command)
     waits = _python_loop_waits(command)
     for spec, body in SHELL_COUNTED_LOOP.findall(command):
@@ -172,7 +221,7 @@ def is_sleep_poll(command: str) -> bool:
         return True
     if DETACHED.search(command):
         return False
-    command = hookkit.strip_heredocs(command, _runs_heredoc)
+    command = _run_text(command)
     if SHELL_WAIT_LOOP.search(command):
         return True
     for match in SHELL_SEQ_LOOP.finditer(command):
