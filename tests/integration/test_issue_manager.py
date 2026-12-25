@@ -233,6 +233,11 @@ def test_third_failure_blocks_with_an_action_line(manager: im.Manager, repo: Fak
     assert "status:blocked" not in issue.labels and len(marks(issue)) == 2
     manager.round()
     assert "status:blocked" in issue.labels and holds(issue) == "" and world.runs() == 3
+    bodies = [c["body"] for c in issue.comments]
+    diag = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-diagnosis:"))
+    block = next(i for i, b in enumerate(bodies) if b.startswith("<!-- sca-attempt-block:"))
+    assert diag < block and "이슈 매니저 진단: 방법 오류" in bodies[diag] and "근거:" in bodies[diag]
+    assert "실패 기록 3건" in bodies[diag] and "연결 PR 0건" in bodies[diag]
     node = {"body": issue.body, "authorAssociation": "OWNER", "comments": {"nodes": [
         {"body": c["body"], "authorAssociation": c["author_association"]} for c in issue.comments]}}
     assert owner_report.action_line(node).startswith("이슈 매니저 자동 처리 3회 실패 →")
@@ -243,6 +248,34 @@ def test_third_failure_blocks_with_an_action_line(manager: im.Manager, repo: Fak
     issue.labels.discard("status:blocked")
     manager.round()
     assert "status:blocked" not in issue.labels
+
+
+def test_diagnosis_reads_linked_prs(manager: im.Manager, repo: FakeRepo) -> None:
+    issue = repo.add(1)
+    repo.prs = [{
+        "number": 7, "state": "MERGED", "body": "Refs #1", "headRefName": "x",
+        "isCrossRepository": False, "statusCheckRollup": [], "autoMergeRequest": None, "mergeable": "UNKNOWN",
+    }]
+    for _ in range(3):
+        manager.round()
+    [diag] = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
+    assert "성공 기준 충족 가능" in diag and "#7" in diag and "연결 PR 1건" in diag
+
+
+def test_block_survives_failed_pr_lookup(
+    manager: im.Manager, repo: FakeRepo, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issue = repo.add(1)
+
+    def broken() -> list[dict[str, Any]]:
+        raise issue_claim.GhFailed("pr list")
+
+    monkeypatch.setattr(manager, "_linked_prs", broken)
+    for _ in range(3):
+        manager.round()
+    assert "status:blocked" in issue.labels
+    [diag] = [c["body"] for c in issue.comments if c["body"].startswith("<!-- sca-attempt-diagnosis:")]
+    assert "연결 PR 0건" in diag
 
 
 @pytest.mark.parametrize(
