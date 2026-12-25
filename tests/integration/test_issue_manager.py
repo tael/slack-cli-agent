@@ -253,7 +253,7 @@ def _backoffs(issue: Issue) -> list[str]:
 
 
 def _waits(issue: Issue) -> list[int]:
-    return [int(re.search(r"sca-wait: (\d+)", b)[1]) for b in _backoffs(issue)]  # type: ignore[index]
+    return [int(n) for b in _backoffs(issue) for n in re.findall(r"sca-wait: (\d+)", b)]
 
 
 def _fail_through(manager: im.Manager, issue: Issue, world: World, rounds: int) -> None:
