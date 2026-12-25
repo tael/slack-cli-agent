@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from test_engine import SETTINGS, FakeCompleted, pass_policy, profile_with, request
 
 from slack_cli_agent.engine.claude import ClaudeEngine
@@ -17,6 +18,8 @@ from slack_cli_agent.engine.gemini import GeminiEngine
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
 from slack_cli_agent.engine.switcher import EngineSwitcher
 from slack_cli_agent.session.manager import NO_RETRY_REASONS
+
+pytestmark = pytest.mark.usefixtures("isolated_workdir")
 
 QUOTA = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "gemini_quota_exhausted.json").read_text(

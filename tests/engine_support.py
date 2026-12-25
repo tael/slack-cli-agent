@@ -1,11 +1,29 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.tool_selection import ToolSelection
+
+_workdirs: list[Path] = []
+
+
+@pytest.fixture
+def isolated_workdir(tmp_path: Path) -> Iterator[None]:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    _workdirs.append(workdir)
+    yield
+    _workdirs.pop()
+
+
+def default_workdir() -> Path:
+    return _workdirs[-1] if _workdirs else Path("/nonexistent/work")
 
 
 def named(engine_class: type[Any], name: str, **attrs: Any) -> Any:

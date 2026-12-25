@@ -90,13 +90,14 @@ class TestTransportPath:
         transport = FakeTransport(stdout="전송 답변")
         engine = TransportEngine(claude_profile(tmp_path), SETTINGS, transport=transport)
         runner = EngineRunner(SETTINGS, subprocess_runner=_subprocess_double(calls), environment_policy=pass_policy())
-        response = runner.run(engine, request(), timeout_sec=123.0)
+        req = request()
+        response = runner.run(engine, req, timeout_sec=123.0)
         assert calls == []
         assert response.body == "전송 답변"
         assert response.engine == "claude"
         call = transport.calls[0]
         assert call["cmd"] == ["fake-bin", "안녕"]
-        assert call["cwd"] == "/tmp/work"
+        assert call["cwd"] == str(req.workdir)
         assert call["timeout"] == 123.0
         assert "TURN_DEADLINE" in call["env"]
 

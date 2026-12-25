@@ -398,7 +398,7 @@ def _profile(tmp_path: Path) -> Profile:
     )
 
 
-def _request() -> EngineRequest:
+def _request(workdir: Path) -> EngineRequest:
     return EngineRequest(
         prompt="안녕",
         system_prompt="",
@@ -406,7 +406,7 @@ def _request() -> EngineRequest:
         resume=False,
         model="claude-sonnet-5",
         effort="medium",
-        workdir=Path("/tmp/work"),
+        workdir=workdir,
         readable_dirs=(),
         trust_level=TrustLevel.GENERAL,
     )
@@ -442,7 +442,7 @@ class TestEngineProbeTimeout:
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess)
         fallback = FallbackEngine(primary, secondary, switcher, runner)
 
-        fallback.run(_request())
+        fallback.run(_request(tmp_path))
 
         assert len(seen_timeouts) == 3
         assert seen_timeouts[0] == SETTINGS.request_timeout_sec
