@@ -86,6 +86,11 @@ class FakeRepo:
         if cmd[:2] == ["issue", "close"]:
             self.issues[int(cmd[2])].state = "closed"
             return ""
+        if cmd[:2] == ["issue", "create"]:
+            number = max(self.issues, default=0) + 1
+            labels = [cmd[i + 1] for i, c in enumerate(cmd) if c == "--label"]
+            self.add(number, *labels, body=cmd[cmd.index("--body") + 1])
+            return f"https://github.com/o/r/issues/{number}\n"
         if cmd[:2] == ["label", "create"]:
             for issue in self.issues.values():
                 issue.repo_labels.add(cmd[2])
