@@ -128,3 +128,45 @@ def test_state_dir_value_is_used_when_env_is_set(tmp_path: Path) -> None:
     data = {"tool_name": "Read", "tool_input": {"file_path": f"{state}/credentials.json"}}
     assert credential_read_guard.check(hookkit.Call(data, {"SCA_STATE_DIR": state})) is not None
     assert _bash("ls", {}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "grep -exoxb /srv/bot-state/.slack_bot_token",
+    "grep -e xoxb /srv/bot-state/.slack_bot_token",
+    "grep --regexp=xoxb /srv/bot-state/.slack_bot_token",
+    "grep -f /srv/bot-state/.slack_bot_token /tmp/target",
+    "grep --file=/srv/bot-state/.slack_bot_token /tmp/target",
+    "cp -t /tmp /srv/bot-state/credentials.json",
+    "cp --target-directory=/tmp /srv/bot-state/credentials.json",
+    "grep -r xoxb /srv/bot-state",
+    "grep -rn xoxb /srv/bot-state/",
+    "rg xoxb /srv/bot-state",
+    "rg xoxb /srv",
+    "cat /srv/bot-state/.slack_bot*",
+    "cat $SCA_STATE_DIR/.slack_*",
+    "cat /srv/bot-state/*",
+])
+def test_option_forms_globs_and_dir_searches_are_denied(command: str) -> None:
+    assert _bash(command) is not None
+
+
+@pytest.mark.parametrize("command", [
+    "grep -r xoxb /srv/bot-state/logs",
+    "rg xoxb /srv/other",
+    "grep -e foo README.md",
+    "cat /srv/bot-state/*.log",
+    "cat /srv/bot-state/logs/*",
+    "cp -t /tmp README.md",
+    "cat /srv/bot-state",
+])
+def test_unrelated_searches_pass(command: str) -> None:
+    assert _bash(command) is None
+
+
+def test_grep_tool_on_state_dir_is_denied_unless_glob_skips_secrets() -> None:
+    assert _tool("Grep", path=_STATE, pattern="x") is not None
+    assert _tool("Grep", path="/srv", pattern="x") is not None
+    assert _tool("Grep", path=_STATE, pattern="x", glob="*.json") is not None
+    assert _tool("Grep", path=_STATE, pattern="x", glob="*.log") is None
+    assert _tool("Grep", path=f"{_STATE}/logs", pattern="x") is None
+    assert _tool("Grep", path="/srv/other", pattern="x") is None
