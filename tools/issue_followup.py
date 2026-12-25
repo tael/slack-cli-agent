@@ -8,6 +8,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from owner_report import OWNER_ACTION
+
 RESET_MARK = "<!-- sca-attempt-reset: "
 RETRY_MARK = "<!-- sca-attempt-retry: "
 BLOCK_MARK = "<!-- sca-attempt-block: "
@@ -18,6 +20,16 @@ _WAIT = re.compile(r"<!-- sca-wait: (\d+) -->")
 _DEFECT_KEY = re.compile(r"<!-- sca-defect: ([0-9a-f]{12}) -->")
 _DEFER_MARK = re.compile(r"<!-- sca-defer: #(\d+) -->")
 PRIORITIES = ("P1", "P2")
+
+
+def blocked_by_failures(bodies: list[str]) -> bool:
+    """The latest word on a blocked issue is the failure-count block, with no owner request after it."""
+    for body in reversed(bodies):
+        if body.startswith(BLOCK_MARK):
+            return True
+        if any(text.strip() for text in OWNER_ACTION.findall(body)):
+            return False
+    return False
 
 
 def closing_comment(sid: str, ground: str) -> str:
@@ -72,9 +84,6 @@ def defer_comment(sid: str, found: int, ground: str) -> str:
 def deferred_to(bodies: list[str]) -> int:
     asked = [int(m[1]) for b in bodies if (m := _DEFER_MARK.search(b))]
     return asked[-1] if asked else 0
-
-
-
 
 
 def backoff_wait(bodies: list[str]) -> int:

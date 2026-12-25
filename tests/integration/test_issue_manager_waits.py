@@ -177,8 +177,8 @@ GAVE_UP = f"{im._BLOCK_MARK}im-box -->\n소유자 조치: 이슈 매니저 자�
 
 @pytest.mark.parametrize(("comments", "author", "stalled"), [
     ([ASKED], "OWNER", False),
-    ([GAVE_UP], "OWNER", True),
-    ([ASKED, GAVE_UP], "OWNER", True),
+    ([GAVE_UP], "OWNER", False),
+    ([ASKED, GAVE_UP], "OWNER", False),
     ([GAVE_UP, ASKED], "OWNER", False),
     ([ASKED], "NONE", True),
     ([], "OWNER", True),
