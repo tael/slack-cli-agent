@@ -414,10 +414,17 @@ class Worker:
             since_beat += slice_sec
             if since_beat >= interval:
                 since_beat = 0.0
-                self._queue.heartbeat(job_id, lease)
+                self._beat(job_id, lease)
             if not cancel.cancelled and self._stop_requested(job_id, lease):
                 log.info("사용자 중단 요청에 이 턴의 엔진을 종료한다 : 작업 %d", job_id)
                 cancel.cancel()
+
+    def _beat(self, job_id: int, lease: str) -> None:
+        """A failed write waits for the next interval; the thread also serves user stops."""
+        try:
+            self._queue.heartbeat(job_id, lease)
+        except sqlite3.Error:
+            log.warning("생존 표시 저장 실패 : 작업 %d", job_id, exc_info=True)
 
     def _stop_requested(self, job_id: int, lease: str) -> bool:
         try:
