@@ -184,7 +184,14 @@ done
 test_status=0
 if [ "${#selected[@]}" -gt 0 ]; then
   count=${#selected[@]}
-  workers=${SCA_PYTEST_WORKERS:-$(( count < 3 ? count : 3 ))}
+  workers=${SCA_PYTEST_WORKERS:-}
+  if [ -z "$workers" ]; then
+    workers=$(( count < 3 ? count : 3 ))
+    if [ -n "${SCA_CONCURRENT_RUNS:-}" ]; then
+      share=$("$python" "$tmp/tools/pytest_workers.py")
+      workers=$(( workers < share ? workers : share ))
+    fi
+  fi
   [ "$workers" -gt 1 ] || workers=0
   (
     cd "$tmp"
