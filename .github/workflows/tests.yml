@@ -137,12 +137,37 @@ jobs:
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' >/dev/null
 
+  # Decides whether macos has to run (tools/macos_scope.py): only when a file it
+  # depends on changed since the last main commit whose macos job succeeded. A skipped
+  # macos job ends as success and asks for no runner.
+  macos-scope:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: python3 tools/macos_scope.py "$SHA"
+
   # Not a required check: a macOS runner queue wait must not block a pull request.
   # It runs the modules the ubuntu unit job skips (plutil, /Users/Shared).
-  # It runs on main pushes only. A job in progress runs to the end; a pending job is
-  # replaced by the newer push's job, so only the latest one waits.
+  # It runs on main pushes whose scope job says so. A job in progress runs to the end; a
+  # pending job is replaced by the newer push's job, so only the latest one waits.
   macos:
-    if: github.event_name == 'push'
+    needs: macos-scope
+    if: github.event_name == 'push' && needs.macos-scope.outputs.run == 'true'
     concurrency:
       group: macos-ci
       cancel-in-progress: false
