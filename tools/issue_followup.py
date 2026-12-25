@@ -5,11 +5,16 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 RESET_MARK = "<!-- sca-attempt-reset: "
 RETRY_MARK = "<!-- sca-attempt-retry: "
 BLOCK_MARK = "<!-- sca-attempt-block: "
+BACKOFF_MARK = "<!-- sca-attempt-backoff: "
+BACKOFF_BASE_SEC = 1800
+BACKOFF_MAX_SEC = 24 * 3600
+_WAIT = re.compile(r"<!-- sca-wait: (\d+) -->")
 _DEFECT_KEY = re.compile(r"<!-- sca-defect: ([0-9a-f]{12}) -->")
 _DEFER_MARK = re.compile(r"<!-- sca-defer: #(\d+) -->")
 PRIORITIES = ("P1", "P2")
@@ -70,3 +75,28 @@ def deferred_to(bodies: list[str]) -> int:
 
 
 
+
+
+def backoff_wait(bodies: list[str]) -> int:
+    """Seconds to wait after the next failed round: doubles with every backoff already posted, up to a day."""
+    posted = sum(1 for b in bodies if b.startswith(BACKOFF_MARK))
+    return min(BACKOFF_BASE_SEC * 2**posted, BACKOFF_MAX_SEC)
+
+
+def backoff_comment(sid: str, seconds: int, ground: str) -> str:
+    return (
+        f"{BACKOFF_MARK}{sid} -->\n<!-- sca-wait: {seconds} -->\n"
+        f"진단 뒤에도 실패해 {seconds // 60}분 뒤에 다시 시도한다. 다른 이슈는 계속 처리한다. 근거: {ground}"
+    )
+
+
+def retry_at(comments: list[dict[str, Any]]) -> float:
+    """Epoch when the latest backoff ends; 0 when the latest word is not a backoff."""
+    for comment in reversed(comments):
+        body = comment["body"] or ""
+        if body.startswith(BACKOFF_MARK) and (found := _WAIT.search(body)):
+            start = datetime.fromisoformat(comment["created_at"])
+            return start.timestamp() + int(found[1])
+        if body.startswith("<!-- sca-attempt-"):
+            return 0.0
+    return 0.0
