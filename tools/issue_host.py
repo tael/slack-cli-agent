@@ -166,6 +166,15 @@ class GitWorkspace:
             log.warning("이슈 #%s 워크트리를 원격 브랜치로 앞당기지 못했다. 로컬 상태를 그대로 쓴다", number)
         return path
 
+    def _adds_nothing(self, path: Path) -> bool:
+        """True when the branch changes files and merging it would leave main as it is, whatever the commit ids."""
+        main = "refs/remotes/origin/main"
+        if self._git(path, "diff", "--quiet", f"{main}...HEAD").returncode != 1:
+            return False
+        merged = self._git(path, "merge-tree", "--write-tree", main, "HEAD")
+        tree = self._git(path, "rev-parse", f"{main}^{{tree}}").stdout
+        return merged.returncode == 0 and merged.stdout == tree
+
     def _keep_reason(self, path: Path) -> str:
         """Why the worktree still holds work that is on neither main nor the remote; empty when it holds none."""
         if self._git(path, "status", "--porcelain").stdout.strip():
@@ -174,7 +183,7 @@ class GitWorkspace:
         main = self._git(path, "cherry", "refs/remotes/origin/main", "HEAD")
         if main.returncode:
             return "main 과 비교하지 못했다"
-        if not any(line.startswith("+") for line in main.stdout.splitlines()):
+        if not any(line.startswith("+") for line in main.stdout.splitlines()) or self._adds_nothing(path):
             return ""
         remote = f"refs/remotes/origin/{branch}"
         if self._has(remote) and self._git(path, "merge-base", "--is-ancestor", "HEAD", remote).returncode == 0:
