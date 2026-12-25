@@ -4,7 +4,8 @@ Every page is in ascending order and opens with the parent, which does not
 count toward `limit`. Without `oldest` the first page holds the newest replies
 and the cursor walks back; with `oldest` the first page starts right after that
 bound and the cursor walks forward. `oldest` is exclusive unless `inclusive` is
-set, and an `oldest` with more than 6 decimals reads back empty.
+set, and an `oldest` with more than 6 decimals reads back empty. Following a
+cursor together with `oldest` loses one reply at every page boundary.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ class ThreadRepliesClient:
         replies = self._replies(kwargs["ts"], kwargs.get("oldest"), bool(kwargs.get("inclusive")))
         served = int(kwargs.get("cursor") or 0)
         limit = int(kwargs.get("limit") or 1000)
+        if served and kwargs.get("oldest") is not None:
+            served += 1
         end = served + limit
         if kwargs.get("oldest") is None:
             page = parent + replies[max(0, len(replies) - end):len(replies) - served]
