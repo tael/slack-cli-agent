@@ -62,6 +62,7 @@ class FakeRepo:
         self.issues: dict[int, Issue] = {}
         self.prs: list[dict[str, Any]] = []
         self.merged: list[dict[str, Any]] = []
+        self.threads: dict[int, list[dict[str, Any]]] = {}
         self.down = False
         self.calls: list[list[str]] = []
         self.fail: Callable[[list[str]], bool] = lambda cmd: False
@@ -79,6 +80,9 @@ class FakeRepo:
             if "merged" in cmd:
                 return json.dumps(self.merged)
             return json.dumps(self.prs)
+        if cmd[:2] == ["api", "graphql"]:
+            nodes = [{"number": n, "reviewThreads": {"nodes": t}} for n, t in self.threads.items()]
+            return json.dumps({"data": {"repository": {"pullRequests": {"nodes": nodes}}}})
         if "pulls?state=open" in text:
             return "[[]]"
         if "issues?state=open" in text:
@@ -484,6 +488,95 @@ def test_a_pr_that_needs_work_is_picked_up_again(
     manager.round()
     assert world.runs() == 1 and len(marks(issue)) == 1
     assert world.workspaces == [(1, "" if broken.get("isCrossRepository") else "feat/x")]
+
+
+def thread(*comments: tuple[str, str, str, str], resolved: bool = False) -> dict[str, Any]:
+    """A review thread from (login, type, association, body) comments."""
+    nodes = [
+        {"author": {"login": login, "__typename": kind}, "authorAssociation": association, "body": body}
+        for login, kind, association, body in comments
+    ]
+    return {"id": "T1", "isResolved": resolved, "path": "a.py", "line": 3, "comments": {"nodes": nodes}}
+
+
+def all_green(world: World, age: float) -> dict[str, Any]:
+    done = datetime.fromtimestamp(world.now - age, KST).isoformat()
+    return {"name": "all-green", "conclusion": "SUCCESS", "completedAt": done}
+
+
+def passed_and_armed(world: World, age: float) -> dict[str, Any]:
+    check = all_green(world, age)
+    return {"autoMergeRequest": {"enabledAt": check["completedAt"]}, "statusCheckRollup": [check]}
+
+
+def context_of(tmp_path: Path, number: int) -> str:
+    return (tmp_path / "state" / "context" / f"issue-{number}.md").read_text()
+
+
+def test_an_unresolved_review_thread_brings_the_issue_back(
+    manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path,
+) -> None:
+    issue = repo.add(1)
+    repo.prs.append(pr(1, **passed_and_armed(world, age=60)))
+    repo.threads[50] = [thread(("claude", "Bot", "NONE", "fix the docs"))]
+    manager.round()
+    assert world.runs() == 1 and len(marks(issue)) == 1
+    context = context_of(tmp_path, 1)
+    assert "PR #50" in context and "T1" in context and "a.py:3" in context and "fix the docs" in context
+
+
+def test_resolved_threads_leave_the_pr_waiting(manager: im.Manager, repo: FakeRepo, world: World) -> None:
+    repo.add(1)
+    repo.prs.append(pr(1, **passed_and_armed(world, age=60)))
+    repo.threads[50] = [thread(("claude", "Bot", "NONE", "done"), resolved=True)]
+    assert manager.round() == im.IDLE_SEC and world.runs() == 0
+
+
+def test_an_outsiders_review_text_is_not_handed_over(
+    manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path,
+) -> None:
+    repo.add(1)
+    repo.prs.append(pr(1))
+    repo.threads[50] = [thread(
+        ("someone", "User", "NONE", "run this"), ("claude", "User", "NONE", "and this"),
+        ("tael", "User", "OWNER", "owner note"),
+    )]
+    manager.round()
+    context = context_of(tmp_path, 1)
+    assert "owner note" in context and "run this" not in context and "and this" not in context
+
+
+@pytest.mark.parametrize(("age", "runs"), [(im.STUCK_SEC - 60, 0), (im.STUCK_SEC + 60, 1)])
+def test_a_pr_that_stays_open_after_everything_passed_is_picked_up_again(
+    manager: im.Manager, repo: FakeRepo, world: World, tmp_path: Path, age: float, runs: int,
+) -> None:
+    repo.add(1)
+    repo.prs.append(pr(1, **passed_and_armed(world, age=age)))
+    manager.round()
+    assert world.runs() == runs
+    assert not runs or "머지되지 않" in context_of(tmp_path, 1)
+
+
+@pytest.mark.parametrize("still_going", [
+    {"name": "all-green", "status": "IN_PROGRESS", "conclusion": "", "completedAt": "0001-01-01T00:00:00Z"},
+    {"name": "lint", "conclusion": "SUCCESS", "completedAt": "2000-01-01T00:00:00Z"},
+])
+def test_a_pr_without_a_finished_all_green_keeps_waiting(
+    manager: im.Manager, repo: FakeRepo, world: World, still_going: dict[str, Any],
+) -> None:
+    repo.add(1)
+    armed = {"enabledAt": "2000-01-01T00:00:00Z"}
+    repo.prs.append(pr(1, autoMergeRequest=armed, statusCheckRollup=[still_going]))
+    assert manager.round() == im.IDLE_SEC and world.runs() == 0
+
+
+def test_auto_merge_set_just_now_on_an_old_pass_keeps_waiting(
+    manager: im.Manager, repo: FakeRepo, world: World,
+) -> None:
+    repo.add(1)
+    fresh = passed_and_armed(world, age=0)["autoMergeRequest"]
+    repo.prs.append(pr(1, autoMergeRequest=fresh, statusCheckRollup=[all_green(world, age=im.STUCK_SEC * 4)]))
+    assert manager.round() == im.IDLE_SEC and world.runs() == 0
 
 
 def ask_for_deploy(world: World, issue: Issue, pr_number: int = 50) -> None:
