@@ -179,8 +179,8 @@ class CatchupService:
         self._now = now
         self._started_at = started_at if started_at is not None else now()
         self._pending_store = pending_store or MemoryPendingChannelStore()
-        # channel -> (first-failure time, attempt count)
-        self._pending: dict[str, tuple[float, int]] = self._pending_store.load()
+        # channel -> (first-failure time, attempt count, last-check time)
+        self._pending: dict[str, tuple[float, int, float]] = self._pending_store.load()
         self._kind = MessageKind()
         # The default treats nobody as a bot, which keeps the older behavior
         # for a caller that doesn't wire it.
@@ -379,6 +379,27 @@ class CatchupService:
         missed.sort(key=lambda c: float(c.ts))
         return Outcome.found(missed), undecided
 
+    def _scan_isolated(
+        self, channel: str, window: float
+    ) -> tuple[Outcome[list[RequestContext]], int] | None:
+        """Scans one channel so its read failure never reaches the others.
+
+        Returns None for a channel the bot cannot see; there is nothing to
+        retry there. Any other failure is reported as unknown, which keeps the
+        channel on the retry list.
+        """
+        try:
+            return self._scan(channel, window)
+        except Exception as exc:  # noqa: BLE001 - one channel's failure stays with it
+            code = _slack_error_code(exc)
+            if code in _UNREADABLE_CHANNEL_ERRORS:
+                if channel not in self._unreadable_logged:
+                    self._unreadable_logged.add(channel)
+                    log.warning("catchup 건너뜀 : %s 을 읽을 수 없다 (%s)", channel, code)
+                return None
+            log.warning("catchup 기록 조회 실패 : %s (%s), 재시도로 넘긴다", channel, code or exc)
+            return Outcome.unknown("기록 조회 중 예외"), 0
+
     def sweep(self, channels: list[str], window: float) -> CatchupReport:
         """Finds missed requests across all registered channels."""
         missed: list[RequestContext] = []
@@ -386,20 +407,10 @@ class CatchupService:
         unchecked: list[str] = []
 
         for channel in channels:
-            # A read failure belongs to its channel. Raised out of here it ended
-            # the round for every channel, every round.
-            try:
-                outcome, undecided = self._scan(channel, window)
-            except Exception as exc:  # noqa: BLE001 - one channel's failure stays with it
-                code = _slack_error_code(exc)
-                if code in _UNREADABLE_CHANNEL_ERRORS:
-                    if channel not in self._unreadable_logged:
-                        self._unreadable_logged.add(channel)
-                        log.warning("catchup 건너뜀 : %s 을 읽을 수 없다 (%s)", channel, code)
-                    continue
-                log.warning("catchup 기록 조회 실패 : %s (%s), 재시도로 넘긴다", channel, code or exc)
-                unchecked.append(channel)
+            scanned = self._scan_isolated(channel, window)
+            if scanned is None:
                 continue
+            outcome, undecided = scanned
             if outcome.is_unknown:
                 unchecked.append(channel)
                 continue
@@ -478,13 +489,17 @@ class CatchupService:
         now = self._now()
         due = [
             (ch, first, tries)
-            for ch, (first, tries) in self._pending.items()
-            if now - first >= CATCHUP_RETRY_BACKOFF[min(tries - 1, len(CATCHUP_RETRY_BACKOFF) - 1)]
+            for ch, (first, tries, last) in self._pending.items()
+            if now - last >= CATCHUP_RETRY_BACKOFF[min(tries - 1, len(CATCHUP_RETRY_BACKOFF) - 1)]
         ]
 
         statuses: list[RetryStatus] = []
         for ch, first, _tries in due:
-            outcome, undecided = self._scan(ch, self._settings.catchup_window_sec)
+            scanned = self._scan_isolated(ch, self._settings.catchup_window_sec)
+            if scanned is None:
+                self._drop_pending(ch)
+                continue
+            outcome, undecided = scanned
             if outcome.is_unknown or undecided:
                 # Missed mentions in the readable threads are recovered now,
                 # not held back until the unreadable one clears or alerts.
@@ -526,9 +541,9 @@ class CatchupService:
     def _queue_retry(self, channels: list[str]) -> None:
         now = self._now()
         for ch in channels:
-            first, tries = self._pending.get(ch, (now, 0))
-            self._pending[ch] = (first, tries + 1)
-            self._pending_store.save(ch, first, tries + 1)
+            first, tries, _last = self._pending.get(ch, (now, 0, now))
+            self._pending[ch] = (first, tries + 1, now)
+            self._pending_store.save(ch, first, tries + 1, now)
 
     def _drop_pending(self, channel: str) -> None:
         self._pending.pop(channel, None)
