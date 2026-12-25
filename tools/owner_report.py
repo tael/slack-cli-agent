@@ -46,7 +46,8 @@ _ETA = re.compile(r"\bETA[ \t:*]*(\d{1,2}:\d{2}(?:[ \t]*(?:→|->)[ \t]*\d{1,2}:
 
 # First line of the comment tools/issue_triage.py leaves on what it looked over; the second is the result.
 TRIAGE_MARK = re.compile(
-    r"<!-- sca-triage: (?P<sid>[A-Za-z0-9._-]{4,64}) (?P<key>issue|[0-9a-f]{40}) (?P<state>open|plan|done|split) -->"
+    r"<!-- sca-triage: (?P<sid>[A-Za-z0-9._-]{4,64}) (?P<key>issue|[0-9a-f]{40}) "
+    r"(?P<state>open|plan|done|split|ci|hold|moved) -->"
 )
 _TRIAGE_RESULT = "점검 결과: "
 

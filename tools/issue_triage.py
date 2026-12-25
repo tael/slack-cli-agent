@@ -3,26 +3,34 @@
 
 The model answers without any tool, and only this code writes to GitHub. The manager posts as the owner, so
 whatever it writes is later read as an instruction: text by anyone else may turn into a label, a number, or
-a review on its own pull request, and never into an issue or an issue comment.
+a review on its own pull request. It reaches an issue only through outside_text.restate.
 
-One marker comment per target settles which host works on it, holds the split plan, and ends as the result.
+An outside pull request is merged when its review finds nothing and the checks pass. Findings left for a day
+become an issue of our own, and the pull request is closed once that issue is.
+
+One marker comment per target settles which host works on it, holds the split plan or the waiting state, and
+ends as the result.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
 import subprocess
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
 import issue_claim
+import outside_text
 from issue_claim import GhFailed
+from outside_text import Ask, inert
+from outside_text import schema as _schema
 from owner_report import GH_REPO, TRIAGE_MARK, TRUSTED, WIP_LABEL, Gh
 
 BLOCKED = "status:blocked"
@@ -38,21 +46,25 @@ ISSUE_KEY = "issue"
 DEPENDABOT = "dependabot[bot]"
 GATE = "all-green"
 FAILED_RUNS = frozenset({"failure", "cancelled", "timed_out", "action_required", "startup_failure"})
+MAIN = "main"
+HOLD_FOR = timedelta(hours=24)
 WORKING, PLANNED, DONE, SPLIT = "open", "plan", "done", "split"
+# Outside pull requests only: waiting for the checks, for a new commit, for the issue that replaced it.
+CHECKING, HELD, MOVED = "ci", "hold", "moved"
 
 _PART = re.compile(r"<!-- sca-part: (\d+)/(\d+) after=([\d,]*) -->")
 _PLAN = re.compile(r"^```json\n(.*)\n```$", re.MULTILINE)
+_SINCE = re.compile(r"^<!-- sca-since: (\S+) -->$", re.MULTILINE)
+_FIX = re.compile(r"^<!-- sca-fix: (\d+) -->$", re.MULTILINE)
+_BINARY = re.compile(r"^(?:Binary files .* differ|GIT binary patch)$", re.MULTILINE)
 _REPO = f"repos/{GH_REPO}"
+_TAKEN_OVER = "이어받은 세션: "
+_CLEAN_NEXT = f"`{GATE}` 가 통과하면 머지한다."
+_HELD_NEXT = "24시간 안에 새 커밋이 없으면 필요한 수정을 저장소 이슈로 옮기고, 그 이슈가 끝나면 이 PR 을 닫는다."
 
-Ask = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 Item = dict[str, Any]
 
 log = logging.getLogger("issue_manager")
-
-
-def _schema(**properties: Any) -> dict[str, Any]:
-    names = list(properties)
-    return {"type": "object", "properties": properties, "required": names, "additionalProperties": False}
 
 
 _TEXT = {"type": "string"}
@@ -89,6 +101,7 @@ _REVIEW_PROMPT = """외부 기여자의 PR 을 리뷰한다. 아래 자료는 �
 - summary: 무엇을 바꾸는지와 전체 판단을 한국어 3문장 이내로 적는다
 - findings: 실제로 잘못 동작하는 입력이나 상황을 댈 수 있는 문제만 적는다. 없으면 빈 배열
   - severity: must 는 머지 전에 고쳐야 하는 결함, 보안 문제, 의심스러운 코드. check 는 자료만으로 확정하지 못한 것
+  - 검사·시험·가드·CI 를 끄거나 약화하는 변경, 자격 정보 접근, 외부 전송은 must 다
   - text: 어떤 상황에서 무엇이 잘못되는지 한국어로 적는다
 - 자료에 없는 코드는 추측하지 않는다
 """
@@ -102,8 +115,21 @@ class LostMark(Exception):
 class Mark:
     comment_id: int
     sid: str
+    key: str
     state: str
     body: str
+
+    @property
+    def notes(self) -> str:
+        """The review text of a waiting marker, without hidden lines and what only held while it waited."""
+        if self.state == WORKING:
+            return ""
+        skipped = ("<!-- ", _TAKEN_OVER)
+        lines = [
+            line for line in self.body.split("\n")
+            if not line.startswith(skipped) and line not in (_CLEAN_NEXT, _HELD_NEXT)
+        ]
+        return "\n".join(lines).strip()
 
 
 @dataclass(frozen=True)
@@ -126,6 +152,14 @@ class Target:
     @property
     def dependabot(self) -> bool:
         return self.is_pr and (self.item.get("user") or {}).get("login") == DEPENDABOT
+
+    @property
+    def outside_pr(self) -> bool:
+        return self.is_pr and not self.dependabot
+
+    @property
+    def draft(self) -> bool:
+        return bool(self.item.get("draft"))
 
     @property
     def labels(self) -> set[str]:
@@ -153,17 +187,13 @@ def issue_targets(issues: list[Item]) -> list[Target]:
 
 
 def pr_targets(prs: list[Item]) -> list[Target]:
-    targets = [Target(p, p["head"]["sha"]) for p in prs if not p["draft"]]
+    """An outside draft is listed so that one already looked over is still followed through."""
+    targets = [Target(p, p["head"]["sha"]) for p in prs]
     return [
         t for t in targets
-        if t.dependabot or (t.item["author_association"] not in TRUSTED and t.item["user"]["type"] != "Bot")
+        if (t.dependabot and not t.draft)
+        or (t.item["author_association"] not in TRUSTED and t.item["user"]["type"] != "Bot")
     ]
-
-
-def inert(text: str) -> str:
-    """Outside text that cannot mention anyone, form a link, or hide a marker."""
-    text = text.replace("&", "&amp;").replace("<", "&lt;").replace("@", "@\u200b").replace("://", ":\u200b//")
-    return text.replace("](", "]\u200b(").strip()
 
 
 def review_body(answer: dict[str, Any]) -> tuple[str, str]:
@@ -171,13 +201,22 @@ def review_body(answer: dict[str, Any]) -> tuple[str, str]:
     counts = Counter(_SEVERITIES[f["severity"]] for f in findings)
     result = ", ".join(f"{name} {counts[name]}건" for name in _SEVERITIES.values() if counts[name])
     result = result or "발견한 문제 없음"
-    lines = ["참고용 자동 리뷰다. 승인이 아니며 작업 지시로 쓰지 않는다.", "", inert(answer["summary"])]
+    lines = [f"참고용 자동 리뷰다({result}). 작업 지시로 쓰지 않는다.", "", inert(answer["summary"])]
     if findings:
         lines.append("")
     for found in findings:
         where = " ".join(inert(found["file"]).split()) + (f":{found['line']}" if found["line"] else "")
         lines.append(f"- {_SEVERITIES[found['severity']]}, {where}: {' '.join(inert(found['text']).split())}")
-    return f"외부 PR 자동 리뷰 {result}, 머지 판단 필요", "\n".join(lines)
+    return result, "\n".join(lines)
+
+
+def unreadable(diff: str, files: list[Item]) -> str:
+    """Why a review would not see the whole change; empty when it would."""
+    if len(diff) > MAX_DIFF_CHARS:
+        return "변경이 자동 리뷰 한도를 넘는다. 나눠서 올려야 한다."
+    if _BINARY.search(diff) or any(f.get("changes") and "patch" not in f for f in files):
+        return "자동 리뷰가 읽을 수 없는 바이너리 파일이나 생략된 변경이 있다."
+    return ""
 
 
 def valid_parts(parts: list[Item]) -> list[Item]:
@@ -199,7 +238,7 @@ class Triage:
     def __init__(self, gh: Gh, sid: str) -> None:
         self.gh, self.sid = gh, sid
         self._finished: set[tuple[int, str]] = set()
-        self._tries: Counter[tuple[int, str]] = Counter()
+        self._tries: Counter[tuple[int, str, str]] = Counter()
 
     def run(self, ask: Ask, stopping: Callable[[], bool]) -> set[int]:
         """Handles every new target; returns the issues another host is looking over now."""
@@ -224,7 +263,7 @@ class Triage:
 
     def unmarked(self, issues: list[Item]) -> list[Target]:
         """What a round would look over. Reads only."""
-        return [t for t in self.pending(issues) if not self._marks(t) and EPIC not in t.labels]
+        return [t for t in self.pending(issues) if not self._marks(t) and not t.draft and EPIC not in t.labels]
 
     # -- GitHub
 
@@ -238,13 +277,15 @@ class Triage:
         found = self._pages(f"{_REPO}/issues/{number}/comments?per_page=100")
         return [c for c in found if c["author_association"] in TRUSTED]
 
-    def _marks(self, target: Target) -> list[Mark]:
+    def _all_marks(self, number: int) -> list[Mark]:
         marks = []
-        for comment in self._comments(target.number):
-            found = TRIAGE_MARK.match(comment["body"] or "")
-            if found and found["key"] == target.key:
-                marks.append(Mark(comment["id"], found["sid"], found["state"], comment["body"]))
+        for comment in self._comments(number):
+            if found := TRIAGE_MARK.match(comment["body"] or ""):
+                marks.append(Mark(comment["id"], found["sid"], found["key"], found["state"], comment["body"]))
         return marks
+
+    def _marks(self, target: Target) -> list[Mark]:
+        return [m for m in self._all_marks(target.number) if m.key == target.key]
 
     def _write(self, method: str, path: str, *fields: str) -> str:
         return self.gh(["api", "-X", method, f"{_REPO}/{path}", *fields])
@@ -255,20 +296,28 @@ class Triage:
     def _text(self, target: Target, state: str, text: str) -> str:
         return f"<!-- sca-triage: {self.sid} {target.key} {state} -->\n{text}"
 
-    def _rewrite(self, target: Target, mark: Mark, state: str, text: str) -> None:
+    def _rewrite(self, target: Target, mark: Mark, state: str, text: str) -> Mark:
         body = self._text(target, state, text)
         self._write("PATCH", f"issues/comments/{mark.comment_id}", "-f", f"body={body}")
+        return Mark(mark.comment_id, self.sid, target.key, state, body)
+
+    def _try(self, target: Target, step: str = "") -> int:
+        key = (target.number, target.key, step)
+        self._tries[key] += 1
+        return self._tries[key]
 
     # -- one target
 
     def _handle(self, target: Target, issues: list[Item], ask: Ask, stopping: Callable[[], bool]) -> bool:
         """False when another host has the target."""
+        if target.outside_pr:
+            return self._outside(target, ask, stopping)
         key = (target.number, target.key)
         marks = self._marks(target)
         if (marks and marks[0].state in (DONE, SPLIT)) or (not marks and EPIC in target.labels):
             self._finished.add(key)
             return True
-        verdict = self._dependabot_verdict(target) if target.dependabot else None
+        verdict = self._checks_verdict(target) if target.dependabot else None
         if target.dependabot and verdict is None:
             return True
         mark = self._take(target, marks)
@@ -277,8 +326,7 @@ class Triage:
         if mark.state == PLANNED:
             self._split(target, mark, self._read_plan(mark))
             return True
-        self._tries[key] += 1
-        if self._tries[key] > MAX_TRIES:
+        if self._try(target) > MAX_TRIES:
             self._finish(target, mark, *self._failure(target))
             return True
         if verdict:
@@ -295,8 +343,6 @@ class Triage:
         self._confirm(target, mark)
         if answer is None:
             self._finish(target, mark, *self._failure(target))
-        elif target.is_pr:
-            self._finish(target, mark, *review_body(answer))
         else:
             self._apply(target, mark, answer, issues)
         return True
@@ -307,8 +353,9 @@ class Triage:
             now, updated = issue_claim.read_clock(self.gh, marks[0].comment_id)
             if now - updated < STALE_AFTER:
                 return None
-            text = marks[0].body.partition("\n")[2]
-            self._rewrite(target, marks[0], marks[0].state, f"{text}\n이어받은 세션: {self.sid}")
+            lines = marks[0].body.split("\n")[1:]
+            text = "\n".join(line for line in lines if not line.startswith(_TAKEN_OVER))
+            self._rewrite(target, marks[0], marks[0].state, f"{text}\n{_TAKEN_OVER}{self.sid}")
         elif not marks:
             issue_claim.post(self.gh, target.number, self._text(target, WORKING, "점검 중"))
         marks = self._marks(target)
@@ -326,7 +373,7 @@ class Triage:
             raise LostMark
         if target.is_pr:
             now = json.loads(self.gh(["api", f"{_REPO}/pulls/{target.number}"]))
-            same = now["state"] == "open" and now["head"]["sha"] == target.key
+            same = now["state"] == "open" and (mark.state == MOVED or now["head"]["sha"] == target.key)
         else:
             state, labels = issue_claim.read_issue(self.gh, target.number)
             same = state == "open" and not labels & {WIP_LABEL, BLOCKED}
@@ -342,11 +389,174 @@ class Triage:
         log.info("점검 #%s: %s", target.number, result)
 
     def _failure(self, target: Target) -> tuple[str]:
-        return ("자동 리뷰를 하지 못함, 직접 확인 필요" if target.is_pr else "점검 실패, 기존 순서대로 처리",)
+        return ("Dependabot PR 처리 실패" if target.is_pr else "점검 실패, 기존 순서대로 처리",)
+
+    # -- outside pull requests
+
+    def _outside(self, target: Target, ask: Ask, stopping: Callable[[], bool]) -> bool:
+        every = self._all_marks(target.number)
+        # Once handed over, later commits are not reviewed: the fix is already being made.
+        if moved := next((m for m in every if m.state == MOVED), None):
+            target = replace(target, key=moved.key)
+        marks = [m for m in every if m.key == target.key]
+        if marks and marks[0].state == DONE:
+            self._finished.add((target.number, target.key))
+            return True
+        if not marks and target.draft:
+            return True
+        mark = self._take(target, marks)
+        if mark is None:
+            return False
+        if mark.state == MOVED:
+            self._close_moved(target, mark)
+        elif mark.state == HELD:
+            self._hand_over(target, mark, ask, stopping)
+        elif mark.state == CHECKING:
+            self._land(target, mark)
+        else:
+            self._review(target, mark, ask, stopping)
+        return True
+
+    def _review(self, target: Target, mark: Mark, ask: Ask, stopping: Callable[[], bool]) -> None:
+        if self._try(target, "review") > MAX_TRIES:
+            self._hold(target, mark, "자동 리뷰를 하지 못했다.")
+            return
+        diff = self._diff(target)
+        files = self._files(target)
+        if cause := unreadable(diff, files):
+            self._hold(target, mark, cause)
+            return
+        try:
+            answer = ask(self._pr_question(target, diff, files), REVIEW_SCHEMA)
+        except Exception:
+            self._drop(mark)
+            raise
+        if stopping():
+            return
+        if answer is None:
+            raise ValueError("리뷰 답이 없다")
+        _, text = review_body(answer)
+        if answer["findings"]:
+            self._hold(target, mark, text)
+        else:
+            self._land(target, self._wait(target, mark, CHECKING, f"{text}\n\n{_CLEAN_NEXT}"))
+
+    def _wait(self, target: Target, mark: Mark, state: str, text: str) -> Mark:
+        """Enters a waiting state and restarts its clock, which is the server's."""
+        self._confirm(target, mark)
+        since = issue_claim.read_clock(self.gh, mark.comment_id)[0].isoformat()
+        return self._rewrite(target, mark, state, f"<!-- sca-since: {since} -->\n{text}")
+
+    def _waited(self, mark: Mark) -> bool:
+        found = _SINCE.search(mark.body)
+        if not found:
+            raise ValueError("점검 표식에 대기 시작 시각이 없다")
+        return issue_claim.read_clock(self.gh, mark.comment_id)[0] - datetime.fromisoformat(found[1]) >= HOLD_FOR
+
+    def _hold(self, target: Target, mark: Mark, finding: str) -> None:
+        text = "\n\n".join(part for part in (mark.notes, finding, _HELD_NEXT) if part)
+        self._wait(target, mark, HELD, text)
+        log.info("점검 #%s: 지적을 남기고 새 커밋을 기다린다", target.number)
+
+    def _land(self, target: Target, mark: Mark) -> None:
+        self._confirm(target, mark)
+        pr = json.loads(self.gh(["api", f"{_REPO}/pulls/{target.number}"]))
+        if pr["base"]["ref"] != MAIN:
+            self._hold(target, mark, f"대상 브랜치가 {MAIN} 이 아니다.")
+        elif self._approve_runs(target):
+            self._wait(target, mark, CHECKING, f"{mark.notes}\n\n{_CLEAN_NEXT}")
+        elif (verdict := self._checks_verdict(target)) is None:
+            if self._waited(mark):
+                self._hold(target, mark, f"24시간 안에 `{GATE}` 결과가 나오지 않았다.")
+        elif verdict[0] == "fix":
+            self._hold(target, mark, f"머지할 수 없다: {verdict[1]}.")
+        else:
+            self._merge_outside(target, mark)
+
+    def _approve_runs(self, target: Target) -> bool:
+        """A first contributor's runs wait for approval; only a head with a clean review gets here."""
+        path = f"{_REPO}/actions/runs?head_sha={target.key}&event=pull_request&status=action_required&per_page=100"
+        approved = False
+        for run in json.loads(self.gh(["api", path]))["workflow_runs"]:
+            try:
+                self._write("POST", f"actions/runs/{run['id']}/approve")
+                approved = True
+            except GhFailed as exc:
+                log.warning("점검 #%s CI 실행 승인 실패 (%s)", target.number, exc)
+        return approved
+
+    def _merge(self, target: Target) -> None:
+        fields = ("-f", f"sha={target.key}", "-f", "merge_method=rebase")
+        self._write("PUT", f"pulls/{target.number}/merge", *fields)
+
+    def _merge_outside(self, target: Target, mark: Mark) -> None:
+        self._confirm(target, mark)
+        try:
+            self._merge(target)
+        except GhFailed:
+            self._confirm(target, mark)
+            if self._try(target, "merge") < MAX_TRIES:
+                raise
+            self._hold(target, mark, "머지가 거부됐다.")
+        else:
+            self._finish(target, mark, "외부 PR 을 머지함", mark.notes)
+
+    def _hand_over(self, target: Target, mark: Mark, ask: Ask, stopping: Callable[[], bool]) -> None:
+        if not self._waited(mark):
+            return
+        if self._try(target, "restate") > MAX_TRIES:
+            self._close(target, mark, "수정 요구를 정리하지 못해 PR 을 닫음")
+            return
+        # A fresh update keeps other hosts away while the model works.
+        lines = [line for line in mark.body.split("\n")[1:] if not line.startswith("<!-- sca-try:")]
+        now = issue_claim.read_clock(self.gh, mark.comment_id)[0].isoformat()
+        self._confirm(target, mark)
+        mark = self._rewrite(target, mark, HELD, "\n".join([*lines, f"<!-- sca-try: {now} -->"]))
+        try:
+            diff = self._diff(target)[:MAX_DIFF_CHARS]
+        except GhFailed:
+            diff = ""
+        material = f"## 리뷰 지적\n\n{mark.notes}\n\n## 변경 내용\n\n{diff}"
+        restated = outside_text.restate(ask, material, [f["filename"] for f in self._files(target)])
+        if stopping():
+            return
+        if restated is None:
+            raise ValueError("수정 요구를 정리한 답이 없다")
+        if restated.refused:
+            self._close(target, mark, f"위험한 요구({restated.refused})라 처리하지 않고 PR 을 닫음")
+            return
+        self._confirm(target, mark)
+        number = self._restated_issue(target, restated.body)
+        moved = f"필요한 수정을 #{number} 로 옮겼다. 그 이슈가 끝나면 이 PR 을 닫는다."
+        # Recorded even if a commit arrived meanwhile: the issue exists now.
+        self._rewrite(target, mark, MOVED, f"<!-- sca-fix: {number} -->\n{mark.notes}\n\n{moved}")
+
+    def _restated_issue(self, target: Target, text: str) -> int:
+        """One issue per pull request. Its tag hides the number, so the worker is not led to the original."""
+        tag = f"<!-- sca-restated: {hashlib.sha256(f'pr:{target.number}'.encode()).hexdigest()[:16]} -->"
+        for issue in self._issues(f"state=all&since={target.item['created_at']}"):
+            if (issue["body"] or "").startswith(tag) and issue["author_association"] in TRUSTED:
+                return int(issue["number"])
+        issue_claim.ensure_label(self.gh, "P2", "이슈 우선순위")
+        fields = ("-f", "title=외부 기여 리뷰에서 나온 수정", "-f", f"body={tag}\n{text}", "-f", "labels[]=P2")
+        return int(json.loads(self._write("POST", "issues", *fields))["number"])
+
+    def _close_moved(self, target: Target, mark: Mark) -> None:
+        found = _FIX.search(mark.body)
+        if not found:
+            raise ValueError("점검 표식에 수정 이슈 번호가 없다")
+        number = int(found[1])
+        if issue_claim.read_issue(self.gh, number)[0] != "open":
+            self._close(target, mark, f"수정 이슈 #{number} 가 종결돼 PR 을 닫음")
+
+    def _close(self, target: Target, mark: Mark, result: str) -> None:
+        self._confirm(target, mark)
+        self._write("PATCH", f"pulls/{target.number}", "-f", "state=closed")
+        self._finish(target, mark, result, mark.notes)
 
     # -- Dependabot: no model, decided from the checks
 
-    def _dependabot_verdict(self, target: Target) -> tuple[str, str] | None:
+    def _checks_verdict(self, target: Target) -> tuple[str, str] | None:
         """("merge", "") or ("fix", cause); None while the checks or the merge state are still unknown."""
         pr = json.loads(self.gh(["api", f"{_REPO}/pulls/{target.number}"]))
         if pr["mergeable"] is False:
@@ -366,11 +576,10 @@ class Triage:
         self._confirm(target, mark)
         if action == "merge":
             try:
-                fields = ("-f", f"sha={target.key}", "-f", "merge_method=rebase")
-                self._write("PUT", f"pulls/{target.number}/merge", *fields)
+                self._merge(target)
             except GhFailed:
                 self._confirm(target, mark)
-                if self._tries[(target.number, target.key)] < MAX_TRIES:
+                if self._tries[(target.number, target.key, "")] < MAX_TRIES:
                     raise
                 action, cause = "fix", "머지 거부"
             else:
@@ -399,8 +608,6 @@ class Triage:
     # -- what the model reads
 
     def _question(self, target: Target, issues: list[Item]) -> tuple[str, dict[str, Any]]:
-        if target.is_pr:
-            return self._pr_question(target), REVIEW_SCHEMA
         item = target.item
         parts = [_ISSUE_PROMPT + (_SPLIT_PROMPT if target.trusted else "")]
         parts.append(f"## 이슈 #{target.number} {item['title']}\n\n{(item['body'] or '')[:MAX_BODY_CHARS]}")
@@ -422,15 +629,17 @@ class Triage:
             if i["number"] < target.number and (not target.trusted or i["author_association"] in TRUSTED)
         ]
 
-    def _pr_question(self, target: Target) -> str:
-        """Empty when the change is too large to review from one prompt."""
-        item, path = target.item, f"{_REPO}/pulls/{target.number}"
-        diff = self.gh(["api", "-H", "Accept: application/vnd.github.diff", path])
-        if len(diff) > MAX_DIFF_CHARS:
-            return ""
+    def _diff(self, target: Target) -> str:
+        return self.gh(["api", "-H", "Accept: application/vnd.github.diff", f"{_REPO}/pulls/{target.number}"])
+
+    def _files(self, target: Target) -> list[Item]:
+        return self._pages(f"{_REPO}/pulls/{target.number}/files?per_page=100")
+
+    def _pr_question(self, target: Target, diff: str, files: list[Item]) -> str:
+        item = target.item
         body = (item["body"] or "")[:MAX_BODY_CHARS]
         prompt = f"{_REVIEW_PROMPT}\n## PR #{target.number} {item['title']}\n\n{body}\n\n## 변경 내용\n\n{diff}"
-        for file in self._pages(f"{path}/files?per_page=100"):
+        for file in files:
             if file["status"] == "added":
                 continue
             name = file.get("previous_filename") or file["filename"]

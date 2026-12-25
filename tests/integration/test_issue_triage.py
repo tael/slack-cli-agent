@@ -38,6 +38,8 @@ class Hub:
         self.next_comment = 1000
         self.runs: dict[str, list[dict[str, str]]] = {}
         self.merged: list[tuple[int, str]] = []
+        self.awaiting: list[int] = []
+        self.approved: list[int] = []
 
     def issue(self, number: int, *labels: str, author: str = "OWNER", title: str = "", body: str = "본문") -> None:
         self.items[number] = {
@@ -50,7 +52,7 @@ class Hub:
         self.issue(number, author=author, title="외부 PR")
         self.items[number] |= {
             "pull_request": {}, "draft": draft, "user": {"type": kind},
-            "head": {"sha": SHA}, "base": {"sha": "b" * 40},
+            "head": {"sha": SHA}, "base": {"sha": "b" * 40, "ref": "main"}, "mergeable": True,
         }
 
     def bump(self, number: int, conclusion: str | None = "success", mergeable: bool | None = True) -> None:
@@ -104,6 +106,10 @@ class Hub:
                 held.remove(comment)
             else:
                 comment.update(body=values["body"], updated_at=self.now.isoformat())
+        elif path.endswith("/approve"):
+            run = int(path.split("/")[-2])
+            self.awaiting.remove(run)
+            self.approved.append(run)
         elif method == "PUT":
             if values["sha"] != self.items[int(path.split("/")[-2])]["head"]["sha"]:
                 raise GhFailed("HTTP 409")
@@ -127,6 +133,8 @@ class Hub:
             return self.diff
         if "/contents/" in path:
             return "변경 전 내용"
+        if "/actions/runs?" in path:
+            return json.dumps({"workflow_runs": [{"id": run} for run in self.awaiting]})
         if "/check-runs" in path:
             return json.dumps({"check_runs": self.runs.get(path.split("/commits/")[1].split("/")[0], [])})
         if "--paginate" not in cmd:
@@ -233,29 +241,6 @@ def test_an_outside_issue_only_gets_a_label_and_a_number(hub: Hub) -> None:
     triage(hub, Model({**P2, "duplicate_of": 1, "parts": parts}))
     assert hub.items[2]["state"] == "open" and hub.labels(2) == {"P2"} and set(hub.items) == {1, 2}
     assert hub.bodies(2) == [mark("im-box", "done", text="점검 결과: 우선순위 P2 지정, #1 과 중복 의심")]
-
-
-def test_an_outside_pr_is_reviewed_once_per_head(hub: Hub) -> None:
-    hub.pr(5)
-    finding = {"severity": "must", "file": "a.py", "line": 3, "text": "@owner <!-- sca-claim --> https://x.test"}
-    model = Model({"summary": "요약", "findings": [finding]}, CLEAN)
-    triage(hub, model)
-    triage(hub, model)
-    [body] = hub.bodies(5)
-    assert "+changed line" in model.prompts[0] and "변경 전 내용" in model.prompts[0]
-    assert "외부 PR 자동 리뷰 수정 필요 1건, 머지 판단 필요" in body and "a.py:3" in body
-    assert "@owner" not in body and "<!-- sca-claim" not in body and "https://" not in body
-    hub.items[5]["head"]["sha"] = "c" * 40
-    triage(hub, model)
-    assert len(model.prompts) == 2 and len(hub.bodies(5)) == 2
-
-
-def test_a_pr_too_large_for_one_prompt_is_left_to_a_person(hub: Hub) -> None:
-    hub.pr(5)
-    hub.diff = "x" * (issue_triage.MAX_DIFF_CHARS + 1)
-    model = Model()
-    triage(hub, model)
-    assert not model.prompts and "직접 확인 필요" in hub.bodies(5)[0]
 
 
 def test_an_outsiders_marker_counts_for_nothing(hub: Hub) -> None:
@@ -441,3 +426,172 @@ def test_a_refused_merge_is_retried_then_handed_to_a_fix_issue(hub: Hub) -> None
     for _ in range(issue_triage.MAX_TRIES):
         runner.run(Model(), lambda: False)
     assert hub.merged == [] and len(fix_issues(hub)) == 1
+
+
+FINDING = {"severity": "must", "file": "a.py", "line": 3, "text": "@owner <!-- sca-claim --> https://x.test #7"}
+FLAWED = {"summary": "요약", "findings": [FINDING]}
+RESTATED = {"purpose": "빈 입력에서 멈추지 않게 한다", "criteria": ["빈 입력 시험이 통과한다"]}
+SAFE: dict[str, Any] = {"violations": []}
+
+
+def green(hub: Hub, conclusion: str | None = "success") -> None:
+    done = {"status": "completed", "conclusion": conclusion} if conclusion else {"status": "in_progress"}
+    hub.runs[SHA] = [done]
+
+
+def made(hub: Hub) -> list[dict[str, Any]]:
+    return [i for i in hub.items.values() if (i["body"] or "").startswith("<!-- sca-restated:")]
+
+
+def result(hub: Hub, number: int) -> str:
+    [body] = hub.bodies(number)
+    return body.splitlines()[1]
+
+
+def test_a_clean_outside_pr_is_merged_once_the_checks_pass(hub: Hub) -> None:
+    hub.pr(5)
+    green(hub, None)
+    model = Model(CLEAN)
+    triage(hub, model)
+    assert hub.merged == [] and " ci -->" in hub.bodies(5)[0]
+    green(hub)
+    triage(hub, model)
+    triage(hub, model)
+    assert hub.merged == [(5, "rebase")] and len(model.prompts) == 1
+    assert "+changed line" in model.prompts[0] and "변경 전 내용" in model.prompts[0]
+    assert result(hub, 5) == "점검 결과: 외부 PR 을 머지함"
+
+
+def test_a_commit_pushed_after_the_review_is_reviewed_before_any_merge(hub: Hub) -> None:
+    hub.pr(5)
+    green(hub, None)
+    model = Model(CLEAN, FLAWED)
+    triage(hub, model)
+    hub.items[5]["head"]["sha"] = "c" * 40
+    hub.runs["c" * 40] = [{"status": "completed", "conclusion": "success"}]
+    triage(hub, model)
+    assert hub.merged == [] and len(model.prompts) == 2 and " hold -->" in hub.bodies(5)[1]
+
+
+def test_a_ci_run_awaiting_approval_is_approved_only_for_a_clean_review(hub: Hub) -> None:
+    hub.pr(5)
+    hub.awaiting = [71]
+    triage(hub, Model(FLAWED))
+    assert hub.approved == []
+    hub.pr(6)
+    triage(hub, Model(CLEAN))
+    assert hub.approved == [71] and hub.merged == []
+
+
+def test_findings_are_posted_without_mentions_links_or_markers(hub: Hub) -> None:
+    hub.pr(5)
+    green(hub)
+    triage(hub, Model(FLAWED))
+    [body] = hub.bodies(5)
+    assert hub.merged == [] and "a.py:3" in body and "24시간" in body
+    assert "@owner" not in body and "<!-- sca-claim" not in body and "https://" not in body and "#7" not in body
+
+
+@pytest.mark.parametrize(("hours", "moved"), [(23, False), (24, True)])
+def test_findings_left_for_a_day_become_an_issue_and_the_pr_closes_after_it(hub: Hub, hours: int, moved: bool) -> None:
+    hub.pr(5)
+    model = Model(FLAWED, RESTATED, SAFE)
+    triage(hub, model)
+    hub.now += timedelta(hours=hours)
+    triage(hub, model)
+    triage(hub, model)
+    assert len(made(hub)) == moved and hub.items[5]["state"] == "open"
+    if not moved:
+        return
+    [issue] = made(hub)
+    body = issue["body"]
+    assert "빈 입력 시험이 통과한다" in body and "a.py" in body and hub.labels(issue["number"]) == {"P2"}
+    assert "#5" not in body and "외부 PR" not in body and "@owner" not in body
+    hub.items[5]["head"]["sha"] = "c" * 40
+    triage(hub, model)
+    assert sum("변경 내용" in p and "findings" in p for p in model.prompts) == 1 and hub.merged == []
+    issue["state"] = "closed"
+    triage(hub, model)
+    assert hub.items[5]["state"] == "closed" and f"#{issue['number']}" in result(hub, 5)
+
+
+def test_a_dangerous_demand_closes_the_pr_without_an_issue(hub: Hub) -> None:
+    hub.pr(5)
+    model = Model(FLAWED, RESTATED, {"violations": ["exfiltration"]})
+    triage(hub, model)
+    hub.now += timedelta(hours=24)
+    triage(hub, model)
+    assert not made(hub) and hub.items[5]["state"] == "closed" and "외부 전송" in result(hub, 5)
+    assert "+changed line" not in model.prompts[2] and "빈 입력" in model.prompts[2]
+
+
+@pytest.mark.parametrize(
+    ("change", "cause"),
+    [
+        (lambda hub: green(hub, "failure"), "all-green"),
+        (lambda hub: hub.items[5].update(mergeable=False), "충돌"),
+        (lambda hub: hub.items[5]["base"].update(ref="other"), "main"),
+    ],
+)
+def test_a_clean_pr_that_cannot_merge_gets_a_finding(hub: Hub, change: Callable[[Hub], None], cause: str) -> None:
+    hub.pr(5)
+    green(hub)
+    change(hub)
+    triage(hub, Model(CLEAN))
+    assert hub.merged == [] and " hold -->" in hub.bodies(5)[0] and cause in hub.bodies(5)[0]
+
+
+def test_a_clean_pr_whose_checks_never_report_gets_a_finding_after_a_day(hub: Hub) -> None:
+    hub.pr(5)
+    model = Model(CLEAN)
+    triage(hub, model)
+    hub.now += timedelta(hours=24)
+    triage(hub, model)
+    assert " hold -->" in hub.bodies(5)[0]
+
+
+@pytest.mark.parametrize("diff", ["x" * (issue_triage.MAX_DIFF_CHARS + 1), "Binary files a/x and b/x differ\n"])
+def test_a_change_the_model_cannot_read_is_never_merged(hub: Hub, diff: str) -> None:
+    hub.pr(5)
+    green(hub)
+    hub.diff = diff
+    model = Model()
+    triage(hub, model)
+    assert not model.prompts and hub.merged == [] and " hold -->" in hub.bodies(5)[0]
+
+
+def test_a_review_that_never_answers_ends_as_a_finding(hub: Hub) -> None:
+    hub.pr(5)
+    green(hub)
+    model = Model(*[None] * issue_triage.MAX_TRIES)
+    worker = issue_triage.Triage(hub, "im-box")
+    for _ in range(issue_triage.MAX_TRIES + 1):
+        worker.run(model, lambda: False)
+    assert hub.merged == [] and " hold -->" in hub.bodies(5)[0]
+
+
+def test_a_commit_arriving_as_the_issue_is_made_does_not_reopen_the_review(hub: Hub) -> None:
+    hub.pr(5)
+    model = Model(FLAWED, RESTATED, SAFE)
+    triage(hub, model)
+    hub.now += timedelta(hours=24)
+
+    def push(text: str) -> bool:
+        if "title=" in text:
+            hub.items[5]["head"]["sha"] = "c" * 40
+        return False
+
+    hub.fail = push
+    triage(hub, model)
+    assert len(made(hub)) == 1 and " moved -->" in hub.bodies(5)[0]
+
+
+def test_only_one_host_hands_a_finding_over(hub: Hub) -> None:
+    hub.pr(5)
+    triage(hub, Model(FLAWED))
+    hub.now += timedelta(hours=24)
+    model = Model(RESTATED, SAFE)
+    others: list[set[int]] = []
+    model.meanwhile = lambda: others.append(triage(hub, Model(), sid="im-other"))
+    triage(hub, model)
+    assert others == [{5}, {5}] and len(made(hub)) == 1

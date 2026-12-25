@@ -31,6 +31,7 @@ from typing import Any
 
 import issue_claim
 import issue_triage
+import outside_text
 from issue_claim import HOST_ENV, HOST_PREFIX, SESSION_ENV, GhFailed, gh_or_fail
 from owner_report import GH_REPO, MANAGER_HEARTBEAT, TRUSTED, WIP_LABEL, Gh
 
@@ -130,7 +131,7 @@ class Ports:
     head: Callable[[], str]
     workspace: Callable[[int, str], Path]
     jitter: Callable[[float], float]
-    triage: Callable[[issue_triage.Ask, Callable[[], bool]], set[int]]
+    triage: Callable[[outside_text.Ask, Callable[[], bool]], set[int]]
 
 
 @dataclass(frozen=True)
