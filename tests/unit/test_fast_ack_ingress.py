@@ -154,6 +154,26 @@ class TestApplicabilityMatchesTheWorker:
         )
         assert (pipeline._ack.watcher(turn) is not None) is acked
 
+    def test_the_watcher_reads_the_session_the_turn_has_after_a_retry(self, tmp_path: Path) -> None:
+        pipeline, _deps = _pipeline(tmp_path, None)
+        ctx = make_ctx(user="UOWNER", text=REQUEST)
+        basis = pipeline._basis.resolve(ctx)
+        asked: list[str] = []
+
+        def transcript_file(_engine: str, session: str, _workdir: Path | None) -> None:
+            asked.append(session)
+
+        swap(pipeline, transcript_file=transcript_file)
+        turn = SimpleNamespace(
+            ctx=ctx, config=basis.config, tier=basis.tier, delegation=basis.delegation, start=0.0,
+            tools=basis.tools, workdir=tmp_path, request=SimpleNamespace(engine_env={}, session_id="old"),
+        )
+        watcher = pipeline._ack.watcher(turn)
+        assert watcher is not None
+        turn.request = SimpleNamespace(engine_env={}, session_id="new")
+        watcher._transcript()
+        assert asked == ["new"]
+
     def test_building_the_target_posts_and_reads_nothing(self, tmp_path: Path) -> None:
         pipeline, deps = _pipeline(tmp_path, None)
         assert pipeline.ack_target(make_ctx(user="UOWNER", text=REQUEST)) is not None

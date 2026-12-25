@@ -78,12 +78,13 @@ class IntakeAckStage:
         if short_call(turn.request.engine_env) or not self.applies(tier, config, delegation):
             return None
         checker = self._origin_alive
-        engine, request = self._engine, turn.request
+        engine = self._engine
 
         def transcript() -> Path | None:
-            if self._transcript_file is None or not request.session_id:
+            session_id = turn.request.session_id
+            if self._transcript_file is None or not session_id:
                 return None
-            return self._transcript_file(engine.serving_name(), request.session_id, turn.workdir)
+            return self._transcript_file(engine.serving_name(), session_id, turn.workdir)
 
         return IntakeAck(
             transcript=transcript, read_main=self.main_applies(tier, config, delegation),
