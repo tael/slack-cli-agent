@@ -9,7 +9,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 
 from . import cards
 from .blocks import SPLIT_MARKER
-from .splitter import split_by_block_budget
+from .splitter import split_by_block_budget, split_long_lines
 
 TABLE_LINE = re.compile(r"^\s*\|.*\|\s*$")
 #: A GFM table separator row. The pipe may be followed by spaces and the
@@ -148,7 +148,8 @@ class SplitVerifier:
             limit = self._settings.markdown_block_limit
         parts: list[str] = []
         buf: list[str] = []
-        for line in text.replace(SPLIT_MARKER, "").split("\n"):
+        lines = split_long_lines(text.replace(SPLIT_MARKER, "").split("\n"), limit)
+        for line in lines:
             if buf and len("\n".join([*buf, line])) > limit:
                 parts.append("\n".join(buf))
                 buf = []
