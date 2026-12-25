@@ -364,6 +364,7 @@ class WatchJobChecker:
         now: Callable[[], float] = time.time,
     ) -> None:
         self._followups = followups
+        self._hold: Callable[[], bool] | None = None
         self._queue = queue
         self._run_check = run_check
         self._results = results
@@ -379,7 +380,11 @@ class WatchJobChecker:
         self._origin_alive = origin_alive
         self._now = now
 
-    def check_once(self) -> None:
+    def check_once(self, hold: Callable[[], bool] | None = None) -> None:
+        """`hold` is asked again before each engine call: it can turn on mid-round,
+        and a call started then is cut by the restart.
+        """
+        self._hold = hold
         now = self._now()
 
         handled_ids: set[int] = set()
@@ -448,6 +453,9 @@ class WatchJobChecker:
             return False
         return True
 
+    def _held(self) -> bool:
+        return self._hold is not None and self._hold()
+
     def _check_one(self, job: WatchJob, now: float) -> None:
         outcome = self._outcome_of(job)
         if outcome is WatchOutcome.RUNNING:
@@ -477,6 +485,9 @@ class WatchJobChecker:
             self._record(
                 WATCH_FINISHED_KIND, job, outcome=outcome.name, superseded=True, stage="check",
             )
+            return
+
+        if self._held():
             return
 
         try:
@@ -638,7 +649,11 @@ class WatchJobChecker:
         # without this the watch just disappears from the thread.
         body = _strip_tags(raw_body) or bare_done_report(outcome, watch_title(job.condition))
 
-        if checked_at is not None and self._superseded(job, body, checked_at):
+        superseded = False if checked_at is None else self._superseded(job, body, checked_at)
+        if superseded is None:
+            # Left open: the next process checks again and can ask for the verdict.
+            return
+        if superseded:
             self._queue.mark_done(job.id)
             self._settle_mark(job, failed=False)
             self._record(WATCH_FINISHED_KIND, job, outcome=outcome.name, superseded=True)
@@ -778,7 +793,7 @@ class WatchJobChecker:
         """The tool-less verdict on the thread since registration. An empty
         thread, a failed read or a failed verdict all mean "check as usual"
         -- closing a watch on a lookup hiccup would lose its report."""
-        if self._thread_activity is None or self._run_reported_check is None:
+        if self._thread_activity is None or self._run_reported_check is None or self._held():
             return False
         try:
             transcript = self._thread_activity.transcript_since(
@@ -804,19 +819,22 @@ class WatchJobChecker:
             log.warning("감시 보고 전 물음 생존 확인 실패 : 작업 %d, %s", job.id, exc)
             return False
 
-    def _superseded(self, job: WatchJob, draft: str, checked_at: float) -> bool:
+    def _superseded(self, job: WatchJob, draft: str, checked_at: float) -> bool | None:
         """Whether the main answer already said this, between the check
         starting and the report about to post.
 
         Missing either collaborator, or either call failing, means "go
         ahead and post" -- losing a report to a rare duplicate-check failure
-        is worse than the rare duplicate it's meant to catch.
+        is worse than the rare duplicate it's meant to catch. None means the
+        verdict is needed but a hold forbids starting it.
         """
         if self._thread_activity is None or self._run_supersede_check is None:
             return False
         try:
             if not self._thread_activity.replied_since(job.channel, job.thread_ts, checked_at):
                 return False
+            if self._held():
+                return None
             transcript = self._thread_activity.transcript_since(
                 job.channel, job.thread_ts, job.created_at,
             )

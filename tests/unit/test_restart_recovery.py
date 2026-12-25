@@ -737,7 +737,7 @@ class TestRestartRequestWiring:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         checks: list[int] = []
         monkeypatch.setattr(
-            type(app.watch_checker()), "check_once", lambda self: checks.append(1)
+            type(app.watch_checker()), "check_once", lambda self, hold: checks.append(1)
         )
         deferral = {"on": True}
         runner = app.watch_runner(hold=lambda: deferral["on"])

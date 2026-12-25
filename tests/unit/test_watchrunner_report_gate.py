@@ -358,3 +358,63 @@ class Test_assembly:
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert isinstance(app.watch_checker()._origin_alive, SlackOriginAliveChecker)
+
+
+class TestHoldDuringATick:
+    """An apply request can arrive while a tick runs; an engine call started after it is cut by the restart."""
+
+    def _checker(self, queue, *, raise_hold_in: str, publish=None, replied=False):
+        state = {"held": False}
+        calls: list[str] = []
+
+        def engine_call(name, body):
+            calls.append(name)
+            if name == raise_hold_in:
+                state["held"] = True
+            return response(ok=True, body=body)
+
+        class activity(fake_transcript):
+            def replied_since(self, channel: str, thread_ts: str, since: float) -> bool:
+                return replied
+
+        c = WatchJobChecker(
+            queue=queue,
+            run_check=lambda job, outcome: engine_call("check", WATCH_DONE_TAG),
+            publisher=publish or fake_publish(), channels=fake_channel_list(), settings=config(),
+            thread_activity=activity("마메치: 확인 중"),
+            run_reported_check=lambda job, transcript: engine_call("reported", WATCH_DONE_TAG),
+            run_supersede_check=lambda job, transcript, draft: engine_call("supersede", WATCH_DONE_TAG),
+            now=lambda: queue.clock_time["값"],
+        )
+        queue.clock_time["값"] = 2000.0
+        return c, calls, lambda: state["held"]
+
+    @pytest.mark.parametrize(("raise_hold_in", "replied", "expected_calls"), [
+        ("reported", False, ["reported"]),
+        ("check", False, ["reported", "check"]),
+        ("check", True, ["reported", "check"]),
+    ])
+    def test_no_engine_call_starts_once_the_hold_is_on(self, queue, raise_hold_in, replied, expected_calls) -> None:
+        queue.enqueue("C1", "111.1", "배포 확인")
+        queue.enqueue("C1", "333.3", "빌드 확인")
+        c, calls, hold = self._checker(queue, raise_hold_in=raise_hold_in, replied=replied)
+        c.check_once(hold)
+
+        assert calls == expected_calls
+
+    def test_a_report_needing_a_duplicate_verdict_waits_for_the_next_process(self, queue) -> None:
+        queue.enqueue("C1", "111.1", "배포 확인")
+        publish = fake_publish()
+        c, _, hold = self._checker(queue, raise_hold_in="check", publish=publish, replied=True)
+        c.check_once(hold)
+
+        assert publish.post_history == []
+        assert len(queue.due(now=99999.0, min_gap=0.0)) == 1
+
+    def test_a_report_needing_no_verdict_is_still_posted(self, queue) -> None:
+        queue.enqueue("C1", "111.1", "배포 확인")
+        publish = fake_publish()
+        c, _, hold = self._checker(queue, raise_hold_in="check", publish=publish)
+        c.check_once(hold)
+
+        assert len(publish.post_history) == 1
