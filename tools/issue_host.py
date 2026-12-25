@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from issue_claim import GhFailed
+from owner_report import GH_REPO
 
 BRANCH_PREFIX = "im/issue-"
 HOOKS_DIR = ".beads/hooks"
@@ -182,8 +183,9 @@ def guard_quietly(ensure: Callable[[], object]) -> None:
 class GitWorkspace:
     """One worktree per issue, on the PR branch or the manager's branch when the remote has it."""
 
-    def __init__(self, checkout: Path, root: Path) -> None:
-        self.checkout, self.root = checkout, root
+    def __init__(self, checkout: Path, root: Path, gh: Callable[[list[str]], str] | None = None) -> None:
+        self.checkout, self.root, self.gh = checkout, root, gh
+        self._kept: dict[int, str] = {}
 
     def _git(self, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cmd = ["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", *args]
@@ -238,7 +240,19 @@ class GitWorkspace:
         remote = f"refs/remotes/origin/{branch}"
         if self._has(remote) and self._git(path, "merge-base", "--is-ancestor", "HEAD", remote).returncode == 0:
             return ""
-        return "main 이나 원격 브랜치에 없는 커밋이 있다"
+        return self._unmerged_reason(path, branch)
+
+    def _unmerged_reason(self, path: Path, branch: str) -> str:
+        """Empty when HEAD is the head commit of a merged PR on the branch."""
+        if self.gh is None:
+            return "main 이나 원격 브랜치에 없는 커밋이 있다"
+        head = self._git(path, "rev-parse", "HEAD").stdout.strip()
+        cmd = ["pr", "list", "--repo", GH_REPO, "--state", "merged", "--head", branch, "--json", "headRefOid"]
+        try:
+            merged = {str(pr["headRefOid"]) for pr in json.loads(self.gh(cmd))}
+        except (GhFailed, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            return "머지된 PR 을 조회하지 못했다"
+        return "" if head in merged else "main 이나 원격 브랜치에 없는 커밋이 있다"
 
     def sweep(self, open_numbers: set[int]) -> list[int]:
         """Removes the worktrees of issues no longer open whose work is on main or the remote; returns their numbers."""
@@ -252,8 +266,11 @@ class GitWorkspace:
             number = int(found[1])
             reason = self._keep_reason(path)
             if reason:
-                log.warning("이슈 #%s 워크트리를 지우지 않는다: %s", number, reason)
+                if self._kept.get(number) != reason:
+                    log.warning("이슈 #%s 워크트리를 지우지 않는다: %s", number, reason)
+                self._kept[number] = reason
                 continue
+            self._kept.pop(number, None)
             branch = self._git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
             if self._git(self.checkout, "worktree", "remove", str(path)).returncode:
                 log.warning("이슈 #%s 워크트리를 지우지 못했다", number)

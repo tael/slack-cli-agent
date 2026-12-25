@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
+from issue_claim import GhFailed
 from issue_host import GitWorkspace
 
 
@@ -122,3 +124,63 @@ def test_unpushed_commits_that_cancel_out_are_kept(space: GitWorkspace) -> None:
     rewrite(path, "C", "c")
     assert space.sweep(set()) == []
     assert path.exists()
+
+
+def merged_space(space: GitWorkspace, reply: object) -> GitWorkspace:
+    def gh(cmd: list[str]) -> str:
+        if isinstance(reply, Exception):
+            raise reply
+        assert "--state" in cmd and cmd[cmd.index("--state") + 1] == "merged"
+        return json.dumps(reply)
+
+    return GitWorkspace(space.checkout, space.root, gh)
+
+
+def diverged_tree(space: GitWorkspace, number: int) -> tuple[Path, str]:
+    path = open_tree(space, number)
+    commit(path, "work")
+    return path, git(path, "rev-parse", "HEAD")
+
+
+def test_head_of_merged_pr_is_removed(space: GitWorkspace) -> None:
+    path, head = diverged_tree(space, 9)
+    assert merged_space(space, [{"headRefOid": head}]).sweep(set()) == [9]
+    assert not path.exists()
+
+
+def test_commit_after_merged_head_is_kept(space: GitWorkspace) -> None:
+    path, head = diverged_tree(space, 10)
+    commit(path, "more")
+    assert merged_space(space, [{"headRefOid": head}]).sweep(set()) == []
+    assert path.exists()
+
+
+def test_dirty_tree_with_merged_head_is_kept(space: GitWorkspace) -> None:
+    path, head = diverged_tree(space, 11)
+    (path / "scratch").write_text("x", encoding="utf-8")
+    assert merged_space(space, [{"headRefOid": head}]).sweep(set()) == []
+
+
+def test_closed_unmerged_pr_is_kept(space: GitWorkspace) -> None:
+    path, _ = diverged_tree(space, 12)
+    assert merged_space(space, []).sweep(set()) == []
+    assert path.exists()
+
+
+def test_lookup_failure_is_kept_then_retried(space: GitWorkspace) -> None:
+    path, head = diverged_tree(space, 13)
+    assert merged_space(space, GhFailed("down")).sweep(set()) == []
+    assert path.exists()
+    assert merged_space(space, [{"headRefOid": head}]).sweep(set()) == [13]
+
+
+def test_keep_reason_is_logged_only_when_it_changes(space: GitWorkspace, caplog: pytest.LogCaptureFixture) -> None:
+    path, _ = diverged_tree(space, 14)
+    sweeper = merged_space(space, [])
+    with caplog.at_level(logging.WARNING, logger="issue_manager"):
+        sweeper.sweep(set())
+        sweeper.sweep(set())
+        assert caplog.text.count("#14") == 1
+        (path / "scratch").write_text("x", encoding="utf-8")
+        sweeper.sweep(set())
+    assert caplog.text.count("#14") == 2
