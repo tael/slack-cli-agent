@@ -448,7 +448,7 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
         closed = "--tools" in args or "*" in args
         restriction = request.tools.restriction if closed else ToolRestriction.NONE
         if restriction is ToolRestriction.EXACT_ALLOWLIST and _open_mcp_servers(
-            request.tools.names, mcp_servers
+            _server_wide_names(request.tools.names, mcp_servers), mcp_servers
         ):
             # An open server also carries the tools the allowlist never named.
             # The block cuts at the server, so that is the unit actually held
