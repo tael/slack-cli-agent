@@ -532,7 +532,7 @@ class MessagePublisher:
                                                      channel, thread_ts)
             except SLACK_CALL_ERRORS as exc:
                 if rich and self._verifier.block_limit_exceeded(exc):
-                    pieces = self._resplit(part)
+                    pieces = self._resplit(pending[idx])
                     if len(pieces) > 1:
                         self._audit(
                             kind=IncidentKind.BLOCKS_RESPLIT.value, channel=channel,
@@ -546,16 +546,14 @@ class MessagePublisher:
                         kind=IncidentKind.BLOCKS_REJECTED.value, channel=channel,
                         thread_ts=thread_ts, error=str(exc), body=part[:2000],
                     )
-                    plain = {k: v for k, v in kwargs.items() if k != "blocks"}
                     whole = f"{part}\n\n> {note}" if note else part
-                    plain["text"] = self._markdown.to_mrkdwn(whole)[:3900]
                     try:
-                        res = self._client.chat_postMessage(**plain)
+                        plain_ts = self._post_plain(kwargs, whole, parent_ts)
+                        posted.extend(plain_ts)
+                        if parent_ts is None:
+                            parent_ts = plain_ts[0]
                         sent += 1
                         idx += 1
-                        posted.append(res["ts"])
-                        if parent_ts is None:
-                            parent_ts = res["ts"]
                         continue
                     except SLACK_CALL_ERRORS as retry_exc:  # fold the retry failure into the original
                         exc = retry_exc
@@ -596,6 +594,20 @@ class MessagePublisher:
             )
         self._upload_csv(channel, parent_ts, csv_payloads)
         return PostReceipt(parent_ts=parent_ts or "", message_ts=tuple(posted), body=text)
+
+    def _post_plain(self, kwargs: dict[str, Any], whole: str, parent_ts: str | None) -> list[str]:
+        """Posts one rejected chunk as mrkdwn text, in as many messages as the
+        text limit needs. Returns the posted ts values."""
+        plain = {k: v for k, v in kwargs.items() if k != "blocks"}
+        out: list[str] = []
+        for text in self._splitter.chunk(self._markdown.to_mrkdwn(whole), 3900):
+            plain["text"] = text
+            res = self._client.chat_postMessage(**plain)
+            out.append(res["ts"])
+            plain.pop("reply_broadcast", None)
+            if not parent_ts:
+                plain["thread_ts"] = out[0]
+        return out
 
     def _upload_csv(
         self, channel: str, parent_ts: str | None, payloads: list[CsvFilePayload]

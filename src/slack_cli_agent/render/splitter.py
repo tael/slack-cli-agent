@@ -141,6 +141,25 @@ def split_by_block_budget(text: str, budget: int = MAX_BLOCKS) -> list[str]:
     return [p for p in out if p.strip()] or [text]
 
 
+def split_long_lines(lines: list[str], width: int) -> list[str]:
+    """Cuts any line longer than `width` into `width`-sized pieces, so a
+    line-based splitter never has to place a line that cannot fit."""
+    out: list[str] = []
+    for line in lines:
+        if len(line) <= width:
+            out.append(line)
+            continue
+        out.extend(line[i:i + width] for i in range(0, len(line), width))
+    return out
+
+
+def _first_table_row(lines: list[str]) -> int | None:
+    for i, line in enumerate(lines):
+        if line.strip().startswith("|"):
+            return i
+    return None
+
+
 class ContentSplitter:
     def __init__(self, settings: RuntimeSettings, block_builder: BlockBuilder) -> None:
         self._settings = settings
@@ -235,7 +254,24 @@ class ContentSplitter:
     def fit_piece(self, piece: str, limit: int) -> list[str]:
         if cards.is_open(piece.lstrip().split("\n", 1)[0]):
             return cards.split_card(piece, limit)
-        return self.fit_chunk(piece, limit)
+        return self._split_before_table(piece, limit) or self.fit_chunk(piece, limit)
+
+    def _split_before_table(self, piece: str, limit: int) -> list[str] | None:
+        """Text ahead of a table: the table has to start its own piece or its
+        later pieces lose the header row. None when there is no such table."""
+        if len(piece) <= limit:
+            return None
+        lines = piece.split("\n")
+        if lines[0].strip().startswith(("|", "```", ">")):
+            return None
+        at = _first_table_row(lines)
+        if not at:
+            return None
+        lead = "\n".join(lines[:at]).rstrip("\n")
+        return [
+            *(self.fit_chunk(lead, limit) if lead.strip() else []),
+            *self.fit_chunk("\n".join(lines[at:]), limit),
+        ]
 
     def fit_chunk(self, chunk: str, limit: int) -> list[str]:
         # Tables get their header + separator row repeated in each piece, or later
@@ -259,6 +295,7 @@ class ContentSplitter:
         if lines[0].strip().startswith("```"):
             fence = lines[0]
             body = lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:]
+            body = split_long_lines(body, max(1, limit - len(fence) - 8))
             out, cur = [], [fence]
             for row in body:
                 if len(cur) > 1 and len("\n".join([*cur, row, "```"])) > limit:
@@ -272,7 +309,7 @@ class ContentSplitter:
 
         if lines[0].strip().startswith(">"):
             out, cur = [], []
-            for row in lines:
+            for row in split_long_lines(lines, limit):
                 if cur and len("\n".join([*cur, row])) > limit:
                     out.append("\n".join(cur))
                     cur = []
@@ -283,7 +320,7 @@ class ContentSplitter:
 
         if len(lines) > 1:
             out, cur = [], []
-            for row in lines:
+            for row in split_long_lines(lines, limit):
                 if cur and len("\n".join([*cur, row])) > limit:
                     out.append("\n".join(cur))
                     cur = []
