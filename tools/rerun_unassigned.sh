@@ -6,13 +6,38 @@
 # A cancelled job is re-run only when its annotations carry the hosted runner
 # message. The concurrency group also cancels jobs, and re-running a superseded
 # pull request run would cancel the newer run of the same group.
+# A main push run whose only failures are tests over the time budget is re-run too.
 set -euo pipefail
 
 NO_RUNNER='not acquired by Runner'
 SUPERSEDED='higher priority waiting request'
 MAX_ATTEMPTS=3
 
+BUDGET='over the .* budget for tests not marked slow'
+AGGREGATE_JOB='all-green'
+
 say() { printf '[rerun] %s\n' "$*"; }
+
+# True when every failed job of a main push run failed only on the time budget.
+# Any other failed assertion, collection error or non-failure conclusion disqualifies it.
+time_budget_only() {
+  local jobs="$1" run="$2" branch default_branch ids id name log failed over
+  branch="$(jq -er '.head_branch' <<<"$run")"
+  default_branch="$(jq -r '.repository.default_branch // "main"' <<<"$run")"
+  [ "$event" = push ] && [ "$branch" = "$default_branch" ] || return 1
+  [ "$(jq -er '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "failure")] | length' <<<"$jobs")" -eq 0 ] || return 1
+  ids="$(jq -r --arg agg "$AGGREGATE_JOB" '.jobs[] | select(.conclusion == "failure" and .name != $agg) | .id' <<<"$jobs")"
+  [ -n "$ids" ] || return 1
+  for id in $ids; do
+    log="$(gh api "repos/{owner}/{repo}/actions/jobs/$id/logs" 2>/dev/null || true)"
+    failed="$(grep -cE '(^|[[:space:]])FAILED ' <<<"$log" || true)"
+    over="$(grep -E '(^|[[:space:]])FAILED ' <<<"$log" | grep -c "$BUDGET" || true)"
+    [ "$failed" -gt 0 ] && [ "$failed" -eq "$over" ] || return 1
+    if grep -qE '(^|[[:space:]])ERROR |[0-9]+ errors?[ ,]|Traceback' <<<"$log"; then return 1; fi
+    name="$(jq -r --argjson id "$id" '.jobs[] | select(.id == $id) | .name' <<<"$jobs")"
+    say "잡 $name 의 실패 $failed 건이 모두 시간 예산 초과다"
+  done
+}
 
 run_id="${1:?run id}"
 run="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id")"
@@ -60,6 +85,11 @@ jobs="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100")"
 # A failed, timed out or otherwise unfinished job stays for its author; --failed would rerun it too.
 other="$(jq -er '[.jobs[] | select(.conclusion != "success" and .conclusion != "cancelled" and .conclusion != "skipped")] | length' <<<"$jobs")"
 if [ "$other" -gt 0 ]; then
+  if time_budget_only "$jobs" "$run"; then
+    say "run $run_id 의 실패가 모두 시간 예산 초과라 실패한 잡을 다시 돌린다 (시도 $attempt)"
+    gh run rerun "$run_id" --failed
+    exit 0
+  fi
   say "run $run_id 에 성공·취소 말고 다른 결론의 잡이 있어 다시 돌리지 않는다"
   exit 0
 fi

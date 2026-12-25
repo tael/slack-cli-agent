@@ -38,6 +38,7 @@ def write_fake_gh(
     jobs: list[dict[str, object]],
     annotations: dict[int, list[str]],
     latest_id: int,
+    logs: dict[int, str] | None = None,
 ) -> Path:
     payloads = {
         "run": run,
@@ -46,6 +47,8 @@ def write_fake_gh(
     }
     for job_id, messages in annotations.items():
         payloads[f"ann-{job_id}"] = [{"message": message} for message in messages]
+    for job_id, text in (logs or {}).items():
+        (directory / f"log-{job_id}.txt").write_text(text, encoding="utf-8")
     for key, value in payloads.items():
         (directory / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
     fake = directory / "gh"
@@ -59,6 +62,7 @@ def write_fake_gh(
         f'  */actions/runs/{RUN_ID}) cat "$dir/run.json" ;;\n'
         f'  */actions/runs/{RUN_ID}/jobs*) cat "$dir/jobs.json" ;;\n'
         '  */check-runs/*/annotations) id="${2%/annotations}"; id="${id##*/}"; cat "$dir/ann-$id.json" ;;\n'
+        '  */actions/jobs/*/logs) id="${2%/logs}"; id="${id##*/}"; cat "$dir/log-$id.txt" ;;\n'
         '  */workflows/*/runs\\?*) cat "$dir/latest.json" ;;\n'
         '  *) echo "unexpected endpoint: $2" >&2; exit 1 ;;\n'
         'esac\n',
@@ -84,6 +88,28 @@ def run_script(tmp_path: Path, **fake: object) -> tuple[subprocess.CompletedProc
     )
     calls = tmp_path / "calls"
     return result, calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+TS = "unit (3.15.3)\t시험과 커버리지\t2026-12-25T07:49:43.96Z "
+OVER = (
+    "test call took 10.55s, over the 5.00s budget for tests not marked slow "
+    "(budget 1.0s x load factor 5.00). Make it faster (fake the clock)."
+)
+
+
+def pytest_log(*failures: str, summary: str) -> str:
+    lines = [f"{TS}FAILED tests/unit/{name}" for name in failures]
+    return "\n".join([f"{TS}=== short test summary info ===", *lines, f"{TS}{summary} in 130.57s"])
+
+
+def over_budget_run(log: str, **run_overrides: object) -> dict[str, object]:
+    return {
+        "run": a_run(event="push", head_branch="main", **run_overrides),
+        "jobs": [job(1, "success", "lint"), job(2, "failure"), job(3, "failure", "all-green")],
+        "annotations": {},
+        "latest_id": RUN_ID,
+        "logs": {2: log},
+    }
 
 
 def a_run(**overrides: object) -> dict[str, object]:
@@ -266,3 +292,49 @@ def test_the_workflow_reacts_to_cancelled_tests_runs_with_write_access_to_action
     assert "github.event.workflow_run.run_attempt < 3" in text
     assert "actions: write" in text
     assert "tools/rerun_unassigned.sh ${{ github.event.workflow_run.id }}" in text
+
+
+def test_a_main_run_that_failed_only_on_the_time_budget_is_rerun(tmp_path: Path) -> None:
+    log = pytest_log(
+        f"test_a.py::test_x[workflows] - {OVER}",
+        f"test_b.py::TestC::test_y - {OVER}",
+        summary="2 failed, 12415 passed, 176 skipped",
+    )
+    result, calls = run_script(tmp_path, **over_budget_run(log))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"run rerun {RUN_ID} --failed" in calls
+
+
+def test_a_time_budget_failure_next_to_an_assertion_failure_is_not_rerun(tmp_path: Path) -> None:
+    log = pytest_log(
+        f"test_a.py::test_x - {OVER}",
+        "test_b.py::test_y - assert 1 == 2",
+        summary="2 failed, 10 passed",
+    )
+    result, calls = run_script(tmp_path, **over_budget_run(log))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_time_budget_failure_next_to_a_collection_error_is_not_rerun(tmp_path: Path) -> None:
+    log = pytest_log(f"test_a.py::test_x - {OVER}", summary="1 failed, 10 passed, 1 error")
+    log += f"\n{TS}ERROR tests/unit/test_c.py - ImportError"
+    result, calls = run_script(tmp_path, **over_budget_run(log))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_time_budget_failure_on_a_pull_request_is_not_rerun(tmp_path: Path) -> None:
+    log = pytest_log(f"test_a.py::test_x - {OVER}", summary="1 failed, 10 passed")
+    fake = over_budget_run(log)
+    fake["run"] = a_run()
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_time_budget_failure_is_not_rerun_past_the_attempt_cap(tmp_path: Path) -> None:
+    log = pytest_log(f"test_a.py::test_x - {OVER}", summary="1 failed, 10 passed")
+    result, calls = run_script(tmp_path, **over_budget_run(log, run_attempt=3))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
