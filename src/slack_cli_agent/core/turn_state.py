@@ -87,6 +87,14 @@ class _Turn:
 
 
 @dataclass(frozen=True)
+class AwaitingState:
+    """Whether the reply waits on an answer, and what said so."""
+
+    waiting: bool
+    by: str
+
+
+@dataclass(frozen=True)
 class _Draft:
     """The answer after guards and control tags, before it is rendered for Slack."""
 
@@ -97,6 +105,7 @@ class _Draft:
     had_nowatch: bool
     recipient: Recipient | None
     resume: ResumeSignal
+    awaiting: AwaitingState | None = None
 
 
 @dataclass(frozen=True)

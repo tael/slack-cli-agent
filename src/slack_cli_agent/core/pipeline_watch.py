@@ -198,18 +198,27 @@ class WatchFollowUp:
             except Exception as exc:  # noqa: BLE001 — cosmetic
                 log.error("대체된 감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
 
-    def follow_up(self, turn: _Turn, draft: _Draft, next_check_at: float | None) -> bool:
-        """Closes the thread or registers its watch; whether a watch is now running."""
+    def follow_up(
+        self, turn: _Turn, draft: _Draft, next_check_at: float | None, *, posted: bool = True,
+    ) -> bool:
+        """Closes the thread or registers its watch; whether a watch is now running.
+
+        A reply that never reached the thread closes nothing and registers no
+        tag watch: the asker has not seen it. Work already launched is still
+        watched, since it runs whether or not the reply went up.
+        """
         ctx = turn.ctx
         watch_desc = draft.watch_desc
         watch_run_id = self._watch_run_id(turn.run_id, turn.earlier_run_id)
-        if draft.closing:
+        if not posted:
+            watch_desc = self._watch_desc_for_launched(turn.workdir, watch_run_id)
+        elif draft.closing:
             self._close_thread(ctx)
         else:
             watch_desc = watch_desc or self._watch_desc_for_launched(turn.workdir, watch_run_id)
         watching = bool(watch_desc) and self._register_watch(
             ctx, turn.principal, watch_desc, turn.workdir, watch_run_id, watch_due_at(draft.watch_due_raw),
-            None if draft.closing else next_check_at,
+            None if draft.closing and posted else next_check_at,
         )
         # Records how this reply landed on the watch question, so the NOWATCH verdict
         # rate can be aggregated.

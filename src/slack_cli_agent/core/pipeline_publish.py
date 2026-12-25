@@ -108,7 +108,7 @@ class PublishStage:
         if closing:
             body, watch_desc = self._reply.drop_closing_conflicts(body, watch_desc, ctx)
         body, resume = take_resume_signal(body)
-        body = self._reply.apply_ask_tag(body, ctx, closing=closing)
+        body, awaiting = self._reply.apply_ask_tag(body, ctx, closing=closing)
         # The model ends a reply that needs no watch with `[[NOWATCH]]`; it is a
         # signal, not content. Strip it here, after guards and the ask tag, so
         # it never reaches the channel in any render path.
@@ -140,6 +140,7 @@ class PublishStage:
         return _Draft(
             body=body, watch_desc=watch_desc, watch_due_raw=watch_due_raw,
             closing=closing, had_nowatch=had_nowatch, recipient=recipient, resume=resume,
+            awaiting=awaiting,
         )
 
     def publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome:
@@ -185,7 +186,8 @@ class PublishStage:
                 ack_retracted=self._ack.retract(turn),
             )
             self._recorder.record(turn)
-            return HandleOutcome(ok=True)
+            watching = self._watch_follow_up.follow_up(turn, draft, next_check_at, posted=False)
+            return HandleOutcome(ok=True, watching=watching)
 
         delivery = self._deliver(turn, body, image_ts)
         turn.stages.mark("post")
@@ -208,7 +210,9 @@ class PublishStage:
             answer=_AnswerFields(body=delivery.body, question=ctx.text, parts=delivery.parts),
             posted=delivery.posted,
         )
-        watching = self._watch_follow_up.follow_up(turn, draft, next_check_at)
+        if delivery.posted:
+            self._reply.commit_awaiting(ctx, draft.awaiting)
+        watching = self._watch_follow_up.follow_up(turn, draft, next_check_at, posted=delivery.posted)
         resumed = resume.commit(delivery.posted, watching)
         self._after_post.report_blocked_tools(turn)
         # The final mark belongs to the worker: it owns queue completion and the
