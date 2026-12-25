@@ -122,7 +122,7 @@ class TestBusinessBlock:
     def test_keeps_permission_notice_and_drops_only_lookup_inducement(self) -> None:
         chat = _ctx(channel_mode="chat", turn_tier=TurnTier.READ, turn_reads_only=True)
         text = TurnTierSection().render(chat)
-        assert "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다" in text
+        assert "권한 밖인 수단은 '이 턴 권한 밖'이라고 답한다" in text
         assert "조회 도구로 먼저 찾아 답한다" not in text
 
     def test_work_channel_keeps_lookup_inducement(self) -> None:
@@ -133,9 +133,9 @@ class TestBusinessBlock:
 class TestNameAfterMention:
     def test_one_line_goes_into_the_speaker_guidance(self) -> None:
         text = AskerSection().render(_ctx(asker_name="신영철", asker_id="UHG"))
-        assert "꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다." in text
+        assert "<@사용자ID> 멘션 뒤에 같은 사람 이름을 또 쓰지 않는다." in text
 
     def test_also_enters_owner_turn(self) -> None:
         owner = Principal(user_id="U0", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
         text = AskerSection().render(_ctx(principal=owner))
-        assert "꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다." in text
+        assert "<@사용자ID> 멘션 뒤에 같은 사람 이름을 또 쓰지 않는다." in text

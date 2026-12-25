@@ -294,10 +294,10 @@ class TestPresentPeopleSection:
         )
         assert section.applies_to(ctx) is True
         text = section.render(ctx)
-        assert "이 대화에 함께 있는 사람이다" in text
+        assert "이 대화에 참여한 사람 목록이다" in text
         assert "- 홍길동 <@U1>" in text
         assert "- 임꺽정 <@U2>" in text
-        assert "여기 있는 사람을 없는 사람처럼 말하지 않는다." in text
+        assert "그 사람을 없는 사람처럼 말하지 않는다." in text
 
     def test_the_person_who_spoke_to_it_gets_the_display_mark(self) -> None:
         from slack_cli_agent.prompt.sections import CompositionContext, PresentPeopleSection

@@ -480,23 +480,28 @@ class ReviewFormatSection(PromptSection):
 #: pipeline._resolve_recipient strips this tag but never adds it, so without
 #: this rule a bot-to-bot hand-off has no recipient to route on.
 RECIPIENT_RULE = (
-    "\n\n답변 마지막 줄에 수신자 표식을 반드시 하나 쓴다. 표식은 이 답을 받는 쪽을 "
-    "적는다. 누가 말을 걸었는지와 상관없이 아래 셋 중 하나다.\n"
-    "- 지금 말을 건 쪽에게 답하면 [[RECIPIENT:ASKER]]. 말을 건 쪽이 사람이든 봇이든 같다\n"
-    "- 소유자에게 확인을 구하거나 보고하면 [[RECIPIENT:OWNER]]\n"
-    "- 말을 건 쪽이 아닌 다른 봇에게 검토나 지시를 보내면 "
-    "[[RECIPIENT:BOT:그 봇의 사용자 ID]]. 본문 첫머리에 같은 봇의 꺾쇠 멘션을 둔다\n"
-    "BOT 은 봇 계정에만 쓴다. 사람에게 하는 답에 BOT 을 쓰지 않는다.\n"
-    "두 수신자를 한 답변에 섞지 않는다. [[TO:...]] 같은 다른 형식은 인식되지 않는다. "
-    "이 표식은 게시 전에 지워진다.\n"
-    "답할 말이 없으면 수신자 표식 없이 [[침묵]] 한 줄만 쓴다. 설명 문장도 붙이지 않는다.\n"
-    "사유가 감사·동의·확인·타인·마무리면 [[침묵]] 뒤에 그 단어를 붙인다."
+    "\n\n답변 마지막 줄에 이 답을 받을 대상을 표식 하나로 적는다. 누가 말을 걸었는지가 아니라 "
+    "누구에게 답하는지가 기준이다. 표식은 게시 전에 지워진다.\n"
+    "- [[RECIPIENT:ASKER]]: 지금 말을 건 사람이나 봇에게 답할 때\n"
+    "- [[RECIPIENT:OWNER]]: 소유자에게 확인을 구하거나 보고할 때\n"
+    "- [[RECIPIENT:BOT:그 봇의 사용자 ID]]: 말을 건 쪽이 아닌 다른 봇에게 검토를 요청하거나 "
+    "지시할 때. 본문 첫머리에서 그 봇을 멘션한다\n"
+    "BOT 표식은 봇 계정에만 쓴다.\n"
+    "한 답변에 수신자는 하나만 둔다. [[TO:...]] 같은 다른 형식은 인식되지 않는다.\n"
+    "답할 내용이 없으면 수신자 표식과 설명 없이 [[침묵]] 만 쓴다. "
+    "이유가 감사, 동의, 확인, 타인, 마무리 중 하나면 [[침묵]] 뒤에 그 단어를 붙인다."
 )
 
 
 #: Slack shows a mention as the person's name, so a name written right after it reads twice.
 MENTION_NAME_RULE = (
-    "\n\n꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다. 슬랙이 멘션을 이름으로 보여 준다."
+    "\n\n<@사용자ID> 멘션 뒤에 같은 사람 이름을 또 쓰지 않는다. 슬랙이 멘션을 이름으로 표시한다."
+)
+
+#: Shared by the owner and the non-owner asker notes.
+SPEAKER_RULE = (
+    "스레드에는 다른 사람도 참여할 수 있다. 앞 메시지와 지금 메시지를 쓴 사람이 다를 수 있다.\n"
+    "메시지 첫 줄 대괄호에는 시각과 화자가 적혀 있다. 화자는 이 대괄호의 이름만 보고 판단한다.\n"
 )
 
 
@@ -525,24 +530,16 @@ class AskerSection(PromptSection):
     def _render(self, ctx: CompositionContext) -> str:
         library = ctx._library_or_raise()
         if ctx.is_owner:
-            bots = (
-                "\n같은 자리에 도는 다른 봇들은 사람이 아니다. 위 금지의 대상이 아니다.\n"
-                "소유자가 어느 봇과 이야기하라고 시키면 답변 첫머리에서 그 봇을 꺾쇠 멘션으로 "
-                "직접 부른다. 이름만 적으면 알림이 가지 않아 말이 오가지 않는다."
-            )
-            if self._peer_bot_ids:
-                bots += "\n함께 도는 짝 봇은 " + ", ".join(
-                    f"<@{uid}>" for uid in self._peer_bot_ids
-                ) + " 다."
+            peers = ", ".join(f"<@{uid}>" for uid in self._peer_bot_ids)
             return (
-                "\n\n지금 말을 건 사람은 소유자 본인이다.\n"
-                "이 스레드에 다른 사람도 함께 있을 수 있다. "
-                "앞 턴을 말한 사람과 지금 말한 사람이 다를 수 있다.\n"
-                "본문 첫 줄 대괄호 안이 시각과 그 말을 한 사람이다. 그것으로만 화자를 판단한다.\n"
-                "소유자의 말에 다른 사람을 멘션해 답하지 않는다. "
-                "소유자에게 하는 답에는 멘션을 붙이지 않는다."
-                + bots
-                + library.text("DIRECTION_NOTE")
+                "\n\n지금 말을 건 사람은 소유자다.\n"
+                + SPEAKER_RULE
+                + "소유자에게 답할 때는 소유자도 다른 사람도 멘션하지 않는다.\n"
+                "다른 봇에는 이 멘션 제한을 적용하지 않는다. "
+                "소유자가 특정 봇과 대화하라고 지시하면 답변 첫머리에서 그 봇을 <@사용자ID> 형식으로 "
+                "멘션한다. 이름만 쓰면 알림이 가지 않는다."
+                + (f"\n함께 운영하는 봇: {peers}" if peers else "")
+                + "\n\n" + library.text("DIRECTION_NOTE").strip()
             )
         # A delegated turn is a controller bot by construction. Keyed on the
         # bots_info lookup alone, a failed lookup would hand a turn that holds
@@ -558,13 +555,11 @@ class AskerSection(PromptSection):
             "누구의 상태인지 확실하지 않으면 조회 결과를 그 사람 것으로 제시하지 않는다."
         )
         note += (
-            "\n\n이 스레드에 다른 사람도 함께 있을 수 있다. "
-            "앞 턴을 말한 사람과 지금 말한 사람이 다를 수 있다.\n"
-            "본문 첫 줄 대괄호 안이 시각과 그 말을 한 사람이다. 그것으로만 화자를 판단한다.\n"
+            "\n\n" + SPEAKER_RULE +
             "누구에게 하는 말인지 본문으로 확정되지 않으면 멘션 없이 답한다. "
             "앞 턴에서 멘션했다는 이유로 이어 붙이지 않는다."
         )
-        note += library.text("DIRECTION_NOTE")
+        note += "\n\n" + library.text("DIRECTION_NOTE").strip()
         # Owner directive: never mention people when replying, in every channel.
         note += "\n\n지금 말을 건 사람에게 답할 때 <@ID> 멘션을 붙이지 않는다. 이름 없이 본문만 쓴다."
         return note
@@ -901,7 +896,7 @@ class PresentPeopleSection(PromptSection):
         return len(ctx.people) >= 2
 
     def render(self, ctx: CompositionContext) -> str:
-        lines = ["", "", "이 대화에 함께 있는 사람이다. 말했거나 멘션으로 불려 들어왔다."]
+        lines = ["", "", "이 대화에 참여한 사람 목록이다. 직접 말했거나 멘션된 사람이다."]
         for name, mention in ctx.people:
             who = f"- {name} {mention}"
             if mention == f"<@{ctx.asker_id}>":
@@ -909,11 +904,10 @@ class PresentPeopleSection(PromptSection):
             lines.append(who)
         lines += [
             "",
-            "여기 있는 사람을 없는 사람처럼 말하지 않는다.",
-            "멘션으로 불렸으면 알림을 받고 이 스레드를 보고 있다.",
-            '"그분께 전달하실 때" 나 "넘기실 때" 처럼 제3자로 두고 말하지 않는다.',
-            "그 사람에게 물을 것이 있으면 멘션 없이 이름으로 직접 묻는다.",
-            "누가 답해야 할 일이면 이름으로 그렇게 말한다. 사람에게 <@ID> 멘션을 쓰지 않는다.",
+            "목록에 있는 사람은 이 스레드를 볼 수 있다.",
+            '그 사람을 없는 사람처럼 말하지 않는다. "그분께 전달하실 때" 같은 제3자 표현은 쓰지 않는다.',
+            "그 사람에게 물을 것이 있거나 그 사람이 답해야 할 일이면 이름을 불러 말한다.",
+            "사람에게는 <@ID> 멘션을 쓰지 않는다.",
         ]
         return "\n".join(lines)
 
@@ -988,7 +982,7 @@ class TurnTierSection(SingleLoopAware, PromptSection):
     model.
     """
 
-    _RULE = "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다"
+    _RULE = "권한 밖인 수단은 '이 턴 권한 밖'이라고 답한다. '수단이 없다'고 답하지 않는다"
     #: Work turns only: in a chat channel this line sends small talk to a lookup.
     _LOOKUP_FIRST = "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다"
     _LOOKUP_DELEGATED = "조회로 답할 수 있는 질문은 Agent 로 작업자에게 조회를 맡겨 답한다"
