@@ -201,3 +201,30 @@ class TestSleepPollGuard:
     def test_ci_watch_non_waits_pass(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
+
+    LAND_LOOP = "for i in 1 2 3 4 5 6 7 8; do gh pr checks $1 && break; sleep 5; done"
+
+    @pytest.mark.parametrize("command", [
+        f"cat > /tmp/w/land.sh <<'E'\n{LAND_LOOP}\nE\ncd /repo; bash /tmp/w/land.sh 26\ngit status",
+        f"cat <<'E' > /tmp/w/land.sh\n{LAND_LOOP}\nE\ncd /tmp/w && bash -o pipefail land.sh 26 2>&1 | tail -3",
+        f"tee land.sh <<'E' >/dev/null\n{LAND_LOOP}\nE\nchmod +x land.sh && ./land.sh 26",
+        "cat > w.sh <<'E'\nwhile ! test -f done; do sleep 5; done\nE\ntimeout 100 sh w.sh",
+        "cat > w.sh <<'E'\ngh pr checks 3 --watch\nE\nbash w.sh",
+        "cat > w.sh <<'E'\nsleep 60\nE\nbash w.sh",
+    ])
+    def test_wait_in_a_script_written_and_run_by_the_command_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+
+    @pytest.mark.parametrize("command", [
+        f"cat > land.sh <<'E'\n{LAND_LOOP}\nE\nchmod +x land.sh; bash -n other.sh",
+        f"cat > land.sh <<'E'\n{LAND_LOOP}\nE\nbash land.sh 26 > o 2>&1 &",
+        f"cat > land.sh <<'E'\n{LAND_LOOP}\nE\nnohup sh -c 'bash -o pipefail \"land.sh\"' > o 2>&1 &",
+        f"cat > land.sh <<'E'\n{LAND_LOOP}\nE\ngit add land.sh && cat land.sh",
+        f"cat > land.sh <<'E'\n{LAND_LOOP}\nE\nbash -n land.sh && echo ok",
+        "cat > w.py <<'E'\nimport time\nwhile work():\n    time.sleep(1)\nE\npython3 w.py",
+        "cat > w.sh <<'E'\nfor i in 1 2 3; do curl -s localhost && break; sleep 2; done\nE\nbash w.sh",
+    ])
+    def test_script_that_does_not_hold_the_turn_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
