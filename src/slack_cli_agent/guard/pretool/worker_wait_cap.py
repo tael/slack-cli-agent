@@ -5,7 +5,8 @@ read-only worker has run past WORKER_WAIT_SEC, every further tool call is
 denied with an instruction to return what it has and mark what it could not
 finish as unconfirmed, so the main gets a result and answers from it. The
 Agent tool takes no timeout, so the worker's next tool call is where the wait
-can be cut.
+can be cut. A denial cannot stop a call already running, so before that a Bash
+timeout that would run past the cap is clamped to what is left of it.
 
 A worker is never cut when it writes: its type is not on the read-only list,
 it already made a write call, or the call at hand is a write.
@@ -27,10 +28,12 @@ from typing import Any
 try:
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.command_writes import is_write_call
+    from slack_cli_agent.guard.pretool import turn_budget
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.command_writes import is_write_call
+    from slack_cli_agent.guard.pretool import turn_budget
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "worker_wait_cap"
@@ -40,6 +43,9 @@ MARKER = "[작업자 대기 상한]"
 
 #: Seconds a read-only worker may run before its next tool call is refused.
 WORKER_WAIT_SEC = 90
+
+#: Shortest Bash timeout a clamp leaves, so a call made just under the cap can still return.
+MIN_CALL_SEC = 10
 
 #: Worker types that only look things up. Any other type may write, so it is not cut.
 READ_ONLY_TYPES = frozenset({"lookup", "analyst", "probe", "verifier", "advisor"})
@@ -104,8 +110,8 @@ def started_and_wrote(path: Path) -> tuple[float | None, bool]:
     return started, wrote
 
 
-def cut(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> int | None:
-    """Seconds the worker has run when this call should be refused, else None."""
+def _capped_elapsed(call: hookkit.Call, now: float) -> float | None:
+    """Seconds the worker has run, or None when the cap does not apply to this call."""
     data = call.data
     if not data.get("agent_id") or any(call.env.get(name) for name in NESTED_ENVS):
         return None
@@ -117,15 +123,53 @@ def cut(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> int | Non
     if path is None:
         return None
     started, wrote = started_and_wrote(path)
-    if started is None or wrote or now - started <= cap:
+    if started is None or wrote:
         return None
-    return int(now - started)
+    return now - started
+
+
+def cut(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> int | None:
+    """Seconds the worker has run when this call should be refused, else None."""
+    elapsed = _capped_elapsed(call, now)
+    if elapsed is None or elapsed <= cap:
+        return None
+    return int(elapsed)
+
+
+def clamp(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> hookkit.GuardResult | None:
+    """A shorter timeout for a foreground Bash call that would run past the cap, else None."""
+    if call.tool_name != "Bash" or call.tool_input.get("run_in_background"):
+        return None
+    elapsed = _capped_elapsed(call, now)
+    if elapsed is None:
+        return None
+    target = max(int(cap - elapsed), MIN_CALL_SEC)
+    wanted = call.tool_input.get("timeout")
+    wanted_ms = wanted if isinstance(wanted, (int, float)) else turn_budget.default_bash_ms(call.env)
+    if wanted_ms <= target * 1000:
+        return None
+    turn_left = turn_budget.seconds_left(call)
+    if turn_left is not None:
+        # Below this turn_budget denies or backgrounds the call, and its answer stands.
+        if turn_left < turn_budget.MIN_CLAMP_SEC:
+            return None
+        target = min(target, int(turn_left))
+    return hookkit.GuardResult(
+        context=(
+            f"Bash timeout 을 {target}초로 줄였다. 이 작업자의 상한이 {cap}초이고 호출한 쪽이 결과를 기다리고 있다. "
+            "이 호출이 시간 초과로 끝나면 다시 시도하지 말고 지금까지 얻은 결과로 반환한다."
+        ),
+        updated_input={**call.tool_input, "timeout": target * 1000},
+        rule_id="worker_wait_clamp",
+        match=f"elapsed={int(elapsed)}s timeout={target}s",
+    )
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    elapsed = cut(call, time.time())
+    now = time.time()
+    elapsed = cut(call, now)
     if elapsed is None:
-        return None
+        return clamp(call, now)
     return hookkit.GuardResult(
         deny=REASON.format(elapsed=elapsed, cap=WORKER_WAIT_SEC),
         rule_id="worker_wait_cap",

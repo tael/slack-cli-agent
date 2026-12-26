@@ -190,6 +190,15 @@ class TestRunGuards:
             "additionalContext": "뺐다\n\n계획",
         }}
 
+    def test_rewrites_of_different_keys_are_both_kept(self, tmp_path: Path) -> None:
+        guards = [
+            _guard("glob", hookkit.GuardResult(updated_input={"command": "바뀜", "timeout": 9}), []),
+            _guard("cap", hookkit.GuardResult(updated_input={"command": "원래", "timeout": 3}), []),
+        ]
+        out = hookkit.run_guards(guards, _call(tmp_path, command="원래", timeout=9))
+        assert out is not None
+        assert out["hookSpecificOutput"]["updatedInput"] == {"command": "바뀜", "timeout": 3}
+
     def test_a_later_guard_sees_the_original_input(self, tmp_path: Path) -> None:
         inputs: list[Any] = []
 
