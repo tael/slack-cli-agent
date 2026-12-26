@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ DELEGATING = {AGENT_DELEGATION_ENV: "1"}
 ELAPSED = agent_cap.DEEP_CAPS.elapsed_sec
 
 
-def _data(tmp_path: Path, age_sec: int, tokens: int = 1000) -> dict[str, Any]:
+def _data(tmp_path: Path, age_sec: float, tokens: int = 1000) -> dict[str, Any]:
     started = (datetime.now(UTC) - timedelta(seconds=age_sec)).isoformat()
     path = tmp_path / "s.jsonl"
     rows = [
@@ -49,7 +50,24 @@ def test_under_the_caps_nothing_is_added(tmp_path: Path) -> None:
     assert cap_notice.context_for(_data(tmp_path, 10), DELEGATING) == ""
 
 
-@pytest.mark.parametrize("env", [{}, {**DELEGATING, "SCA_VERIFY_NESTED": "1"}])
+def test_a_result_shortly_before_the_elapsed_cap_says_how_much_is_left(tmp_path: Path) -> None:
+    text = cap_notice.context_for(_data(tmp_path, ELAPSED - 40), DELEGATING)
+
+    assert re.search(r"(39|40)초 남", text)
+    assert "긴" in text and "[[CONTINUE]]" in text
+
+
+def test_the_last_fraction_of_a_second_still_gets_the_notice(tmp_path: Path) -> None:
+    assert "1초 남" in cap_notice.context_for(_data(tmp_path, ELAPSED - 0.5), DELEGATING)
+
+
+def test_a_workers_result_shortly_before_the_cap_gets_nothing(tmp_path: Path) -> None:
+    data = {**_data(tmp_path, ELAPSED - 40), "agent_id": "a1"}
+
+    assert cap_notice.context_for(data, DELEGATING) == ""
+
+
+@pytest.mark.parametrize("env", [{},{**DELEGATING, "SCA_VERIFY_NESTED": "1"}])
 def test_a_turn_the_main_guard_does_not_cap_gets_nothing(tmp_path: Path, env: dict[str, str]) -> None:
     assert cap_notice.context_for(_data(tmp_path, ELAPSED + 8), env) == ""
 
