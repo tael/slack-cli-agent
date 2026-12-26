@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 JUDGE_HOUR = 10  # KST, on the day after the question
 JUDGE_GIVEUP_DAYS = 3
 MAX_ATTEMPTS = 3
+MAX_REQUEST_ATTEMPTS = 5
 FAILED_NOTICE = "답을 만들지 못했어요. 실행이 실패했어요."
 _TOOL_CALL_TYPES = frozenset({"tool_use", "function_call", "custom_tool_call"})
 
@@ -149,11 +150,8 @@ class ShadowService:
             log.error("그림자 채널 %d개가 있으나 사용자 세션 토큰이 없어 원본 채널을 읽지 못한다", len(pairs))
             return
         requests = self._take_requests()
-        for req in requests:
-            if req.get("target") in pairs:
-                self._guarded(self._poll, req["target"], pairs[req["target"]], engine, req["oldest"])
         if requests:
-            self._requests_path.unlink(missing_ok=True)
+            self._run_requests(requests, pairs, engine)
         self._retry_stuck(pairs, engine)
         for target, source in pairs.items():
             self._guarded(self._poll, target, source, engine, None)
@@ -164,8 +162,30 @@ class ShadowService:
         for item in due:
             self._guarded(self._judge, item, engine)
 
+    def _run_requests(self, requests: list[dict[str, Any]], pairs: Mapping[str, str], engine: EngineSlot) -> None:
+        """Failed requests stay in the file with their `oldest` until
+        MAX_REQUEST_ATTEMPTS, then are dropped."""
+        kept: list[dict[str, Any]] = []
+        for req in requests:
+            if req.get("target") not in pairs:
+                continue
+            if self._guarded(self._poll, req["target"], pairs[req["target"]], engine, req["oldest"]):
+                continue
+            tries = int(req.get("attempts", 0)) + 1
+            if tries >= MAX_REQUEST_ATTEMPTS:
+                log.error("그림자 소급 요청이 %d회 실패해 버린다 : %s", tries, req["target"])
+                continue
+            kept.append({**req, "attempts": tries})
+        try:
+            if kept:
+                self._requests_path.write_text(json.dumps(kept), encoding="utf-8")
+            else:
+                self._requests_path.unlink(missing_ok=True)
+        except OSError:
+            log.exception("그림자 소급 요청 파일을 갱신하지 못했다")
+
     @staticmethod
-    def _guarded(fn: Callable[..., object], *args: Any) -> None:
+    def _guarded(fn: Callable[..., object], *args: Any) -> bool:
         # One pair failing (a source the session cannot read) must not stop
         # the others in the same round.
         try:
@@ -174,6 +194,8 @@ class ShadowService:
             raise
         except Exception:
             log.exception("그림자 평가 실패 : %s", fn.__name__)
+            return False
+        return True
 
     def _poll(self, target: str, source: str, engine: EngineSlot, oldest: str | None) -> int:
         """New top-level posts, oldest first. A source seen for the first time
@@ -349,7 +371,7 @@ class ShadowService:
     def _take_requests(self) -> list[dict[str, Any]]:
         """Backfill requests, `[{"target", "days"}]` in a file. `oldest` is
         fixed on first read so a restart does not move the start; the file is
-        removed only after the backfill ran."""
+        removed only after the backfill succeeded."""
         if not self._requests_path.exists():
             return []
         try:

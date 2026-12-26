@@ -16,6 +16,7 @@ from slack_cli_agent.core.application import Application
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.shadow.service import (
     FAILED_NOTICE,
+    MAX_REQUEST_ATTEMPTS,
     ShadowService,
     TurnResult,
     blind_violations,
@@ -205,6 +206,57 @@ def test_retroactive_request_goes_through_past_questions_and_deletes_file(tmp_pa
     service.tick(_slot)
     assert [p[2] for p in posts][1:] == ["답"]
     assert not (tmp_path / "shadow_requests.json").exists()
+
+
+class _FlakyApi(_Api):
+    def __init__(self, history: list[dict[str, Any]], failures: int) -> None:
+        super().__init__(history)
+        self.failures = failures
+
+    def __call__(self, method: str, **params: Any) -> dict[str, Any]:
+        if method == "conversations.history" and self.failures:
+            self.failures -= 1
+            raise OSError("일시 오류")
+        return super().__call__(method, **params)
+
+
+def test_failed_backfill_request_stays_with_same_oldest_and_retries_without_duplicates(tmp_path: Path) -> None:
+    api = _FlakyApi([_question()], failures=1)
+    service, posts, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 86400)
+    path = tmp_path / "shadow_requests.json"
+    path.write_text(json.dumps([{"target": TARGET, "days": 2}]))
+    service.tick(_slot)
+    kept = json.loads(path.read_text())
+    assert len(kept) == 1 and posts == []
+    service.tick(_slot)
+    assert not path.exists()
+    assert [p[2] for p in posts][1:] == ["답"]
+    service.tick(_slot)
+    assert [p[2] for p in posts].count("답") == 1
+
+
+def test_only_succeeded_requests_leave_the_file(tmp_path: Path) -> None:
+    api = _FlakyApi([_question()], failures=1)
+    service, _, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 86400)
+    path = tmp_path / "shadow_requests.json"
+    path.write_text(json.dumps([
+        {"target": TARGET, "days": 2, "oldest": "1.0"}, {"target": TARGET, "days": 3, "oldest": "2.0"},
+    ]))
+    service.tick(_slot)
+    kept = json.loads(path.read_text())
+    assert [r["oldest"] for r in kept] == ["1.0"]
+
+
+def test_persistently_failing_request_is_dropped_at_the_cap_with_a_log(tmp_path: Path, caplog: Any) -> None:
+    api = _FlakyApi([_question()], failures=10**6)
+    service, _, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 86400)
+    path = tmp_path / "shadow_requests.json"
+    path.write_text(json.dumps([{"target": TARGET, "days": 2}]))
+    for _ in range(MAX_REQUEST_ATTEMPTS):
+        assert path.exists()
+        service.tick(_slot)
+    assert not path.exists()
+    assert "소급 요청이" in caplog.text
 
 
 def test_verdict_only_when_a_real_reply_exists_after_10_the_next_day(tmp_path: Path) -> None:
