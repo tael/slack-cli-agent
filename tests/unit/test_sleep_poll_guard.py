@@ -218,6 +218,30 @@ class TestSleepPollGuard:
         assert "--auto" in reason and "sleep" in reason
 
     @pytest.mark.parametrize("command", [
+        "gh pr create --fill\nfor i in 1 2 3 4 5 6 7 8; do sleep 12; gh pr checks | grep -q pass && break; done",
+        "for i in 1 2 3 4 5 6 7 8; do sleep 6; gh pr checks feat/x | head -3; done",
+        "until gh run view 9 | grep -q completed; do sleep 5; done",
+        "sleep 60; gh pr checks 3",
+        "cd /tmp/wt && sleep 20; gh pr checks; gh pr view --json headRefOid",
+        "gh pr create --fill; sleep 20; gh pr checks --watch=false",
+    ])
+    def test_every_ci_wait_gets_the_ci_reason(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert reason.startswith(sleep_poll_guard.CI_WATCH_REASON)
+
+    def test_wait_loop_without_a_ci_query_keeps_the_loop_reason(self) -> None:
+        command = "git commit -m 'gh pr checks'; while ! test -f done; do sleep 5; done"
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        assert result["hookSpecificOutput"]["permissionDecisionReason"].startswith(sleep_poll_guard.REASON)
+
+    def test_ci_reason_covers_repos_without_required_checks_and_subagents(self) -> None:
+        assert "필수 검사가 없는" in sleep_poll_guard.CI_WATCH_REASON
+        assert "하위 에이전트" in sleep_poll_guard.CI_WATCH_REASON
+
+    @pytest.mark.parametrize("command", [
         "sleep 5; gh pr checks 3",
         "gh pr checks 3; sleep 20; curl -s localhost",
         "sleep 20; curl -s localhost; gh pr checks 3",
