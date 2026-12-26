@@ -24,6 +24,7 @@ Never fails the tool call -- every path ends in exit 0.
 
 from __future__ import annotations
 
+import math
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -65,7 +66,7 @@ class Caps:
 FAST_CAPS = Caps(calls=2, elapsed_sec=45, main_tokens=100_000, sub_tokens=100_000)
 DEEP_CAPS = Caps(calls=8, elapsed_sec=300, main_tokens=400_000, sub_tokens=600_000)
 
-#: Share of a token cap held back for the final answer.
+#: Share of a token or time cap held back for the final answer.
 FINISH_RESERVE_RATIO = 0.2
 
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
@@ -91,7 +92,7 @@ FINISH_REASON = (
 
 
 def finish_reserve(cap: int) -> int:
-    """Tokens of ``cap`` kept for writing the final answer."""
+    """The part of ``cap`` kept for writing the final answer."""
     return int(cap * FINISH_RESERVE_RATIO)
 
 
@@ -219,6 +220,21 @@ def reached(call: hookkit.Call) -> tuple[str, str, bool, bool] | None:
     responses = hookkit.responses_since_prompt(records, MARKER)
     repeated = any(use.denied and use.name in AGENT_TOOLS for response in responses for use in response.uses)
     return (*found, repeated)
+
+
+def time_left(call: hookkit.Call) -> tuple[int, int] | None:
+    """(seconds left, elapsed cap) when the main's request is in the last slice of its time cap."""
+    if call.data.get("agent_id") or any(call.env.get(name) for name in NESTED_ENVS):
+        return None
+    if not call.data.get("transcript_path"):
+        return None
+    records = request_records(call.records())
+    started = request_started(records)
+    if started is None:
+        return None
+    cap = pick_caps(records).elapsed_sec
+    left = cap - (time.time() - started)
+    return (math.ceil(left), cap) if 0 <= left <= finish_reserve(cap) else None
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
