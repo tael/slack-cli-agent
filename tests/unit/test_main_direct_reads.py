@@ -157,6 +157,10 @@ class TestPrompt:
         text = FlowSection(main_direct=True).render(_ctx("owner"))
         assert "앞 호출이 끝나야 시작한다" in text and "오래 걸리는 명령은 작업자에게 맡겨" in text
 
+    def test_on_the_text_states_the_time_cap_and_splits_long_writes(self) -> None:
+        text = FlowSection(main_direct=True).render(_ctx("owner"))
+        assert f"{agent_cap.DEEP_CAPS.elapsed_sec}초" in text and "나눠" in text
+
     @pytest.mark.parametrize("tier", ["operator_full", "operator"])
     def test_other_senders_read_the_same_text(self, tier: str) -> None:
         ctx = _ctx(tier)
