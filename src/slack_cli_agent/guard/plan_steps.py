@@ -899,23 +899,22 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
                 f"주문서 대조 실패 : {mismatch}. 승인된 내용과 화면 값이 다르다. 클릭하지 말고 "
                 "멈춰서 소유자에게 차이를 보고한다"
             ), "order_mismatch", APPROVED_FLAG
-    turn =(env.get("TURN_ID") or "").strip()
-    # # Other request turns that arrive while approval is pending are not blocked.
+    turn = (env.get("TURN_ID") or "").strip()
+    # Ahead of the allow list: while approval is pending there is no running step to mark failed.
+    step = waiting_approval(ledger)
+    if step is not None and tool not in READ_TOOLS and (not turn or turn == ledger.get("turn")):
+        return (
+            f"{step['n']}단계 '{step['do']}' 는 소유자 승인이 필요하다. 이 턴에서는 더 진행하지 않는다. "
+            "지금까지 한 단계와 승인할 내용을 적어 답하고 답 끝에 [[ASK]] 를 붙인다"
+        ), "step_waiting_approval", f"step={step['n']}"
+    # Other request turns that arrive while approval is pending are not blocked.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
     if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command, env):
         return (
             "단계 실행 중에는 장부 명령, browser·vault 스킬 명령, 읽기 도구, executor 만 쓴다. "
             "curl, 직접 스크립트, 다른 명령으로 단계를 대신하지 않는다. 스킬로 안 되면 fail 로 기록한다"
         ), "step_tool_not_allowed", f"tool={tool} cmd={command[:60]}"
-    step = waiting_approval(ledger)
-    if step is None or tool in READ_TOOLS:
-        return "", "", ""
-    if (env.get("TURN_ID") or "").strip() and env.get("TURN_ID") != ledger.get("turn"):
-        return "", "", ""
-    return (
-        f"{step['n']}단계 '{step['do']}' 는 소유자 승인이 필요하다. 이 턴에서는 더 진행하지 않는다. "
-        "지금까지 한 단계와 승인할 내용을 적어 답하고 답 끝에 [[ASK]] 를 붙인다"
-    ), "step_waiting_approval", f"step={step['n']}"
+    return "", "", ""
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
