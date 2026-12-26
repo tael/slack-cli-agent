@@ -16,6 +16,9 @@ Behaviour
   over items paces its calls and is left alone.
 - Deny a foreground ``gh pr checks --watch`` or ``gh run watch``: they block
   until CI finishes, so the reason points to ``gh pr merge --auto`` instead.
+- Deny a foreground ``sleep`` of CI_SLEEP_SECONDS or more whose next step
+  queries CI (``gh pr checks``, ``gh run list|view``): repeated under the
+  single-sleep limit, it is the same wait as ``--watch``.
 - Deny a foreground single ``sleep N`` (or Python ``time.sleep(N)``) of
   LONG_SLEEP_SECONDS or more, loop or not: it holds the turn open for the
   whole wait. A shorter sleep is left alone, and so is a short counted loop
@@ -97,6 +100,16 @@ SHELL_SLEEP = re.compile(
     r"(?:\w+=\S*\s+|(?:timeout|nice|time|command)\s+(?:-\S+\s+|\d\S*\s+)*)*"
     r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])"
 )
+#: A sleep this long right before a CI query waits for CI.
+CI_SLEEP_SECONDS = 10
+#: The step after a sleep queries CI. Steps that only set up or report
+#: (``cd``, ``date``, an assignment, another ``gh`` call) may come between.
+CI_QUERY_NEXT = re.compile(
+    r"\s*(?:;|&&|\n)\s*"
+    r"(?:(?:(?:cd|date|echo|for|gh)\b|\w+=)[^;&\n]*(?:;|&&|\n)\s*(?:do\s+)?)*?"
+    r"(?:\w+=\$\()?" + _GH + r"(?:pr\s+checks|run\s+(?:list|view))\b"
+)
+BACKGROUND_SUBSHELL = re.compile(r"\([^()]*\)[^;&|\n]*&(?!&)")
 PY_LONG_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
 
 REASON = (
@@ -114,7 +127,7 @@ LONG_SLEEP_REASON = (
 )
 
 CI_WATCH_REASON = (
-    "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch 로 CI 가 끝나기를 기다리지 않는다. "
+    "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch, sleep 뒤 CI 조회로 CI 가 끝나기를 기다리지 않는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
     "gh pr merge <번호> --auto 에 지시된 머지 방식 옵션을 붙여 자동 머지를 걸고 바로 돌아온다. "
     "체크 상태는 gh pr checks <번호> 로 한 번만 조회하고, 머지 확인은 답 끝의 WATCH 로 넘긴다."
@@ -128,6 +141,17 @@ def is_ci_watch(command: str) -> bool:
         if not SHELL_BACKGROUND.search(rest.split(";", 1)[0].split("&&", 1)[0]):
             return True
     return False
+
+
+def is_ci_sleep(command: str) -> bool:
+    """Whether ``command`` sleeps in the foreground and then queries CI."""
+    command = NOHUP_COMMAND.sub("", INERT_QUOTED.sub("", _run_text(command)))
+    command = BACKGROUND_SUBSHELL.sub("", FD_REDIRECT.sub("", command))
+    return any(
+        float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= CI_SLEEP_SECONDS
+        and CI_QUERY_NEXT.match(command, match.end())
+        for match in SHELL_SLEEP.finditer(command)
+    )
 
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
@@ -283,6 +307,8 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return hookkit.GuardResult(deny=REASON)
     if is_long_sleep(command):
         return hookkit.GuardResult(deny=LONG_SLEEP_REASON)
+    if is_ci_sleep(command):
+        return hookkit.GuardResult(deny=CI_WATCH_REASON)
     return None
 
 
