@@ -1,6 +1,6 @@
-"""A WebClient that checks the conversation before resending a reset post.
+"""A WebClient that checks the conversation before resending a failed post.
 
-A reset can arrive after Slack already took chat.postMessage. Raising loses the
+A reset, a timeout or a cut-off answer can arrive after Slack already took chat.postMessage. Raising loses the
 answer when it never arrived and resending doubles it when it did, so the client
 reads the target conversation first and resends only when the post is absent.
 
@@ -13,9 +13,8 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from http.client import RemoteDisconnected
+from http.client import HTTPException
 from typing import Any
-from urllib.error import URLError
 
 from slack_sdk import WebClient
 
@@ -32,7 +31,8 @@ POST_ID_KEY = "sca_post_id"
 CLOCK_MARGIN_SECONDS = 60.0
 LOOKUP_LIMIT = 100
 
-_RESET_ERRORS = (URLError, ConnectionResetError, RemoteDisconnected)
+# Transport failures slack_sdk re-raises unwrapped; none of them says whether Slack took the post.
+_UNKNOWN_DELIVERY_ERRORS = (OSError, HTTPException)
 
 
 def _with_post_id(payload: dict[str, Any], post_id: str) -> dict[str, Any]:
@@ -51,16 +51,29 @@ class VerifyingWebClient(WebClient):
         started = time.time()
         try:
             return super().api_call(api_method, **kwargs)
-        except _RESET_ERRORS as error:
+        except _UNKNOWN_DELIVERY_ERRORS as error:
             if provably_unsent(error):
                 raise
-            channel = payload.get("channel")
-            found = self._find_post(payload, post_id, started)
-            if found is not None:
-                log.warning("연결 오류 뒤 이미 올라간 글을 확인해 다시 보내지 않는다 : ts=%s", found["ts"])
-                return {"ok": True, "channel": channel, "ts": found["ts"], "message": found}
-            log.warning("연결 오류 뒤 올라간 글을 확인하지 못해 한 번 다시 보낸다 : channel=%s", channel)
+            posted = self._posted_answer(payload, post_id, started)
+            if posted is not None:
+                return posted
+            log.warning("전송 오류 뒤 올라간 글을 확인하지 못해 한 번 다시 보낸다 : channel=%s", payload.get("channel"))
+        try:
             return super().api_call(api_method, **kwargs)
+        except _UNKNOWN_DELIVERY_ERRORS as error:
+            # The caller posts again on a raise, so the resend is checked too.
+            posted = None if provably_unsent(error) else self._posted_answer(payload, post_id, started)
+            if posted is None:
+                raise
+            return posted
+
+    def _posted_answer(self, payload: dict[str, Any], post_id: str, started: float) -> dict[str, Any] | None:
+        """The answer the post would have returned, when the conversation already holds it."""
+        found = self._find_post(payload, post_id, started)
+        if found is None:
+            return None
+        log.warning("전송 오류 뒤 이미 올라간 글을 확인해 다시 보내지 않는다 : ts=%s", found["ts"])
+        return {"ok": True, "channel": payload.get("channel"), "ts": found["ts"], "message": found}
 
     def _find_post(self, payload: dict[str, Any], post_id: str, started: float) -> dict[str, Any] | None:
         channel = str(payload.get("channel") or "")
