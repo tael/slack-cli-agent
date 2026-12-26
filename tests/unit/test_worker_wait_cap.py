@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.config.default_agents import default_agents
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import dispatch, turn_budget, worker_wait_cap
 
@@ -164,3 +165,24 @@ def test_clamp_never_exceeds_what_the_turn_has_left(tmp_path: Path, monkeypatch:
     )
     assert reply is not None
     assert reply["hookSpecificOutput"]["updatedInput"]["timeout"] == 40_000
+
+
+@pytest.mark.parametrize("kind", sorted(worker_wait_cap.READ_ONLY_TYPES))
+def test_read_only_worker_definition_states_the_enforced_cap(kind: str) -> None:
+    """A worker planning for a longer limit than the guard's starts calls that get refused."""
+    limits = default_agents()[kind].prompt.split("## 상한")[1].split("\n## ")[0]
+    assert f"{CAP}초" in limits
+    assert "분 이내" not in limits
+
+
+def test_clamp_note_says_a_timeout_ends_every_tool_not_just_a_retry(tmp_path: Path) -> None:
+    result = worker_wait_cap.clamp(_bash(_worker(tmp_path, [])), START + 3)
+    assert result is not None and result.context is not None
+    assert "다른 도구" in result.context
+
+
+def test_parallel_calls_after_a_timed_out_clamp_are_each_refused(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [("Bash", {"command": "slack-cli-agent agy-run 'q'"})])
+    for url in ("https://a.example", "https://b.example", "https://c.example"):
+        call = _call(session, "WebFetch", {"url": url, "prompt": "p"}, agent_type="lookup")
+        assert worker_wait_cap.cut(call, START + CAP + 5) == CAP + 5

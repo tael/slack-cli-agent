@@ -157,7 +157,8 @@ def clamp(call: hookkit.Call, now: float, cap: int = WORKER_WAIT_SEC) -> hookkit
     return hookkit.GuardResult(
         context=(
             f"Bash timeout 을 {target}초로 줄였다. 이 작업자의 상한이 {cap}초이고 호출한 쪽이 결과를 기다리고 있다. "
-            "이 호출이 시간 초과로 끝나면 다시 시도하지 말고 지금까지 얻은 결과로 반환한다."
+            "이 호출이 시간 초과로 끝나면 다시 시도하지 말고 다른 도구도 부르지 않는다. "
+            "상한을 넘긴 뒤의 호출은 거부되니 지금까지 얻은 결과로 바로 반환한다."
         ),
         updated_input={**call.tool_input, "timeout": target * 1000},
         rule_id="worker_wait_clamp",
