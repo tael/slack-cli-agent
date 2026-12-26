@@ -152,7 +152,10 @@ _ASSIGN = re.compile(
 
 def _expand_constants(prefix: str, segment: str) -> str:
     """Replace ``$VAR``/``${VAR}`` in *segment* with literal assignments from *prefix*."""
-    for name, raw in _ASSIGN.findall(prefix):
+    found = _ASSIGN.findall(prefix)
+    for name, raw in found:
+        if sum(1 for n, _ in found if n == name) > 1:
+            continue
         value = raw[1:-1] if raw[:1] in "\"'" else raw
         pat = re.compile(r"\$\{" + name + r"\}|\$" + name + r"(?!\w)")
         segment = pat.sub(value.replace("\\", "\\\\"), segment)
