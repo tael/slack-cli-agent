@@ -19,6 +19,8 @@ Behaviour
 - Deny a foreground ``sleep`` of CI_SLEEP_SECONDS or more whose next step
   queries CI (``gh pr checks``, ``gh run list|view``): repeated under the
   single-sleep limit, it is the same wait as ``--watch``.
+- A denied wait that queries CI gets the CI reason whichever rule caught it,
+  so the next attempt is not another form of the same wait.
 - Deny a foreground single ``sleep N`` (or Python ``time.sleep(N)``) of
   LONG_SLEEP_SECONDS or more, loop or not: it holds the turn open for the
   whole wait. A shorter sleep is left alone, and so is a short counted loop
@@ -90,6 +92,7 @@ CI_WATCH = re.compile(
     _GH + r"pr\s+checks\b[^;&|\n]*\s--watch(?!=false)\b(?![^;&|\n]*\s--help\b)"
     r"|" + _GH + r"run\s+watch\b(?![^;&|\n]*\s--help\b)"
 )
+CI_QUERY = re.compile(_GH + r"(?:pr\s+checks|run\s+(?:list|view))\b")
 SHELL_BACKGROUND = re.compile(r"&\s*$")
 #: A single sleep at or above this many seconds is a wait for something
 #: else, not a pause between two steps.
@@ -127,10 +130,14 @@ LONG_SLEEP_REASON = (
 )
 
 CI_WATCH_REASON = (
-    "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch, sleep 뒤 CI 조회로 CI 가 끝나기를 기다리지 않는다. "
-    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
+    "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch, sleep 루프나 sleep 뒤 CI 조회로 "
+    "CI 가 끝나기를 기다리지 않는다. 기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
     "gh pr merge <번호> --auto 에 지시된 머지 방식 옵션을 붙여 자동 머지를 걸고 바로 돌아온다. "
-    "체크 상태는 gh pr checks <번호> 로 한 번만 조회하고, 머지 확인은 답 끝의 WATCH 로 넘긴다."
+    "필수 검사가 없는 저장소는 --auto 가 검사 전에 머지할 수 있으므로 쓰지 않는다. "
+    "체크 상태는 gh pr checks <번호> 로 sleep 없이 한 번만 조회하고, 끝나지 않았으면 남은 확인과 머지를 "
+    "답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "하위 에이전트는 체크 상태와 남은 단계를 반환에 적고 끝낸다. "
+    "도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
 
@@ -152,6 +159,10 @@ def is_ci_sleep(command: str) -> bool:
         and CI_QUERY_NEXT.match(command, match.end())
         for match in SHELL_SLEEP.finditer(command)
     )
+
+
+def queries_ci(command: str) -> bool:
+    return bool(CI_QUERY.search(INERT_QUOTED.sub("", _run_text(command))))
 
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
@@ -301,14 +312,12 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if tool_input.get("run_in_background"):
         return None
     command = str(tool_input.get("command", ""))
-    if is_ci_watch(command):
+    if is_ci_watch(command) or is_ci_sleep(command):
         return hookkit.GuardResult(deny=CI_WATCH_REASON)
     if is_sleep_poll(command):
-        return hookkit.GuardResult(deny=REASON)
+        return hookkit.GuardResult(deny=CI_WATCH_REASON if queries_ci(command) else REASON)
     if is_long_sleep(command):
         return hookkit.GuardResult(deny=LONG_SLEEP_REASON)
-    if is_ci_sleep(command):
-        return hookkit.GuardResult(deny=CI_WATCH_REASON)
     return None
 
 
