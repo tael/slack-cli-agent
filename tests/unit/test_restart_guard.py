@@ -184,3 +184,24 @@ def test_restart_guard_env_has_the_service_label() -> None:
         result, _ = self._run(command)
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+class TestConstantAssignmentResolved:
+    _SVC: ClassVar[dict[str, str]] = {"RESTART_GUARD_SERVICES": "local.deagent.worker"}
+
+    def _run(self, command: str) -> dict[str, Any] | None:
+        payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": command}}
+        return run_hook(restart_guard.HOOK_SCRIPT, payload, self._SVC)[0]
+
+    def test_literal_assignment_of_other_service_passes(self) -> None:
+        cmd = "P=~/Library/LaunchAgents/com.x.web.plist\nlaunchctl bootout gui/$(id -u) $P"
+        assert self._run(cmd) is None
+
+    def test_literal_assignment_of_own_service_denies(self) -> None:
+        cmd = 'P="$HOME/a/local.deagent.worker.plist"; launchctl bootout gui/$(id -u) "$P"'
+        assert self._run(cmd) is not None
+        cmd = "P=/a/local.deagent.worker.plist; launchctl bootout gui/$(id -u) ${P}"
+        assert self._run(cmd) is not None
+
+    def test_unresolved_variable_still_denies(self) -> None:
+        assert self._run("launchctl bootout gui/$(id -u) $P") is not None

@@ -145,6 +145,20 @@ def _names_service(segment: str, label: str) -> bool:
     return re.search(pat, segment) is not None
 
 
+_ASSIGN = re.compile(
+    r"""(?:^|[;&\n])[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=("[^"$`\\\n]*"|'[^'\n]*'|[^\s"'$`;&|()<>\\]+)"""
+)
+
+
+def _expand_constants(prefix: str, segment: str) -> str:
+    """Replace ``$VAR``/``${VAR}`` in *segment* with literal assignments from *prefix*."""
+    for name, raw in _ASSIGN.findall(prefix):
+        value = raw[1:-1] if raw[:1] in "\"'" else raw
+        pat = re.compile(r"\$\{" + name + r"\}|\$" + name + r"(?!\w)")
+        segment = pat.sub(value.replace("\\", "\\\\"), segment)
+    return segment
+
+
 def _launchctl_targets_self(cmd: str) -> bool:
     """Whether a mutating launchctl call in *cmd* could hit the running bot."""
     services = _services()
@@ -152,6 +166,7 @@ def _launchctl_targets_self(cmd: str) -> bool:
         if not services:
             return True
         segment = re.split(r"&&|\|\||;|\||\n", cmd[m.end():], maxsplit=1)[0]
+        segment = _expand_constants(cmd[:m.start()], segment)
         if any(_names_service(segment, lbl) for lbl in services):
             return True
         if "$" in _UID_FORMS.sub("", segment):
@@ -166,7 +181,8 @@ def _other_jobs_ok() -> str:
         return ""
     return (
         " 봇 자신의 서비스(" + ", ".join(services) + ")가 아닌 다른 launchd 작업은 "
-        "등록, 기동, 해제를 턴 안에서 해도 된다. 대상을 라벨이나 plist 경로로 직접 적는다."
+        "등록, 기동, 해제를 턴 안에서 해도 된다. 소유자 승인이 필요한 것이 아니다: "
+        "대상을 변수 없이 라벨이나 plist 경로로 리터럴하게 직접 적으면 통과한다."
     )
 
 
