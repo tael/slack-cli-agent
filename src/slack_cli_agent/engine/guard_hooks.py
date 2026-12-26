@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from ..guard import finish_hook, prompt_start
-from ..guard.posttool import circuit_record, output_cap, parallel_nudge, slow_subagent, steering
+from ..guard.posttool import (
+    cap_notice,
+    circuit_record,
+    output_cap,
+    parallel_nudge,
+    slow_subagent,
+    steering,
+)
 from ..guard.pretool import dispatch, engine_hook
 
 
@@ -61,6 +68,9 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # Hands the model messages that reached its thread mid-turn
                     # (guard/posttool/steering).
                     {"type": "command", "command": _hook_command(steering.HOOK_SCRIPT)},
+                    # Tells the main a cap is reached before it writes a call
+                    # that would be refused (guard/posttool/cap_notice).
+                    {"type": "command", "command": _hook_command(cap_notice.HOOK_SCRIPT)},
                     # Closes the cooldown of a tool or host that answered
                     # (guard/posttool/circuit_record).
                     {"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)},
@@ -72,7 +82,10 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
         "PostToolUseFailure": [
             {
                 "matcher": "*",
-                "hooks": [{"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)}],
+                "hooks": [
+                    {"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)},
+                    {"type": "command", "command": _hook_command(cap_notice.HOOK_SCRIPT)},
+                ],
             },
         ],
         "Stop": [

@@ -72,6 +72,12 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
   넘긴다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다.
 - scan_guard 는 혼자 돌리면 Grep, Glob, 파일 도구도 보지만 디스패처에서는 예전 등록대로 Bash 에만 건다
 
+## 턴 상한에 닿은 도구 결과에 마무리 안내를 붙인다
+
+위임 턴에서 상한이 차면 `main_direct_guard` 가 메인의 모든 호출을 거부하지만 모델은 경과 시간과 토큰을 볼 수 없다.
+`guard/posttool/cap_notice` 가 `PostToolUse`, `PostToolUseFailure` 에서 같은 판정(`agent_cap.reached`)을 해, 상한을 넘긴
+호출의 결과에 다음 호출이 거부된다는 안내를 붙인다. 상한 전에 시작한 긴 생성은 이 안내로 막지 못한다. claude 엔진에만 적용한다.
+
 ## 429·시간 초과가 이어진 도구와 호스트는 쿨다운한다
 
 `guard/pretool/circuit_guard` 가 거부하고 `guard/posttool/circuit_record` 가 `PostToolUse`, `PostToolUseFailure` 에서

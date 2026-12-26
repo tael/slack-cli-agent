@@ -129,6 +129,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "posttool/slow_subagent.py": (Entry("slow_subagent", SLOW, note="one row per subagent call over the limit"),),
     "posttool/circuit_record.py": (_blind("circuit_record", "records state only; refusals are circuit_guard rows"),),
     "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
+    "posttool/cap_notice.py": (_blind("cap_notice", "PostToolUse hook with no log"),),
 }
 
 
