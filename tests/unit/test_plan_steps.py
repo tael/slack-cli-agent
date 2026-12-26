@@ -705,3 +705,20 @@ def test_ledger_script_run_by_relative_path_is_a_ledger_command(tmp_path: Path) 
     data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
     assert plan_steps._without_ledger_commands(command, None).endswith("&&true ")
     assert plan_steps.gate(data, {"TURN_ID": "C1:1.0"})  # the cd is still judged
+
+
+def test_report_after_hold_is_refused_as_waiting_approval_not_as_step_failure(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0", "TURN_TIER": "delegated"}
+    click = {"transcript_path": transcript, "tool_name": "Bash",
+             "tool_input": {"command": 'node browser.mjs click "#d-send" --approved'}}
+    assert plan_steps.gate_detail(click, env)[1] == "approved_without_step"
+    path = plan_steps.ledger_path(transcript)
+    assert plan_steps.run_command(path, ["hold", "모의 발송 버튼 클릭"], env)[0] == 0
+    report = {"transcript_path": transcript, "tool_name": "Bash",
+              "tool_input": {"command": "cat > /tmp/design.md <<'EOF'\n설계\nEOF\ngh issue comment 1 -F design.md"}}
+    reason, rule, _ = plan_steps.gate_detail(report, env)
+    assert rule == "step_waiting_approval" and "fail" not in reason
+    assert plan_steps.gate_detail(click, env)[1] == "approved_without_approval"
+    assert plan_steps.run_command(path, ["approve"], {"TURN_ID": "C1:2.0", "TURN_TIER": "delegated"})[0] == 3
+

@@ -218,6 +218,7 @@ class TestInputMark:
 
         note = TIER_NOTES[TurnTier.DELEGATED]
         assert "재승인 요구 금지" in note
+        assert "--approved" in note and "소유자 본인 승인" in note
         assert "넘긴 봇 멘션" in note
 
 
