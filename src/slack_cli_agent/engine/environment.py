@@ -19,7 +19,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import time
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -211,6 +213,31 @@ def _with_turn_id(
     return env
 
 
+#: The console script that worker prompts and guard messages tell a turn to run.
+CLI_NAME = "slack-cli-agent"
+#: Under the state dir; holds only the CLI link, so nothing else of the venv reaches PATH.
+CLI_BIN_DIR_NAME = "cli-bin"
+
+
+def _with_cli_on_path(env: dict[str, str], bin_dir: Path) -> None:
+    """Puts this install's CLI first on the turn's PATH. Best effort."""
+    script = Path(sys.executable).with_name(CLI_NAME)
+    if not script.is_file():
+        return
+    link = bin_dir / CLI_NAME
+    try:
+        if not (link.is_symlink() and os.readlink(link) == str(script)):
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            # Swapped in by rename: concurrent turns build their env at once.
+            staged = bin_dir / f".{CLI_NAME}.{uuid.uuid4().hex}"
+            staged.symlink_to(script)
+            os.replace(staged, link)
+    except OSError:
+        _log.warning("봇 CLI 링크 생성 실패: %s", link, exc_info=True)
+        return
+    env["PATH"] = os.pathsep.join(filter(None, (str(bin_dir), env.get("PATH"))))
+
+
 class EngineEnvironmentPolicy(ABC):
     """Contract for choosing env vars for one engine.
 
@@ -278,6 +305,8 @@ class EngineEnvironmentPolicy(ABC):
             env.setdefault("RIPGREP_CONFIG_PATH", str(RIPGREP_CONFIG_FILE))
         if (CURL_HOME_DIR / ".curlrc").is_file():
             env.setdefault("CURL_HOME", str(CURL_HOME_DIR))
+        if self.tmp_dir is not None:
+            _with_cli_on_path(env, self.tmp_dir.parent / CLI_BIN_DIR_NAME)
         return env
 
     @abstractmethod

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -541,6 +543,49 @@ class TestBotTmp:
         from slack_cli_agent.engine.environment import create_environment_policy
         policy = create_environment_policy("claude", "봇A", None, tmp_dir=tmp_path / "t")
         assert policy.build({"PATH": "/bin"})["TMPDIR"] == str(tmp_path / "t")
+
+
+class TestBotCliOnPath:
+    """Worker prompts and guards name `slack-cli-agent`, so a turn's PATH has to resolve it."""
+
+    CLASSES = (ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy)
+
+    def _install(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "venv") -> Path:
+        bin_dir = tmp_path / name / "bin"
+        bin_dir.mkdir(parents=True)
+        for entry in ("python", "pip", "slack-cli-agent"):
+            (bin_dir / entry).write_text("#!/bin/sh\n")
+            (bin_dir / entry).chmod(0o755)
+        monkeypatch.setattr(sys, "executable", str(bin_dir / "python"))
+        return bin_dir
+
+    def _build(self, cls: type[EngineEnvironmentPolicy], tmp_path: Path) -> dict[str, str]:
+        policy = cls(profile_name="봇A")
+        policy.tmp_dir = tmp_path / "state" / "tmp"
+        return policy.build({"PATH": "/nowhere"})
+
+    @pytest.mark.parametrize("cls", CLASSES)
+    def test_cli_resolves_without_exposing_its_neighbours(self, cls, tmp_path, monkeypatch):
+        installed = self._install(tmp_path, monkeypatch)
+        env = self._build(cls, tmp_path)
+        found = shutil.which("slack-cli-agent", path=env["PATH"])
+        assert found is not None
+        assert Path(found).resolve() == (installed / "slack-cli-agent").resolve()
+        assert shutil.which("pip", path=env["PATH"]) is None
+        assert env["PATH"].endswith(os.pathsep + "/nowhere")
+
+    def test_link_follows_a_moved_install(self, tmp_path, monkeypatch):
+        self._install(tmp_path, monkeypatch, "old")
+        self._build(ClaudeEnvironmentPolicy, tmp_path)
+        moved = self._install(tmp_path, monkeypatch, "new")
+        env = self._build(ClaudeEnvironmentPolicy, tmp_path)
+        found = shutil.which("slack-cli-agent", path=env["PATH"])
+        assert found is not None
+        assert Path(found).resolve() == (moved / "slack-cli-agent").resolve()
+
+    def test_path_is_untouched_without_a_console_script(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
+        assert self._build(ClaudeEnvironmentPolicy, tmp_path)["PATH"] == "/nowhere"
 
 
 class TestPruneBotTmp:
