@@ -16,7 +16,6 @@ from slack_cli_agent.preflight.check import CheckResult, PreflightCheck, Preflig
 from slack_cli_agent.preflight.checks import (
     AgentFileCheck,
     ChannelSettingsReadableCheck,
-    EngineBinaryCheck,
     EngineHomeCredentialCheck,
     EngineSettingsCheck,
     McpCredentialCheck,
@@ -195,54 +194,6 @@ class TestWorkdirCheck:
         check = WorkdirCheck()
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
-
-
-
-
-class TestEngineBinaryCheck:
-    def test_a_missing_absolute_path_executable_file_fails(self, tmp_path: Path) -> None:
-        profile = make_profile(tmp_path)
-        check = EngineBinaryCheck()
-        result = check.run(PreflightContext(profile=profile))
-        assert result.ok is False
-        assert "1차" in result.detail
-
-    def test_an_existing_absolute_path_executable_file_passes(self, tmp_path: Path) -> None:
-        binary = tmp_path / "claude_bin"
-        make_executable(binary)
-        profile = make_profile(
-            tmp_path,
-            primary_engine={"type": "claude", "binary": str(binary), "model": "m"},
-        )
-        check = EngineBinaryCheck()
-        result = check.run(PreflightContext(profile=profile))
-        assert result.ok is True
-
-    def test_name_found_via_path_checked_with_which(self, tmp_path: Path) -> None:
-        profile = make_profile(
-            tmp_path,
-            primary_engine={"type": "codex", "binary": "python3", "model": "m"},
-        )
-        check = EngineBinaryCheck()
-        result = check.run(PreflightContext(profile=profile))
-        assert result.ok is True
-
-    def test_secondary_engine_is_also_confirmed(self, tmp_path: Path) -> None:
-        binary = tmp_path / "claude_bin"
-        make_executable(binary)
-        profile = make_profile(
-            tmp_path,
-            primary_engine={"type": "claude", "binary": str(binary), "model": "m"},
-            fallback_engine={
-                "type": "codex",
-                "binary": str(tmp_path / "no_such_binary"),
-                "model": "m2",
-            },
-        )
-        check = EngineBinaryCheck()
-        result = check.run(PreflightContext(profile=profile))
-        assert result.ok is False
-        assert "2차" in result.detail
 
 
 

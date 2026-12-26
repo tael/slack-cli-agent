@@ -171,9 +171,9 @@ class WorkdirCheck(PreflightCheck):
 
 
 class EngineBinaryCheck(PreflightCheck):
-    """Checks that the primary/fallback engine binaries can be resolved now.
+    """Checks that the primary/fallback engine binaries can be run now.
 
-    An absolute path is checked for existence; a bare name is resolved via
+    An absolute path must be an executable file; a bare name is resolved via
     `shutil.which`.
     """
 
@@ -185,14 +185,24 @@ class EngineBinaryCheck(PreflightCheck):
         if ctx.profile.fallback_engine:
             specs.append(("2차", ctx.profile.fallback_engine))
         for label, spec in specs:
-            if spec.binary.is_absolute():
-                if not spec.binary.exists():
-                    bad.append(f"{label} 엔진 실행 파일이 없다 : {spec.binary}")
-            elif shutil.which(str(spec.binary)) is None:
-                bad.append(f"{label} 엔진 실행 파일을 PATH 에서 못 찾는다 : {spec.binary}")
+            problem = self._problem(spec.binary)
+            if problem:
+                bad.append(f"{label} {problem} : {spec.binary}")
         if bad:
             return CheckResult(ok=False, detail="; ".join(bad))
         return CheckResult(ok=True, detail="엔진 실행 파일 점검 통과")
+
+    @staticmethod
+    def _problem(binary: Path) -> str | None:
+        if not binary.is_absolute():
+            return None if shutil.which(str(binary)) else "엔진 실행 파일을 PATH 에서 못 찾는다"
+        if not binary.exists():
+            return "엔진 실행 파일이 없다"
+        if binary.is_dir():
+            return "엔진 실행 파일 경로가 디렉터리다"
+        if not os.access(binary, os.X_OK):
+            return "엔진 실행 파일에 실행 권한이 없다"
+        return None
 
 
 #: Slack user IDs start with U (person) or W (Enterprise Grid person).
