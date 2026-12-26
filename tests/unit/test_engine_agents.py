@@ -7,6 +7,7 @@ A worker's tools are the intersection of its definition tools and the turn's
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard.finish_review import ToolCall, _is_advisor_call
+from slack_cli_agent.guard.pretool.worker_wait_cap import WORKER_WAIT_SEC
 
 REPO = Path(__file__).resolve().parents[2]
 EXAMPLE = REPO / "profiles" / "example.example.json"
@@ -210,7 +212,7 @@ class TestDeploymentDefinition:
             # Korean runs about one token per character, so the cap is in characters.
             assert len(d.prompt) < 2500, (d.name, len(d.prompt))
             # Every definition caps its own run, or a stuck branch holds the turn.
-            assert "회 이내" in d.prompt and "분 이내" in d.prompt, d.name
+            assert "회 이내" in d.prompt and re.search(r"[분초] 이내", d.prompt), d.name
             assert "다른 작업자를 부르지 않는다" in d.prompt, d.name
             assert "Agent" not in d.tools and "Task" not in d.tools
 
@@ -219,7 +221,7 @@ class TestDeploymentDefinition:
         for name in sorted(LOOKUP_AGENTS):
             prompt = agents[name].prompt
             assert len(prompt) < 1500, (name, len(prompt))
-            assert "15회" in prompt and "5분" in prompt
+            assert "15회" in prompt and f"{WORKER_WAIT_SEC}초" in prompt
             for label in ("결론", "근거 수치", "실패한 조회"):
                 assert label in prompt, (name, label)
 
