@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ..guard import main_direct
+from ..guard.pretool import agent_cap
 from .sections import CompositionContext, PromptSection, flow_applies
 
 #: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
@@ -31,6 +32,8 @@ FLOW_MAIN_DIRECT_LINES = (
     "작업자는 오래 걸리거나 읽을 것이 많은 일에만 부른다\n"
     "- 쓰기가 든 Bash 는 같은 응답에 작업자와 함께 내도 동시에 돌지 않고 앞 호출이 끝나야 시작한다. "
     "작업자와 함께 돌릴 오래 걸리는 명령은 작업자에게 맡겨 다른 작업자와 함께 띄운다\n"
+    f"- 도구 호출은 늦어도 요청을 받고 {agent_cap.DEEP_CAPS.elapsed_sec}초가 지나면 거부되고, "
+    "그때까지 작성한 호출 내용은 버려진다. 파일 여러 개를 새로 쓰는 일은 몇 개씩 나눠 호출해 앞부분부터 저장한다\n"
     "- 답 본문은 항목별 핵심만 적고 전체 1,000자 이내로 쓴다. 요청한 항목은 빠뜨리지 않는다. "
     "증빙·교차 확인 줄과 표식은 상한에서 뺀다. 사용자가 분량을 지정하거나 상세를 요청하면 그쪽을 따른다\n"
     "- 완료했다·종결했다고 쓰는 답은 첫 답부터 끝에 '증빙 : ' 줄과 '교차 확인 : ' 줄(다른 경로로 다시 본 결과)을 "
