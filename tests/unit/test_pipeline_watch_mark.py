@@ -8,6 +8,8 @@ from pipeline_builders import FakeWatchQueue, build_pipeline, make_ctx, ok_respo
 from pipeline_fakes import FakeReactions
 
 from slack_cli_agent.guard.watch import WatchPromiseGuard
+from slack_cli_agent.reliability.watchjobs import WatchJobQueue
+from slack_cli_agent.storage.database import Database
 
 
 class MarkReactions(FakeReactions):
@@ -93,3 +95,23 @@ def test_a_watch_keeps_the_bot_id_of_the_sender(tmp_path: Path) -> None:
     )
     pipeline.handle(make_ctx(bot_id="BPEER"))
     assert queue.enqueued[0]["extra"]["bot_id"] == "BPEER"
+
+
+def test_failed_registration_keeps_the_earlier_watch_and_its_mark(database: Database, tmp_path: Path) -> None:
+    queue = WatchJobQueue(database)
+    ctx = make_ctx()
+    queue.enqueue(ctx.channel, ctx.thread_ts, "daily_settlement_dag 확인", msg_ts="1700000000.000050")
+    database.connect().execute(
+        "CREATE TRIGGER reject_watch_insert BEFORE INSERT ON watch_jobs "
+        "BEGIN SELECT RAISE(ABORT, 'insert rejected'); END"
+    )
+    reactions = MarkReactions()
+    pipeline, _deps = build_pipeline(
+        responses=[ok_response(body="네\n\n[[WATCH: daily_settlement_dag 확인]]")], guards=[WatchPromiseGuard()],
+        watch_queue=queue, reactions=reactions, tmp_path=tmp_path,
+    )
+
+    pipeline.handle(ctx)
+
+    assert queue.active_watch(ctx.channel, "1700000000.000050")
+    assert ("done", ctx.channel, "1700000000.000050") not in reactions.events

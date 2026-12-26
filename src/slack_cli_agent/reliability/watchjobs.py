@@ -158,37 +158,40 @@ class WatchJobQueue(SqliteRepository):
         due_at: float | None = None,
         report_due_at: float | None = None,
     ) -> int:
-        self._supersede_same_target(channel, thread_ts, condition, due_at)
-        if not run_id:
-            condition = self._fold_open_siblings(
-                channel, thread_ts, condition, msg_ts, due_at, trust,
+        # Closing the older watches and inserting the new one must land together:
+        # a failed insert would otherwise leave nothing watching.
+        with self._transaction():
+            self._supersede_same_target(channel, thread_ts, condition, due_at)
+            if not run_id:
+                condition = self._fold_open_siblings(
+                    channel, thread_ts, condition, msg_ts, due_at, trust,
+                )
+            cursor = self._execute(
+                "INSERT INTO watch_jobs (channel, thread_ts, condition, created_at, "
+                "last_run, done, msg_ts, checks, trust_level, extra, workdir, run_id, due_at, "
+                "report_due_at) "
+                "VALUES (?, ?, ?, ?, NULL, 0, ?, 0, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
+                (
+                    channel, thread_ts, condition, self._now(),
+                    msg_ts, int(trust), _dump_extra(extra), workdir, run_id, due_at,
+                    report_due_at,
+                ),
             )
-        cursor = self._execute(
-            "INSERT INTO watch_jobs (channel, thread_ts, condition, created_at, "
-            "last_run, done, msg_ts, checks, trust_level, extra, workdir, run_id, due_at, "
-            "report_due_at) "
-            "VALUES (?, ?, ?, ?, NULL, 0, ?, 0, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT DO NOTHING",
-            (
-                channel, thread_ts, condition, self._now(),
-                msg_ts, int(trust), _dump_extra(extra), workdir, run_id, due_at,
-                report_due_at,
-            ),
-        )
-        if cursor.rowcount:
-            assert cursor.lastrowid is not None  # sqlite always sets this on a successful INSERT
-            return cursor.lastrowid
-        # The partial unique index rejected it: this message already has an
-        # active watch. A rerun after a crash must not add a second one, which
-        # would report twice.
-        existing = self._fetch_one(
-            "SELECT id FROM watch_jobs WHERE done = 0 AND channel = ? AND msg_ts = ?",
-            (channel, msg_ts),
-        )
-        if existing is None:  # pragma: no cover - the index is the only rejection path
-            raise RuntimeError(f"감시 작업을 넣지도 찾지도 못했다 : {channel} {msg_ts}")
-        log.info("이 메시지에는 활성 감시가 이미 있다. 그것을 그대로 쓴다 : %s %s", channel, msg_ts)
-        return int(existing["id"])
+            if cursor.rowcount:
+                assert cursor.lastrowid is not None  # sqlite always sets this on a successful INSERT
+                return cursor.lastrowid
+            # The partial unique index rejected it: this message already has an
+            # active watch. A rerun after a crash must not add a second one, which
+            # would report twice.
+            existing = self._fetch_one(
+                "SELECT id FROM watch_jobs WHERE done = 0 AND channel = ? AND msg_ts = ?",
+                (channel, msg_ts),
+            )
+            if existing is None:  # pragma: no cover - the index is the only rejection path
+                raise RuntimeError(f"감시 작업을 넣지도 찾지도 못했다 : {channel} {msg_ts}")
+            log.info("이 메시지에는 활성 감시가 이미 있다. 그것을 그대로 쓴다 : %s %s", channel, msg_ts)
+            return int(existing["id"])
 
     def _supersede_same_target(
         self, channel: str, thread_ts: str, condition: str, due_at: float | None,
