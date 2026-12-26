@@ -205,3 +205,7 @@ class TestConstantAssignmentResolved:
 
     def test_unresolved_variable_still_denies(self) -> None:
         assert self._run("launchctl bootout gui/$(id -u) $P") is not None
+
+    def test_reassigned_variable_stays_unresolved(self) -> None:
+        cmd = "P=/a/other.plist; P=/a/local.deagent.worker.plist; launchctl bootout gui/$(id -u) $P"
+        assert self._run(cmd) is not None
