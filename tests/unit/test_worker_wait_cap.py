@@ -7,8 +7,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.guard import hookkit
-from slack_cli_agent.guard.pretool import dispatch, worker_wait_cap
+from slack_cli_agent.guard.pretool import dispatch, turn_budget, worker_wait_cap
 
 START = 1_000_000.0
 
@@ -110,3 +112,55 @@ def test_agent_id_with_prefix_finds_the_transcript(tmp_path: Path) -> None:
 
 def test_guard_is_wired_into_the_dispatcher() -> None:
     assert "worker_wait_cap" in [name for name, _module, _bash in dispatch.ORDER]
+
+
+def _bash(session: Path, env: dict[str, str] | None = None, **tool_input: Any) -> hookkit.Call:
+    call = _call(session, "Bash", {"command": "curl -sL https://example.com", **tool_input}, agent_type="lookup")
+    return hookkit.Call(call.data, env=env or {})
+
+
+def _clamped_ms(call: hookkit.Call, elapsed: float) -> int | None:
+    result = worker_wait_cap.clamp(call, START + elapsed)
+    if result is None:
+        return None
+    assert result.updated_input is not None
+    return int(result.updated_input["timeout"])
+
+
+def test_call_that_would_outrun_the_cap_is_clamped_to_what_is_left(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [])
+    assert _clamped_ms(_bash(session, timeout=120_000), 3) == (CAP - 3) * 1000
+    assert _clamped_ms(_bash(session), 3) == (CAP - 3) * 1000
+
+
+def test_call_ending_inside_the_cap_is_left_alone(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [])
+    assert _clamped_ms(_bash(session, timeout=30_000), 3) is None
+    assert _clamped_ms(_bash(session, env={"BASH_DEFAULT_TIMEOUT_MS": "20000"}), 3) is None
+
+
+def test_call_near_the_cap_keeps_a_usable_timeout(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [])
+    assert _clamped_ms(_bash(session), CAP - 1) == worker_wait_cap.MIN_CALL_SEC * 1000
+
+
+def test_calls_the_cap_does_not_cover_are_not_clamped(tmp_path: Path) -> None:
+    session = _worker(tmp_path, [])
+    assert _clamped_ms(_bash(session, run_in_background=True), 3) is None
+    assert _clamped_ms(_bash(session, command="git push"), 3) is None
+    assert _clamped_ms(_call(session, "Bash", {"command": "ls"}, agent_type="coder"), 3) is None
+    assert _clamped_ms(_call(session), 3) is None
+    wrote = _worker(tmp_path / "wrote", [("Edit", {"file_path": "/a"})])
+    assert _clamped_ms(_bash(wrote), 3) is None
+
+
+def test_clamp_never_exceeds_what_the_turn_has_left(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _worker(tmp_path, [])
+    monkeypatch.setattr("time.time", lambda: START + 3)
+    left = turn_budget.WORKER_WRAPUP_SEC + 40
+    env = {"TURN_DEADLINE": str(START + 3 + left)}
+    reply = hookkit.run_guards(
+        [g for g in dispatch.guards() if g.name in ("turn_budget", "worker_wait_cap")], _bash(session, env=env),
+    )
+    assert reply is not None
+    assert reply["hookSpecificOutput"]["updatedInput"]["timeout"] == 40_000

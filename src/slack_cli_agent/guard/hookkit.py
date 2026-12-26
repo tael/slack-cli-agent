@@ -180,7 +180,8 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
     raises is logged and skipped, so its error never blocks the tool.
     """
     contexts: list[str] = []
-    rewrite: GuardResult | None = None
+    updated: dict[str, Any] | None = None
+    rewrite_contexts: list[str] = []
     for guard in guards:
         if guard.bash_only and call.tool_name != "Bash":
             continue
@@ -203,22 +204,27 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
                 out["additionalContext"] = "\n\n".join(contexts)
             return {"hookSpecificOutput": out}
         if result.updated_input is not None:
-            # Later guards judge the input as the model wrote it, so a second
-            # rewrite could not build on the first; the first one stands.
-            if rewrite is None:
-                rewrite = result
-                _log(call, guard.name, "rewrite", result.context, result)
+            # Later guards judge the input as the model wrote it, so only the
+            # fields a later rewrite changed are laid over the earlier ones.
+            if updated is None:
+                updated = dict(result.updated_input)
+            else:
+                updated.update(
+                    {key: value for key, value in result.updated_input.items() if value != call.tool_input.get(key)},
+                )
+            if result.context:
+                rewrite_contexts.append(result.context)
+            _log(call, guard.name, "rewrite", result.context, result)
             continue
         if result.context:
             contexts.append(result.context)
             _log(call, guard.name, "context", result.context)
-    if rewrite is not None and rewrite.context:
-        contexts.insert(0, rewrite.context)
-    if rewrite is None and not contexts:
+    contexts = rewrite_contexts + contexts
+    if updated is None and not contexts:
         return None
     out = {"hookEventName": "PreToolUse"}
-    if rewrite is not None:
-        out["updatedInput"] = rewrite.updated_input
+    if updated is not None:
+        out["updatedInput"] = updated
     if contexts:
         out["additionalContext"] = "\n\n".join(contexts)
     return {"hookSpecificOutput": out}

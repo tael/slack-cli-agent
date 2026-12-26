@@ -76,7 +76,7 @@ def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     return None
 
 
-def _default_bash_ms(env: Mapping[str, str]) -> float:
+def default_bash_ms(env: Mapping[str, str]) -> float:
     try:
         return float(env["BASH_DEFAULT_TIMEOUT_MS"])
     except (KeyError, ValueError):
@@ -93,6 +93,11 @@ def _wrapup(call: hookkit.Call) -> int:
     if call.data.get("agent_id") or call.data.get("agent_type"):
         return max(wrapup, WORKER_WRAPUP_SEC)
     return wrapup
+
+
+def seconds_left(call: hookkit.Call) -> float | None:
+    """Seconds this caller may still use in the turn, or None outside a bot turn."""
+    return _remaining_seconds(call.env, _wrapup(call))
 
 
 def _check_agent(call: hookkit.Call) -> hookkit.GuardResult | None:
@@ -128,7 +133,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if remaining is None:
         return None
     wanted = tool_input.get("timeout")
-    wanted_ms = wanted if isinstance(wanted, (int, float)) else _default_bash_ms(env)
+    wanted_ms = wanted if isinstance(wanted, (int, float)) else default_bash_ms(env)
     if wanted_ms / 1000 <= remaining + OVERSHOOT_GRACE_SEC:
         return None
     left = max(int(remaining), 0)
