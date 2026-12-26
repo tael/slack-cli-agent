@@ -202,6 +202,35 @@ class TestSleepPollGuard:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
 
+    @pytest.mark.parametrize("command", [
+        "gh pr create --fill; sleep 25; gh pr checks fix/x -R example/x",
+        "sleep 29; gh pr checks 3; gh pr view 3 --json state",
+        "sleep 20; cd /tmp/wt && date '+%T' && gh pr view 3 --json state && gh pr checks 3",
+        "sleep 20; for n in 3 4; do gh pr view $n | cat; gh pr checks $n; done",
+        "R=example/x\nsleep 10\ngh run list -R $R --limit 2",
+        "sleep 15 && H=$(git rev-parse HEAD); gh run view 9",
+        "cat > w.sh <<'E'\nsleep 25; gh pr checks 3\nE\nbash w.sh",
+    ])
+    def test_sleep_before_a_ci_query_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "--auto" in reason and "sleep" in reason
+
+    @pytest.mark.parametrize("command", [
+        "sleep 5; gh pr checks 3",
+        "gh pr checks 3; sleep 20; curl -s localhost",
+        "sleep 20; curl -s localhost; gh pr checks 3",
+        "sleep 20; gh pr view 3 --json mergeable",
+        "nohup sh -c 'sleep 20; gh pr checks 3' > o 2>&1 &",
+        "(sleep 20; gh pr checks 3) > o 2>&1 &",
+        "git commit -m 'drop sleep 25; gh pr checks 3'",
+        "cat > w.sh <<'E'\nsleep 25; gh pr checks 3\nE",
+    ])
+    def test_sleep_that_does_not_wait_for_ci_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
+
     LAND_LOOP = "for i in 1 2 3 4 5 6 7 8; do gh pr checks $1 && break; sleep 5; done"
 
     @pytest.mark.parametrize("command", [
