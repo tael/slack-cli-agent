@@ -22,7 +22,8 @@ Behaviour
   (fewer than POLL_MIN_ITER iterations and within the total above), which is
   a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
-  run by the command, so it is ignored. So is a string literal in a heredoc
+  run by the command, so it is ignored, unless the same command also runs
+  that file as a shell script in the foreground. So is a string literal in a heredoc
   that Python runs: it is data, such as the text of a file being patched.
 
 Never fails the tool call on its own error.
@@ -64,6 +65,19 @@ POLL_MIN_ITER = 20
 #: Commands that only write a heredoc body to a file: the loop inside is
 #: not run by this command.
 FILE_WRITERS = frozenset({"cat", "tee"})
+#: Stands in for a heredoc body while the lines around it are read.
+BODY_MARK = "\0"
+HEREDOC_TARGET = re.compile(r"""(?:(?<!\d)>>?\s*|\btee\s+(?:-a\s+)?)["']?([^\s;&|<>"']+)""")
+#: Redirects whose ``&`` is not a control operator.
+FD_REDIRECT = re.compile(r"\d?>&\d?|&>>?")
+#: A script run by a shell or by its own path, with its trailing arguments.
+#: ``bash -n`` only checks syntax.
+SCRIPT_RUN = re.compile(
+    r"""(?:^|[;&|(\n'"]|\b(?:do|then|else)\b)\s*"""
+    r"""(?:\w+=\S*\s+|(?:timeout|nice|time|command|exec)\s+(?:-\S+\s+|\d\S*\s+)*)*"""
+    r"""(?:(?:\S*/)?(?:(?:ba|z|da)?sh|source|\.)\s+(?:-o\s+\S+\s+|-(?!n\b)\S+\s+)*)?"""
+    r"""["']?([^\s;&|<>"'()]+)["']?([^;&|\n]*)(&(?!&))?"""
+)
 PYTHON_NAME = re.compile(r"python[\d.]*$")
 DETACHED = re.compile(r"\bnohup\b")
 #: Quoted text that is only printed or stored, never run.
@@ -152,13 +166,35 @@ def _blank_strings(source: str) -> str:
     return b"".join(kept).decode("utf-8") + newline + delimiter + "\n"
 
 
+def _run_scripts(command: str) -> frozenset[str]:
+    """Base names of what ``command``, without its heredoc bodies, runs in the foreground."""
+    command = NOHUP_COMMAND.sub("", FD_REDIRECT.sub("", INERT_QUOTED.sub("", command)))
+    return frozenset(
+        os.path.basename(path) for path, _, background in SCRIPT_RUN.findall(command) if not background
+    )
+
+
+def _written_then_run(command: str) -> list[bool]:
+    """For each heredoc, whether ``command`` runs the file it is written to as a shell script."""
+    chunks = hookkit.map_heredocs(command, lambda _head, _body: BODY_MARK).split(BODY_MARK)
+    scripts = _run_scripts("".join(chunks))
+    executed: list[bool] = []
+    for chunk in chunks[:-1]:
+        line = chunk.rstrip("\n").rpartition("\n")[2]
+        names = (os.path.basename(target) for target in HEREDOC_TARGET.findall(line))
+        executed.append(any(name in scripts and not name.endswith(".py") for name in names))
+    return executed
+
+
 def _run_text(command: str) -> str:
-    """``command`` reduced to what it runs: file-writer heredocs dropped,
-    string literals of Python heredocs emptied."""
+    """``command`` reduced to what it runs: heredocs only written to a file
+    dropped, string literals of Python heredocs emptied."""
+    executed = iter(_written_then_run(command))
 
     def transform(head: Sequence[str], body: str) -> str:
+        is_run = next(executed, False)
         if not _runs_heredoc(head):
-            return ""
+            return body if is_run else ""
         if any(PYTHON_NAME.match(os.path.basename(word)) for word in head):
             return _blank_strings(body)
         return body
