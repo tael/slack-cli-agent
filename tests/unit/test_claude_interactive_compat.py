@@ -42,10 +42,14 @@ GOLDEN_SETTINGS = {
         }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/steering.py",
         }, {
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/cap_notice.py",
+        }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",
         }]}],
         "PostToolUseFailure": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",
+        }, {
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/cap_notice.py",
         }]}],
         "Stop": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py", "timeout": 600,
