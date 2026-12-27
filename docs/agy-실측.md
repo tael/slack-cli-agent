@@ -62,6 +62,19 @@ codex 처럼 JSONL 도 아니다.
 `Usage.from_mapping()` 은 `cache_read_input_tokens` 를 읽으므로 그대로 쓰면 gemini
 의 캐시 값이 항상 0 이 된다. 엔진별 매핑이 필요하다(bd sca-dyb.4).
 
+### 재개한 대화의 usage 는 누적값이다
+
+`stream-json` 의 `result.usage` 와 `num_turns` 는 대화 전체의 합이다. 그 턴의 값은
+`state=DONE` 인 `agent_response` 단계의 `usage` 를 더해 구하고, 마지막 단계의
+`input_tokens + cache_read_tokens` 가 그 시점의 컨텍스트 크기다.
+
+### 캐시는 모델과 effort 마다 따로 쌓인다
+
+같은 대화를 다른 effort 나 다른 모델로 처음 재개하면 `cache_read_tokens` 가 0 이고 대화
+전체를 다시 읽는다. 원래 값으로 돌아오면 앞서 쌓인 캐시를 읽는다. 짧은 산수 질문에서 low 와
+medium 의 응답 시간은 거의 같았다. 그래서 `core/turn_routing.py` 는 새 세션을 여는 턴에만
+low 를 쓴다.
+
 ## 3. 모델과 effort 는 독립이 아니다
 
 `agy models` 가 내는 이름에는 effort 접미사가 붙어 있다. 두 표기가 있고 서로

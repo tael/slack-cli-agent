@@ -11,7 +11,9 @@ Profile settings.turn_routing shape; a missing block or `enabled` false changes 
     }
 
 - simple: a short greeting, thanks, arithmetic or "what is X" with nothing to look up
-  or carry out. It runs on `simple_effort`, the owner's turns included.
+  or carry out. It runs on `simple_effort`, the owner's turns included, when it opens a
+  session. The agy cache is kept per effort, so a resumed conversation would be read
+  uncached in full, which costs more than the lower effort saves.
 - hard: at least two of long text, code, a reasoning request and numbered steps, or
   "ultrathink". It runs on `hard_model`; the default model answers when that fails.
   Kept narrow because a model change inside a conversation misses the prompt cache.
@@ -101,16 +103,17 @@ def classify(text: str, *, has_files: bool = False, config: Mapping[str, Any] | 
 
 def route_turn(
     config: Mapping[str, Any] | None, text: str, base: TurnRoute, *,
-    has_files: bool = False, model_pinned: bool = False,
+    low_allowed: bool = True, model_pinned: bool = False,
 ) -> TurnRoute:
     """`base` with the turn's effort or model changed.
 
+    `low_allowed`: the turn opens a session and carries no file.
     `model_pinned`: the channel names its own model, which routing never replaces.
     """
     if not isinstance(config, Mapping) or config.get("enabled") is not True:
         return base
-    kind = classify(text, has_files=has_files, config=config)
-    if kind == SIMPLE:
+    kind = classify(text, config=config)
+    if kind == SIMPLE and low_allowed:
         return TurnRoute(base.model, str(config.get("simple_effort") or DEFAULT_SIMPLE_EFFORT), kind=kind)
     hard_model = str(config.get("hard_model") or "")
     if kind == HARD and hard_model and hard_model != base.model and not model_pinned:

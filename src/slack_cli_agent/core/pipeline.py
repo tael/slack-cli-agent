@@ -305,12 +305,6 @@ class RequestPipeline:
 
         basis = self._basis.resolve(ctx)
         principal, config, tier, tools, delegation = basis
-        model = self._access.model_for(principal)
-        route = route_turn(
-            self._turn_routing, ctx.text, TurnRoute(model, self._access.effort_for(principal, ctx.text)),
-            has_files=bool(ctx.files), model_pinned=bool(config and config.model),
-        )
-        model, effort = route.model, route.effort
         stages.mark("turn_basis")
 
         light_turn = self._composition.light_workdir_for(config, principal)
@@ -352,6 +346,12 @@ class RequestPipeline:
         engine_name = self._engine.serving_name()
         decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
         stages.mark("session_resolve")
+        model = self._access.model_for(principal)
+        route = route_turn(
+            self._turn_routing, ctx.text, TurnRoute(model, self._access.effort_for(principal, ctx.text)),
+            low_allowed=not (decision.resume or ctx.files), model_pinned=bool(config and config.model),
+        )
+        model, effort = route.model, route.effort
         meta_mode = meta_turn_for(ctx, decision, log=True)  # after the fingerprint: tools are not part of it
         tools = ToolSelection.forbid_all() if meta_mode == "block" else tools
         # Minted before the turn so the prompt can name the exact result file.
@@ -443,9 +443,6 @@ class RequestPipeline:
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
                 self._retry_on_new_session(turn, budget)
                 self._invoke(turn)
-        # The footer and the audit row name the model that answered.
-        if turn.request.fallback_model and turn.response.model_asked == turn.request.fallback_model:
-            turn.model = turn.request.fallback_model
         # The card is closed: a later rerun must not write a log nobody reads or deletes.
         turn.request = replace(turn.request, progress_log=None)
 
@@ -468,6 +465,15 @@ class RequestPipeline:
         turn.engine_start = self._recorder.stamp()
         turn.response = self._invoker.invoke(turn.request)
         turn.engine_end = self._recorder.stamp()
+        if turn.response.model_asked == turn.request.fallback_model:
+            self._drop_raised_model(turn)
+
+    @staticmethod
+    def _drop_raised_model(turn: _Turn) -> None:
+        """Leaves the hard model for good: reruns, the footer and the audit row take the default one."""
+        if turn.request.fallback_model:
+            turn.model = turn.request.fallback_model
+            turn.request = replace(turn.request, model=turn.model, fallback_model="")
 
     def _retry_on_new_session(self, turn: _Turn, timeout_sec: float) -> None:
         ctx = turn.ctx
@@ -476,6 +482,7 @@ class RequestPipeline:
         )
         turn.context_reset = True
         turn.context_reset_reason = "retry"
+        self._drop_raised_model(turn)
         # The new session has seen only this turn's excerpts.
         self._excerpts.restart(turn.key, turn.excerpt_paths)
         prompt = self._prompt.build(ctx, turn.scope, turn.decision)
