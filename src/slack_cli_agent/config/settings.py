@@ -364,6 +364,10 @@ class RuntimeSettings:
     # attaches every server.
     mcp_routing: Mapping[str, Any] | None = field(default=None, hash=False, compare=False)
 
+    # Per-turn effort and model by request difficulty. Shape and rules are in
+    # core/turn_routing.py. None leaves every turn on the channel's model and effort.
+    turn_routing: Mapping[str, Any] | None = field(default=None, hash=False, compare=False)
+
     # Context reset threshold. When the last turn's per-call context tokens
     # (input + cache_read + cache_creation) reach this, the next request starts a new
     # session and re-reads the thread history. 0 or less turns it off.

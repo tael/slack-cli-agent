@@ -141,7 +141,8 @@ class PipelineWiring:
                     greeting=greeting_call_for(app),
                     tool_policy=app.tool_policy(),
                     # Picks the MCP servers to attach from the request kind; empty attaches all.
-                    mcp_routing=app._settings.mcp_routing, turn_token_warn=app._settings.turn_token_warn,
+                    mcp_routing=app._settings.mcp_routing, turn_routing=app._settings.turn_routing,
+                    turn_token_warn=app._settings.turn_token_warn,
                     pending_ledger=app._settings.pending_ledger,
                     payment_guard_env=PaymentGuardConfig.from_mapping(app._settings.payment_guard).to_env_value(),
                     auto_resume=build_auto_resume(

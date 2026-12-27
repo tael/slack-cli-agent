@@ -400,8 +400,10 @@ class EngineRunner(WarmUpMixin):
             engine.note_delivered(attempt, response)
             # Moves on only for a model outage with no tool run yet: retrying a
             # turn whose tools already ran performs the same write twice.
+            raised = bool(attempt.fallback_model) and model != attempt.fallback_model
             if (not response.ok and not is_last
-                    and engine.detect_model_outage(completed.stdout, completed.stderr)
+                    and (engine.detect_model_outage(completed.stdout, completed.stderr)
+                         or (raised and engine.detect_auth_failure(response) is None))
                     and not engine.tools_already_ran(completed.stdout)):
                 log.warning(
                     "엔진 %s 모델 장애, 다음 모델로 넘어갑니다 : %s -> %s",
@@ -935,7 +937,7 @@ class FallbackEngine(Engine):
         # per-turn env, verify knowledge). Copying instead of rebuilding keeps
         # fields added to EngineRequest later.
         fallback_request = dataclasses.replace(
-            request, session_id=None, resume=False, model=None, timeout_sec=None,
+            request, session_id=None, resume=False, model=None, fallback_model="", timeout_sec=None,
         )
         return self.runner.run(self.secondary, self._fit(self.secondary, fallback_request))
 

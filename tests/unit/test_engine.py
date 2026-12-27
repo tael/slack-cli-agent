@@ -1574,12 +1574,12 @@ class TestGeminiExitCode:
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         payload = {
             "conversation_id": "c1", "status": "SUCCESS", "response": "답",
-            "duration_seconds": 2.0, "num_turns": 3,
+            "duration_seconds": 2.0, "num_turns": 1,
             "usage": {"input_tokens": 5, "output_tokens": 6},
         }
         resp = engine.parse(json.dumps(payload), "", 2)
         assert resp.session_id == "c1"
-        assert resp.turns == 3
+        assert resp.turns == 1
         assert resp.usage is not None and resp.usage.input_tokens == 5
 
     def test_status_error_keeps_that_reason(self, tmp_path: Path) -> None:
