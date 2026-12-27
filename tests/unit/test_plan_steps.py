@@ -756,3 +756,26 @@ def test_test_file_heredoc_naming_browser_use_in_strings_is_not_direct_browser()
 def test_heredoc_that_can_drive_a_browser_stays_blocked(target: str, body: str, opener: str) -> None:
     command = _append_test_file(target, body, opener)
     assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import playwright; print(playwright.__version__)",
+        "import playwright, os; print(os.path.dirname(playwright.__file__))",
+    ],
+)
+def test_python_inline_playwright_version_probe_passes(code: str) -> None:
+    assert plan_steps._direct_browser_match("Bash", {}, f'python3 -c "{code}"') is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from playwright.sync_api import sync_playwright; sync_playwright().start()",
+        "import playwright; playwright.sync_api.sync_playwright().start()",
+        "import playwright; print(1); import os; os.system('x')",
+    ],
+)
+def test_python_inline_playwright_browser_run_stays_blocked(code: str) -> None:
+    assert plan_steps._direct_browser_match("Bash", {}, f'python3 -c "{code}"') is not None

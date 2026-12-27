@@ -759,9 +759,31 @@ def _without_string_literals(match: re.Match[str]) -> str:
     return f"{match['open']}{ast.unparse(tree)}\n{match['close']}"
 
 
+_PY_INLINE = re.compile(r"^\s*python3?\s+-c\s+(?P<q>['\"])(?P<code>.*)(?P=q)\s*(?:2>&1\s*)?$", re.DOTALL)
+_PY_PROBE_IMPORT = re.compile(r"^\s*import\s+playwright\b[\w\s,]*$", re.MULTILINE)
+_PY_DRIVES_BROWSER = re.compile(
+    r"sync_api|async_api|playwright\.\w+\.|chromium|firefox|webkit|launch|connect|\.start\(|__import__"
+    r"|exec|eval|subprocess|os\.system",
+    re.IGNORECASE,
+)
+
+
+def _is_install_probe(command: str) -> bool:
+    """An inline ``python3 -c`` that imports playwright only to print its version or path."""
+    match = _PY_INLINE.match(command)
+    if not match:
+        return False
+    code = match["code"]
+    if not _PY_PROBE_IMPORT.search(code.replace(";", "\n")) or _PY_DRIVES_BROWSER.search(code):
+        return False
+    return not _SOURCE_EDIT.search(code)
+
+
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
+        if _is_install_probe(command):
+            return None
         # # When saving and running are called separately, the run command carries no marker.
         # # ``2>&1`` and ``/dev/null`` leave no file.
         # Heredoc bodies and comments are not segments, so cut the data-only
