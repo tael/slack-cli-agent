@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,42 @@ class TestRoute:
         pipeline.handle(make_ctx(user="UOWNER", text=text))
         sent = parts["runner"].calls[0]
         assert (sent.model, sent.effort, sent.fallback_model) == expected
+
+
+def _handle_twice(pipeline: Any, text: str) -> None:
+    for ts in ("1.1", "1.2"):
+        pipeline.handle(make_ctx(user="UOWNER", ts=ts, thread_ts="1.1", text=text))
+
+
+class TestAcrossCalls:
+    def test_a_resumed_session_keeps_its_effort(self) -> None:
+        pipeline, parts = build_pipeline(responses=[ok_response(), ok_response()])
+        swap(pipeline, turn_routing=ROUTING)
+        _handle_twice(pipeline, "고마워")
+        assert [(call.resume, call.effort) for call in parts["runner"].calls] == [(False, "low"), (True, "medium")]
+
+    def test_a_hard_turn_is_raised_on_a_resumed_session(self) -> None:
+        pipeline, parts = build_pipeline(responses=[ok_response(), ok_response()])
+        swap(pipeline, turn_routing=ROUTING)
+        _handle_twice(pipeline, HARD_TEXT)
+        assert [(call.resume, call.model) for call in parts["runner"].calls] == [(False, NEON), (True, NEON)]
+
+    def test_a_new_session_retry_runs_on_the_default_model(self) -> None:
+        failed = replace(ok_response(), ok=False, body="", failure_reason="is_error", model_asked=NEON)
+        pipeline, parts = build_pipeline(responses=[failed, ok_response()])
+        swap(pipeline, turn_routing=ROUTING)
+        pipeline.handle(make_ctx(user="UOWNER", text=HARD_TEXT))
+        assert [(call.model, call.fallback_model) for call in parts["runner"].calls] == [
+            (NEON, "model-owner"), ("model-owner", ""),
+        ]
+        assert parts["audit"].records[-1]["model"] == "model-owner"
+
+    def test_a_rerun_stays_on_the_model_that_answered(self) -> None:
+        silent = replace(ok_response(), body="[[침묵]]", model_asked="model-owner")
+        pipeline, parts = build_pipeline(responses=[silent, ok_response()])
+        swap(pipeline, turn_routing=ROUTING)
+        pipeline.handle(make_ctx(user="UOWNER", text=HARD_TEXT))
+        assert [call.model for call in parts["runner"].calls] == [NEON, "model-owner"]
 
 
 def _step(index: int, **step: Any) -> str:
