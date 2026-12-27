@@ -59,7 +59,8 @@ def _is_find_lookup(match: re.Match[str]) -> bool:
     # Quotes, parens and backticks around "security" still run the command.
     # Anything else between the words, including escapes or brackets in arguments, is a real call.
     return _REGEX_SPACE.fullmatch(match.group(1)) is None
-_SERVICE_FLAG = re.compile(r"(?:^|\s)(?:-s|--service)\b")
+# The quoted form is an argv list element: ['security', ..., '-s', name].
+_SERVICE_FLAG = re.compile(r"""(?:^|\s)(?:-s|--service)\b|(['"])(?:-s|--service)\1""")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
 _STATE_READ_HEADS = frozenset({"git", "grep", "rg", "cat", "ls", "stat", "head", "tail"})
 #: Heads that only read text; a path as their argument is not a write.

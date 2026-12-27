@@ -537,8 +537,13 @@ BARRIER_STOP_GUIDANCE = (
     "턴에 시도하거나, 장치를 고치는 PR 설계(바꿀 파일, 바꿀 내용)를 적어 답을 다시 쓴다. 정지 문구만 남기지 않는다."
 )
 
+_STATED = r"\s?(?:함|됨|했|됐|되었|하였)"
 #: The turn claims the work is closed.
-DONE_CLAIM_RE = re.compile(r"종결|완료\s?(?:함|됨|했|됐|되었|하였)")
+DONE_CLAIM_RE = re.compile(rf"종결(?!\s?(?:여부|예정))|완료{_STATED}")
+#: The stated form only: inside a remaining-work list a bare noun is a step to do.
+DONE_STATED_RE = re.compile(rf"(?:종결|완료){_STATED}")
+PLAN_HEADING_RE = re.compile(r"^[\s#*>]*(?:남은|다음)\s?(?:순서|할 일|작업|계획|단계)[\s*:]*$")
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s")
 
 EVIDENCE_LINE_RE = re.compile(r"^[\s>*•-]*\**증빙\**\s*:\s*(?P<body>\S.*)$", re.MULTILINE)
 CROSS_CHECK_LINE_RE = re.compile(r"^[\s>*•-]*\**교차\s?확인\**\s*:\s*\S", re.MULTILINE)

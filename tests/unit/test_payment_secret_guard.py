@@ -303,3 +303,29 @@ def test_config_round_trips_through_the_env_value() -> None:
     config = payment_config.PaymentGuardConfig.from_mapping(_CONFIG)
     assert payment_config.PaymentGuardConfig.from_env({payment_config.ENV: config.to_env_value()}) == config
     assert payment_config.PaymentGuardConfig().to_env_value() == ""
+
+
+_ARGV_LOOKUP = (
+    "cat > /tmp/q.py <<'PY'\n"
+    "import subprocess\n"
+    "subprocess.run(['security','find-generic-password','-s','bot/search-api','-w'])\n"
+    "PY"
+)
+
+
+@pytest.mark.parametrize("command", [
+    _ARGV_LOOKUP,
+    'node -e \'run(["security", "find-generic-password", "-s", "bot/search-api", "-w"])\'',
+    'security find-generic-password "--service" bot/search-api -w',
+])
+def test_quoted_service_flag_names_the_lookup(command: str) -> None:
+    assert _bash(command) is None
+
+
+@pytest.mark.parametrize("command", [
+    "python3 -c \"run(['security','find-generic-password','-w'])\"",
+    "python3 -c \"run(['security','find-generic-password','-a','me','-w'])\"",
+])
+def test_argv_lookup_without_service_is_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
