@@ -24,7 +24,7 @@ from ..guard.steering import INBOX_ENV as STEERING_INBOX_ENV
 from ..guard.steering import inbox_file
 from ..jobs.claim import current_fence
 from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
-from ..reliability.restart import OWNER_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV, PROFILE_EDIT_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
 from ..routing.workflow_router import gemini_shadow
 from ..slack.upload_outbox import UPLOAD_OUTBOX_ENV, UploadOutbox
 from .context import RequestContext
@@ -103,13 +103,17 @@ class EngineEnv:
         """Owner turns get the marker path (what lets a turn ask for a self-restart)
         and OWNER_TURN_ENV. Delegated turns still get the bot's own service/label
         lists so restart_guard only blocks self-restart instead of every launchctl
-        call, while keeping RESTART_GUARD_MARKER and OWNER_TURN_ENV withheld."""
+        call, while keeping RESTART_GUARD_MARKER and OWNER_TURN_ENV withheld. A
+        profile editor's turn also gets PROFILE_EDIT_TURN_ENV."""
         if principal.trust is TrustLevel.OWNER and not principal.delegated:
             return {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
         if principal.delegated:
-            return {
+            env = {
                 k: v for k, v in self._restart_env.items() if k in ("RESTART_GUARD_LABELS", "RESTART_GUARD_SERVICES")
             }
+            if principal.profile_editor:
+                env[PROFILE_EDIT_TURN_ENV] = f"{ctx.channel}:{ctx.ts}"
+            return env
         return {}
 
     def _account_pin_env(self) -> dict[str, str]:

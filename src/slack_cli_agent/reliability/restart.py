@@ -39,6 +39,10 @@ TURN_ID_ENV = "TURN_ID"
 #: delegated, and is absent on every other turn.
 OWNER_TURN_ENV = "SCA_OWNER_TURN"
 
+#: Equals TURN_ID on a delegated turn whose sender the channel's
+#: profile_edit_bots names, and is absent on every other turn.
+PROFILE_EDIT_TURN_ENV = "SCA_PROFILE_EDIT_TURN"
+
 #: Epoch seconds at which the bot started handling the request, the instant the
 #: audit row measures elapsed from. Observability hooks use it as the turn span
 #: start.

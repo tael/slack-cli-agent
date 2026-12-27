@@ -318,7 +318,7 @@ class EngineEnvironmentPolicy(ABC):
 #: guards protect. SCA_UPLOAD_OUTBOX is where the slack-upload script leaves
 #: files (slack/upload_outbox.py). None is a credential. Every other guard
 #: variable stays claude-only.
-_ENGINE_HOOK_VARS = ("SCA_OWNER_TURN", "SCA_PAYMENT_GUARD", "SCA_UPLOAD_OUTBOX")
+_ENGINE_HOOK_VARS = ("SCA_OWNER_TURN", "SCA_PROFILE_EDIT_TURN", "SCA_PAYMENT_GUARD", "SCA_UPLOAD_OUTBOX")
 
 
 def _with_hook_guard_vars(env: dict[str, str], source_env: Mapping[str, str]) -> dict[str, str]:
@@ -528,6 +528,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # core/owner_turn: equals TURN_ID on an owner turn, absent otherwise.
         # Not a credential.
         "SCA_OWNER_TURN",
+        # core/owner_turn: equals TURN_ID on a listed bot's delegated turn. Not a credential.
+        "SCA_PROFILE_EDIT_TURN",
         # slack/upload_outbox: where the slack-upload script leaves files. A path.
         "SCA_UPLOAD_OUTBOX",
         # Epoch seconds the bot began the request, for the engine's trace hook.
