@@ -360,11 +360,11 @@ class Manager:
 
     def _take_over(self, issues: list[dict[str, Any]], waiting: set[int]) -> dict[str, Any] | None:
         """An issue whose holder stopped renewing. The claim tool refuses any other kind of holder."""
-        for issue in abandonable(issues, waiting, HOST_PREFIX + self.config.alias):
+        for issue in abandonable(issues, waiting):
             if self._unsuited(issue) or self._awaits_deploy(issue["number"], self.ports.head()):
                 continue
             if self._claim(issue["number"]):
-                log.info("이슈 #%s 를 다른 장비에서 이어받는다", issue["number"])
+                log.info("이슈 #%s 를 갱신이 끊긴 세션에서 이어받는다", issue["number"])
                 return issue
         return None
 

@@ -7,7 +7,7 @@ description: 이 저장소의 GitHub Issue 작업을 시작·중단·종료할 �
 
 자세한 규칙은 [WORKFLOW.md](../../../WORKFLOW.md) 를 따른다. 여기에 복사하지 않는다.
 
-봇은 모든 claim·release 앞에 `SCA_CLAIM_SESSION_ID=<봇 프로필 이름>-<이슈 스레드 ts>` 를 붙인다. 턴이 바뀌면 엔진 세션 ID 가 바뀔 수 있다.
+봇은 모든 claim·release 앞에 `SCA_CLAIM_SESSION_ID=<봇 프로필 이름>-<이슈 스레드 ts>` 를 붙인다. 턴이 바뀌면 엔진 세션 ID 가 바뀔 수 있다. 봇의 claim 은 30분 뒤 만료되므로 작업을 이어 가는 턴마다 `claim <번호>` 를 다시 실행해 갱신한다. 만료되면 이슈 매니저가 이어받는다.
 
 1. 이슈 고르기: 열려 있고 `wip`·`epic`·`status:blocked` 라벨이 없는 이슈
 2. claim: `python3 tools/issue_claim.py claim <번호>`. 종료 코드가 0 이 아니면 시작하지 않는다

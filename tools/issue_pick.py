@@ -6,7 +6,6 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from issue_claim import HOST_PREFIX
 from issue_prs import linked_issues
 from owner_report import TRUSTED, WIP_LABEL
 
@@ -38,13 +37,9 @@ def candidates(
     return _in_order([i for i in issues if WIP_LABEL not in names(i)], waiting, revivable)
 
 
-def abandonable(issues: list[dict[str, Any]], waiting: set[int], own_host: str) -> list[dict[str, Any]]:
-    """Issues another host holds, in the order to try taking them over.."""
-    held = [
-        i for i in issues
-        if WIP_LABEL in names(i) and any(n.startswith(HOST_PREFIX) and n != own_host for n in names(i))
-    ]
-    return _in_order(held, waiting)
+def abandonable(issues: list[dict[str, Any]], waiting: set[int]) -> list[dict[str, Any]]:
+    """Held issues, in the order to try taking them over. A bot's claim may name this host or none."""
+    return _in_order([i for i in issues if WIP_LABEL in names(i)], waiting)
 
 
 def _in_order(

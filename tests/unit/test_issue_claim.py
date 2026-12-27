@@ -347,6 +347,19 @@ def test_a_claim_without_a_lease_never_expires() -> None:
     assert _renew(gh) == 3
 
 
+def test_a_bot_claim_is_a_lease_that_each_rerun_renews() -> None:
+    gh = FakeGh()
+    assert _claim(gh, OTHER) == 0
+    assert gh.labels == {"wip", "assignee:shinji"}
+    gh.pass_minutes(20)
+    assert _claim(gh, OTHER) == 0
+    gh.pass_minutes(20)
+    assert _lease(gh, B) == 3
+    gh.pass_minutes(10)
+    assert _lease(gh, B) == 0
+    assert _check(gh, OTHER) == 3
+
+
 def test_only_one_of_two_takeovers_wins() -> None:
     gh = FakeGh()
     _lease(gh)

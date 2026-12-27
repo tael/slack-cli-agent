@@ -119,10 +119,10 @@ def test_a_marker_left_without_the_label_is_named(
 
 
 def test_an_expired_claim_nobody_takes_over_does_not_end(
-    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture,
+    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    issue = held_elsewhere(repo, 1, idle=31)
-    issue.labels -= {"host:other"}
+    held_elsewhere(repo, 1, idle=31)
+    monkeypatch.setattr(manager, "_claim", lambda number, *flags: False)
     assert waits_logged(manager, caplog) == {1: "lease 가 만료됐는데 넘겨받지 못한다 | 스스로 끝나지 않음"}
 
 
