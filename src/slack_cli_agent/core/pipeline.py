@@ -91,6 +91,7 @@ from .turn_decisions import (
     turn_runs_interactive,
     turn_token_warning,
 )
+from .turn_routing import TurnRoute, route_turn
 from .turn_state import _Turn
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,7 @@ class RequestPipeline:
         self._auto_resume = policy.auto_resume or AutoResume.disabled()
         self._retry = RetryPolicy(policy.request_timeout_sec, core.session_manager)
         self._mcp_routing = policy.mcp_routing
+        self._turn_routing = policy.turn_routing
         self._turn_token_warn = policy.turn_token_warn
         self._access = core.access_policy
         self._sessions = core.session_manager
@@ -304,7 +306,11 @@ class RequestPipeline:
         basis = self._basis.resolve(ctx)
         principal, config, tier, tools, delegation = basis
         model = self._access.model_for(principal)
-        effort = self._access.effort_for(principal, ctx.text)
+        route = route_turn(
+            self._turn_routing, ctx.text, TurnRoute(model, self._access.effort_for(principal, ctx.text)),
+            has_files=bool(ctx.files), model_pinned=bool(config and config.model),
+        )
+        model, effort = route.model, route.effort
         stages.mark("turn_basis")
 
         light_turn = self._composition.light_workdir_for(config, principal)
@@ -377,6 +383,7 @@ class RequestPipeline:
             resume=decision.resume,
             model=model,
             effort=effort,
+            fallback_model=route.fallback_model,
             workdir=workdir,
             tools=tools,
             requirements=self._execution_policy.requirements_for(
@@ -436,6 +443,9 @@ class RequestPipeline:
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
                 self._retry_on_new_session(turn, budget)
                 self._invoke(turn)
+        # The footer and the audit row name the model that answered.
+        if turn.request.fallback_model and turn.response.model_asked == turn.request.fallback_model:
+            turn.model = turn.request.fallback_model
         # The card is closed: a later rerun must not write a log nobody reads or deletes.
         turn.request = replace(turn.request, progress_log=None)
 

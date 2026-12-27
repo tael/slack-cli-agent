@@ -165,6 +165,8 @@ class EngineRequest:
     #: none were chosen, so every server the allowlist opened is attached. A server
     #: outside the chosen set puts no tool definitions in the context.
     mcp_selection: frozenset[str] | None = None
+    #: Tried once when a raised `model` fails before any tool ran (core/turn_routing.py).
+    fallback_model: str = ""
     #: The caller asks for an interactive CLI session; only an engine that opts in acts on it.
     interactive_session: bool = False
 
@@ -431,6 +433,8 @@ class EngineResponse:
     # it in, so a fallback answer carries the secondary's name rather than the
     # primary's — reporting needs it to pick the matching transcript format.
     engine: str = ""
+    #: The last model call's context size; 0 is unknown, None an engine without per-call usage.
+    context_tokens: int | None = None
     #: Per-model usage as the engine reported it, session-cumulative (see
     #: ModelUsage). None when the engine has no such table (codex, gemini)
     #: or the run ended before one was written.

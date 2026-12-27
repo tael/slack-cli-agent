@@ -304,8 +304,7 @@ class GeminiEngine(Engine):
 
         session_id = payload.get("conversation_id") or None
         elapsed, elapsed_source = self._elapsed_from_payload(payload)
-        turns = payload.get("num_turns")
-        usage = Usage.from_native(payload.get("usage"), _USAGE_KEY_MAP)
+        usage, turns, context_tokens = self._turn_usage(stdout, payload)
         raw = dict(payload)
         status = str(payload.get("status") or "")
 
@@ -318,7 +317,8 @@ class GeminiEngine(Engine):
             body = str(payload.get("error") or "").strip() or "Gemini 실행에 실패했습니다."
             return EngineResponse(
                 ok=False, body=body, session_id=session_id, model_actual=None,
-                elapsed=elapsed, turns=turns, usage=usage, raw=raw, failure_reason="is_error",
+                elapsed=elapsed, turns=turns, usage=usage, context_tokens=context_tokens,
+                raw=raw, failure_reason="is_error",
                 failure_detail=FailureDetail(code=status), elapsed_source=elapsed_source,
             )
 
@@ -327,7 +327,7 @@ class GeminiEngine(Engine):
         if returncode != 0:
             return EngineResponse(
                 ok=False, body="처리에 실패했습니다.", session_id=session_id, model_actual=None,
-                elapsed=elapsed, turns=turns, usage=usage, raw=raw,
+                elapsed=elapsed, turns=turns, usage=usage, context_tokens=context_tokens, raw=raw,
                 failure_reason="nonzero_exit",
                 failure_detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)),
                 elapsed_source=elapsed_source,
@@ -341,7 +341,8 @@ class GeminiEngine(Engine):
         if not body:
             return EngineResponse(
                 ok=False, body="응답이 비어 있습니다.", session_id=session_id, model_actual=None,
-                elapsed=elapsed, turns=turns, usage=usage, raw=raw, failure_reason="empty_response",
+                elapsed=elapsed, turns=turns, usage=usage, context_tokens=context_tokens,
+                raw=raw, failure_reason="empty_response",
                 failure_detail=FailureDetail(
                     exit_code=returncode, stdout_chars=len(stdout), code=status,
                 ),
@@ -351,8 +352,40 @@ class GeminiEngine(Engine):
             body += TRUNCATION_NOTICE
         return EngineResponse(
             ok=True, body=body, session_id=session_id, model_actual=None, elapsed=elapsed,
-            turns=turns, usage=usage, raw=raw, failure_reason=None, elapsed_source=elapsed_source,
+            turns=turns, usage=usage, context_tokens=context_tokens, raw=raw, failure_reason=None,
+            elapsed_source=elapsed_source,
         )
+
+    @staticmethod
+    def _turn_usage(stdout: str, payload: Mapping[str, Any]) -> tuple[Usage | None, int | None, int]:
+        """This run's usage, its model call count and the last call's context size.
+
+        The result event's usage and num_turns run over the whole conversation, so on a
+        resumed run they include every earlier turn. Each finished agent_response step
+        carries the usage of its own call. Without those steps the result figures are
+        this run's only when it is the conversation's first.
+        """
+        steps: dict[Any, Usage] = {}
+        for line in stdout.splitlines():
+            event = json_object_line(line)
+            step = event.get("step_update") if event is not None else None
+            if not isinstance(step, Mapping) or step.get("state") != "DONE":
+                continue
+            if step.get("step_type") == "agent_response" and isinstance(step.get("usage"), Mapping):
+                steps[step.get("step_index")] = Usage.from_native(step["usage"], _USAGE_KEY_MAP)
+        if steps:
+            calls = list(steps.values())
+            total = Usage(
+                input_tokens=sum(c.input_tokens for c in calls),
+                output_tokens=sum(c.output_tokens for c in calls),
+                cache_read_tokens=sum(c.cache_read_tokens for c in calls),
+                unavailable=frozenset().union(*(c.unavailable for c in calls)),
+            )
+            return total, len(calls), calls[-1].input_tokens + calls[-1].cache_read_tokens
+        turns = payload.get("num_turns")
+        if isinstance(turns, int) and turns > 1:
+            return None, None, 0
+        return Usage.from_native(payload.get("usage"), _USAGE_KEY_MAP), turns, 0
 
     @staticmethod
     def _payload_from(stdout: str) -> Mapping[str, Any] | None:
@@ -382,11 +415,18 @@ class GeminiEngine(Engine):
 
     @staticmethod
     def _elapsed_from_payload(payload: Mapping[str, Any]) -> tuple[float, ElapsedSource]:
-        """agy fills duration_seconds, unlike claude/codex."""
+        """agy fills duration_seconds, unlike claude/codex. It runs over the whole
+        conversation, so only the first turn's value is this run's."""
+        turns = payload.get("num_turns")
+        if isinstance(turns, int) and turns > 1:
+            return 0.0, ElapsedSource.UNKNOWN
         duration = payload.get("duration_seconds")
         if isinstance(duration, (int, float)):
             return float(duration), ElapsedSource.ENGINE
         return 0.0, ElapsedSource.UNKNOWN
+
+    def tools_already_ran(self, stdout: str) -> bool:
+        return any(self.progress_tool_name(line) not in ("", "agent_response") for line in stdout.splitlines())
 
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
         info = response.raw.get("usage_limit") if isinstance(response.raw, Mapping) else None

@@ -183,6 +183,8 @@ class TurnPolicy:
     execution_policy: ExecutionPolicy | None = None
     # settings.mcp_routing. None selects nothing, leaving every MCP server on.
     mcp_routing: Mapping[str, Any] | None = None
+    # settings.turn_routing (core/turn_routing.py). None routes nothing.
+    turn_routing: Mapping[str, Any] | None = None
     # settings.turn_token_warn. Logs a warning once this turn's token total reaches
     # it; 0 or less turns it off. The answer is never blocked.
     turn_token_warn: int = 0

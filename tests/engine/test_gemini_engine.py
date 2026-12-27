@@ -158,7 +158,7 @@ class TestParse:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-1", "status": "SUCCESS", "response": "답변 본문",
-            "error": "", "duration_seconds": 1.5, "num_turns": 2,
+            "error": "", "duration_seconds": 1.5, "num_turns": 1,
             "usage": {"input_tokens": 1, "output_tokens": 2, "thinking_tokens": 3,
                       "cache_read_tokens": 0, "total_tokens": 3},
         }
@@ -166,7 +166,7 @@ class TestParse:
         assert resp.ok
         assert resp.body == "답변 본문"
         assert resp.session_id == "conv-1"
-        assert resp.turns == 2
+        assert resp.turns == 1
 
     def test_exit_code_0_with_status_other_than_success_is_a_failure(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)

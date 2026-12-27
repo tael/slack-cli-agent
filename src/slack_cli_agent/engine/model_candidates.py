@@ -11,16 +11,18 @@ if TYPE_CHECKING:
 
 
 def model_candidates(engine: Engine, request: EngineRequest) -> list[str]:
-    """The requested model first, then the engine's fallback models without repeats."""
+    """The requested model first, then the turn's own fallback and the engine's fallback models without repeats."""
     primary = request.model or ""
     try:
         spec = engine.spec
     except ConfigError:
-        return [primary]
+        spec = None
     # getattr with a default: an engine implementation or double without
     # model_fallbacks runs the requested model alone.
     fallbacks = getattr(spec, "model_fallbacks", ())
     candidates = [primary]
+    if request.fallback_model and request.fallback_model != primary:
+        candidates.append(request.fallback_model)
     for model in fallbacks:
         if model and model != primary and model not in candidates:
             candidates.append(model)

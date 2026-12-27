@@ -112,10 +112,13 @@ def should_rerun_owner_silence(body: str, **duty: Any) -> bool:
 def _per_call_context_tokens(response: EngineResponse) -> int:
     """Per-call context tokens for this turn (input + cache_read + cache_creation).
 
-    Response usage is the sum over every call in the turn, so it is divided by the
+    An engine that reports each call gives the last one directly. Otherwise the
+    response usage is the sum over every call in the turn, so it is divided by the
     call count. Later calls are larger, so the result runs slightly below the last
     call and a reset triggers that much later.
     """
+    if response.context_tokens is not None:
+        return response.context_tokens
     usage = response.usage
     if usage is None:
         return 0
