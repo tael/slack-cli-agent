@@ -11,7 +11,9 @@ to answer — see `addresses_someone_else`.
 
 from __future__ import annotations
 
+import random
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from slack_cli_agent.config.channel import CHAT_DEFAULT, ChannelConfig
@@ -48,8 +50,22 @@ class ThreadState:
 
 
 class ResponsePolicy:
-    def __init__(self, gate: ResponseGate) -> None:
+    def __init__(self, gate: ResponseGate, draw: Callable[[], float] = random.random) -> None:
         self._gate = gate
+        self._draw = draw
+
+    def sampled(self, config: ChannelConfig | None, *, exempt: bool) -> bool:
+        """Whether an unaddressed message survives the channel's `reply_ratio`.
+
+        Applied last, after every other check said yes, so the ratio cuts
+        the messages the bot would have answered rather than ones it skips
+        anyway. `exempt` covers what must not be dropped by chance: the
+        owner's post, a reply to the bot's own question, an attachment.
+        """
+        ratio = 1.0 if config is None else config.reply_ratio
+        if exempt or ratio >= 1.0:
+            return True
+        return self._draw() < ratio
 
     def considers(self, config: ChannelConfig | None) -> bool:
         """Whether this channel answers at all without being named.

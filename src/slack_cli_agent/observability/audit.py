@@ -184,6 +184,8 @@ class IncidentKind(StrEnum):
     #: An unaddressed message in a joined thread the gate judged not worth an
     #: answer.
     GATE_SKIPPED = "gate_skipped"
+    #: An unaddressed message the channel's `reply_ratio` left unanswered.
+    RATIO_SKIPPED = "ratio_skipped"
     #: Notion `p/` links rewritten before posting.
     NOTION_LINK_FIXED = "notion_link_fixed"
     #: A review posted without its summary/detail split marker even after the
@@ -237,6 +239,7 @@ BASELINE_KINDS: tuple[IncidentKind, ...] = (
     IncidentKind.AWAITING_REPLY,
     IncidentKind.PEER_SKIPPED,
     IncidentKind.GATE_SKIPPED,
+    IncidentKind.RATIO_SKIPPED,
     IncidentKind.WELCOME_POSTED,
     IncidentKind.SHADOW_ANSWERED,
     IncidentKind.SHADOW_JUDGED,

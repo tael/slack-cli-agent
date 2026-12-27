@@ -160,3 +160,26 @@ class TestChatLevel:
             policy.answers(channel(answer_unaddressed=True, chat="normal"), "이거 해줘", state)
             is False
         )
+
+
+class TestReplyRatio:
+    def test_missing_ratio_answers_everything(self) -> None:
+        policy = ResponsePolicy(ResponseGate(), draw=lambda: 0.99)
+        assert policy.sampled(channel(), exempt=False) is True
+        assert policy.sampled(None, exempt=False) is True
+
+    def test_half_ratio_drops_draws_at_or_above_it(self) -> None:
+        cfg = channel(reply_ratio=0.5)
+        assert ResponsePolicy(ResponseGate(), draw=lambda: 0.49).sampled(cfg, exempt=False) is True
+        assert ResponsePolicy(ResponseGate(), draw=lambda: 0.5).sampled(cfg, exempt=False) is False
+
+    def test_exempt_message_is_never_dropped(self) -> None:
+        policy = ResponsePolicy(ResponseGate(), draw=lambda: 0.99)
+        assert policy.sampled(channel(reply_ratio=0), exempt=True) is True
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [(None, 1.0), ("x", 1.0), (True, 1.0), (2, 1.0), (-1, 0.0), ("0.5", 0.5), (float("nan"), 1.0)],
+    )
+    def test_ratio_is_parsed_and_clamped(self, raw: object, expected: float) -> None:
+        assert channel(reply_ratio=raw).reply_ratio == expected

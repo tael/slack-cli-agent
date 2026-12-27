@@ -71,3 +71,4 @@
 
 `plain_mention`, `promise_without_watch`, `promise_without_watch_retry_failed`, `awaiting_reply`, `peer_turn_limit`, `peer_skipped`, `gate_skipped`, `notion_link_fixed`, `review_format`, `welcome_posted`, `welcome_failed`, `shadow_answered`, `shadow_judged` 를 추가했다.
 `awaiting_reply`, `peer_skipped`, `gate_skipped`, `welcome_posted`, `shadow_answered`, `shadow_judged` 는 장애가 아닌 일상 기록이라 `BASELINE_KINDS` 에 넣었다.
+`ratio_skipped` 는 채널 `reply_ratio` 로 건너뛴 무멘션 메시지 기록이다. 일상 기록이라 `BASELINE_KINDS` 에 넣었다.

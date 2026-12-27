@@ -63,7 +63,7 @@ KNOWN_KEYS = frozenset(
         "disclose_mechanism", "full_authority", "operator_full", "skills",
         "light_context", "rich", "chat",
         "progress", "progress_card", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer",
-        "intake_ack",
+        "intake_ack", "reply_ratio",
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
         "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots", "mid_turn_steering",
@@ -115,6 +115,11 @@ class ChannelConfig:
     peer cap and runs as a delegated turn. Merged with the profile's list; a
     malformed value reads as nobody."""
     peer_turn_limit: int | None = None
+    reply_ratio: float = 1.0
+    """Share of unaddressed messages this channel answers, 0 to 1. 1 answers
+    every one the other checks let through; 0.5 answers about half. The
+    owner's own posts, a reply to the bot's question and an attachment are
+    not sampled."""
     """Bot-to-bot exchange cap for this channel's threads. None keeps the
     process default, 0 turns the cap off."""
     answer_top_level: bool = True
@@ -255,6 +260,7 @@ class ChannelConfig:
             answer_unaddressed=data.get("answer_unaddressed") is None or bool(data["answer_unaddressed"]),
             answer_top_level=data.get("answer_top_level") is None or bool(data["answer_top_level"]),
             peer_turn_limit=_peer_turn_limit(data.get("peer_turn_limit")),
+            reply_ratio=_reply_ratio(data.get("reply_ratio")),
             stats_footer=bool(data.get("stats_footer", False)),
             model_footer=bool(data.get("model_footer", True)),
             intake_ack=bool(data.get("intake_ack", True)),
@@ -675,6 +681,19 @@ def channel_slug(channel: str, config: ChannelConfig | None) -> str:
     if config is None:
         return channel
     return config.knowledge or config.name or channel
+
+
+def _reply_ratio(value: object) -> float:
+    """channels.json reply_ratio: 1.0 when absent or invalid, else clamped to 0..1."""
+    if not isinstance(value, int | float | str) or isinstance(value, bool):
+        return 1.0
+    try:
+        ratio = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if ratio != ratio:
+        return 1.0
+    return min(1.0, max(0.0, ratio))
 
 
 def _peer_turn_limit(value: object) -> int | None:
