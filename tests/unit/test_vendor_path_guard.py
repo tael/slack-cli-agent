@@ -65,6 +65,12 @@ class TestPathJudgment:
 
 
 class TestBashCommand:
+    def test_a_file_write_followed_by_a_package_name_listing_passes(self, tmp_path: Path) -> None:
+        modules = tmp_path / "node_modules"
+        modules.mkdir()
+        command = f"cat > {tmp_path}/job.py <<'E'\nprint(1)\nE\nls -d {modules}/playwright* 2>/dev/null"
+        assert bash_hit(command, str(tmp_path)) is None
+
     def test_command_opening_dependency_copy_is_caught(self, tmp_path: Path) -> None:
         site = _dependency_tree(tmp_path)
         (tmp_path / "node_modules").mkdir()
@@ -508,6 +514,8 @@ class TestRelaxationCaseTable:
         "wc -l {V}/x.py",
         "file {V}/x.py",
         "du -s {V}",
+        "ls -d {V}/comb*",
+        "ls -1d {V}/* 2>/dev/null",
         "ls {V} | grep -i combine",
         "grep combine {V}/x.py",
         "sed -n 1,5p {V}/x.py",
@@ -521,6 +529,10 @@ class TestRelaxationCaseTable:
         "ls -R {V}",
         "ls -lR {V}",
         "cat {V}/*.py",
+        "ls {V}/comb*",
+        "ls -d {V}/*/*",
+        "ls -d {V}/**",
+        "ls -dR {V}/comb*",
         "grep -rn combine {V}",
         "rg combine {V}",
         "find {V} -name x",

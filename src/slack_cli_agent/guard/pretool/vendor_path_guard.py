@@ -48,7 +48,8 @@ Also allowed:
 One named file is not denied, whichever tool opens it: `cat`, `head`, a
 `Read`, and a non-recursive `grep`/`sed -n` all pass. A turn is spent on a
 directory, not on one file, and denying `grep <file>` while `cat <file>`
-passes only moves the call.
+passes only moves the call. `ls -d <dir>/name*` passes too: it prints names
+only, fewer than `ls <dir>`.
 
 A `sh -c '...'` body is scanned as its own command, so quoting the walk does
 not hide it. Two values are carried between the segments of one command
@@ -123,10 +124,11 @@ REASON = (
     "패키지 코드가 어디 있는지 모르면 `python -c 'import 패키지; print(패키지.__file__)'` 로 묻는다. "
     "편집 가능 설치면 저장소 경로가 나오고, 거기서 찾으면 된다. "
     "막는 것 : `Grep`·`Glob` 도구와 `grep`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출, "
-    "`*` 로 여러 건을 펼치는 호출, `cp -r`·`tar`·`rsync` 같은 대량 복사, "
+    "`*` 로 여러 건의 내용을 펼치는 호출, `cp -r`·`tar`·`rsync` 같은 대량 복사, "
     "그 폴더 안에서 `cd` 한 뒤 도는 재귀 탐색. "
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
     "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
+    "`ls -d <폴더>/이름*` 처럼 마지막 칸의 이름만 뽑는 조회, "
     "`Read`·`grep`·`sed -n` 으로 파일 하나 읽기, 환경변수로 경로 지정, "
     "`uv venv`·`rm -rf` 로 만들고 지우기. "
     "같은 명령을 루프·조건문으로 감싸도 판정은 같다."
@@ -391,10 +393,21 @@ def _flow_segments(command: str, cwd: str | None) -> list[hookkit.Segment]:
     return flowed
 
 
+def _lists_names_only(tool: str, args: list[str], token: str) -> bool:
+    """`ls -d` with a glob in the last component only: it prints matched names,
+    no more than the plain `ls` of the directory that already passes."""
+    if tool != "ls" or _is_recursive(tool, args):
+        return False
+    if not any(re.fullmatch(r"-[A-Za-z0-9]*d[A-Za-z0-9]*", arg) for arg in args):
+        return False
+    parent, _, last = token.rstrip("/").rpartition("/")
+    return "**" not in last and not any(char in parent for char in GLOB_CHARS)
+
+
 def _reads_inside(tool: str, args: list[str], token: str) -> bool:
     """Whether this command reads what is inside the vendored path it names."""
     if any(char in token for char in GLOB_CHARS):
-        return True
+        return not _lists_names_only(tool, args, token)
     if tool == "du":
         return not _summarizes(args)
     if _is_recursive(tool, args):
