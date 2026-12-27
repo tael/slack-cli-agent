@@ -126,3 +126,29 @@ def test_rewrite_cap_is_the_shared_finish_budget() -> None:
     for name in ("ask_before_search", "barrier_stop", "done_without_evidence"):
         assert review_rules.RULES[[s.name for s in review_rules.RULES].index(name)].max_blocks is None
     assert REWRITE_BUDGET == 2
+
+
+PROGRESS_REPORT = (
+    "진행 중임. 조사까지 했고 코드 수정은 아직 없음. 닫은 이슈 : 0건.\n\n"
+    "**남은 순서**\n"
+    "1. #1 수정 PR 머지·반영 후 종결\n"
+    "2. #2 근거 기록 후 보류 종료\n"
+    "3. #3 확인 후 종결 여부 판정\n\n"
+    "#6 은 손대지 않음."
+)
+
+
+def test_done_without_evidence_passes_remaining_plan() -> None:
+    assert done_without_evidence(Turn(answer=PROGRESS_REPORT)) is None
+    assert done_without_evidence(Turn(answer="#3 종결 여부는 내일 판정함.")) is None
+    assert done_without_evidence(Turn(answer="#3 은 종결 예정임.")) is None
+
+
+def test_done_without_evidence_blocks_claim_beside_a_plan() -> None:
+    for answer in (
+        "#1 머지 후 종결.",
+        "남은 순서\n1. #2 는 확인 후 종결함",
+        "**남은 순서**\n1. 수정 PR 후 종결\n\n#3 종결.",
+        "**남은 순서**\n1. 수정 PR 후 종결\n#3 종결.",
+    ):
+        assert done_without_evidence(Turn(answer=answer)) is not None, answer

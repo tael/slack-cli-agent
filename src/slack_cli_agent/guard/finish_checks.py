@@ -863,6 +863,21 @@ def barrier_stop(turn: Turn) -> str | None:
     return match.group(0)
 
 
+def _claims_done(answer: str) -> bool:
+    in_plan = False
+    for line in answer.splitlines():
+        if rules.PLAN_HEADING_RE.match(line):
+            in_plan = True
+            continue
+        in_plan = in_plan and bool(rules.LIST_ITEM_RE.match(line))
+        if _TAG_LINE.match(line) or rules.EVIDENCE_LINE_RE.match(line) or line.rstrip().endswith("?"):
+            continue
+        claim = rules.DONE_STATED_RE if in_plan else rules.DONE_CLAIM_RE
+        if claim.search(line):
+            return True
+    return False
+
+
 def done_without_evidence(turn: Turn) -> str | None:
     """What the evidence lines lack, if the answer claims the work is done
     without a filled evidence line holding an accepted kind and a cross-check
@@ -870,15 +885,7 @@ def done_without_evidence(turn: Turn) -> str | None:
     answer = _QUOTED.sub("", turn.answer or "")
     if not answer or "[[침묵]]" in answer:
         return None
-    claim_lines = [
-        line
-        for line in answer.splitlines()
-        if not _TAG_LINE.match(line)
-        and not rules.EVIDENCE_LINE_RE.match(line)
-        and not line.rstrip().endswith("?")
-        and rules.DONE_CLAIM_RE.search(line)
-    ]
-    if not claim_lines:
+    if not _claims_done(answer):
         return None
     missing: list[str] = []
     evidence = [m.group("body") for m in rules.EVIDENCE_LINE_RE.finditer(answer)]
