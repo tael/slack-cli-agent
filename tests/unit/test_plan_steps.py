@@ -722,3 +722,37 @@ def test_report_after_hold_is_refused_as_waiting_approval_not_as_step_failure(tm
     assert plan_steps.gate_detail(click, env)[1] == "approved_without_approval"
     assert plan_steps.run_command(path, ["approve"], {"TURN_ID": "C1:2.0", "TURN_TIER": "delegated"})[0] == 3
 
+
+
+def _append_test_file(target: str, body: str, opener: str = "<<'EOF'") -> str:
+    return f"cd /tmp/sca-wt-fix && cat >> {target} {opener}\n{body}\nEOF\npython3 -m pytest -q {target}"
+
+
+_STRING_ONLY_TEST = (
+    "@pytest.mark.parametrize('command', [\n"
+    "    'python3 -c \"from playwright.sync_api import sync_playwright\"',\n"
+    "    'npx playwright open',\n"
+    "])\n"
+    "def test_more_than_a_probe(command: str) -> None:\n"
+    "    assert plan_steps._direct_browser_match('Bash', {}, command) is not None"
+)
+
+
+def test_test_file_heredoc_naming_browser_use_in_strings_is_not_direct_browser() -> None:
+    command = _append_test_file("tests/unit/test_probe_cases.py", _STRING_ONLY_TEST)
+    assert plan_steps._direct_browser_match("Bash", {}, command) is None
+
+
+@pytest.mark.parametrize(
+    ("target", "body", "opener"),
+    [
+        ("tests/test_x.py", "from playwright.sync_api import sync_playwright", "<<'EOF'"),
+        ("tests/test_x.py", "def test_x(p):\n    p.chromium.launch()", "<<'EOF'"),
+        ("tests/test_x.py", "import subprocess\nsubprocess.run('npx playwright open', shell=True)", "<<'EOF'"),
+        ("tests/test_x.py", "X = '$(npx playwright open)'", "<<EOF"),
+        ("scrape.py", "X = 'npx playwright open'", "<<'EOF'"),
+    ],
+)
+def test_heredoc_that_can_drive_a_browser_stays_blocked(target: str, body: str, opener: str) -> None:
+    command = _append_test_file(target, body, opener)
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None

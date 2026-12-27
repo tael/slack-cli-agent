@@ -31,6 +31,7 @@ tool call: every error path ends in exit 0 with nothing printed.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
@@ -734,6 +735,30 @@ def _writes_prose_only(command: str) -> bool:
     return bool(_PROSE_PATH_LITERAL.search(command)) and not _CODE_PATH_LITERAL.search(command)
 
 
+#: ``cat`` with a quoted delimiter into a pytest file; the shell expands nothing in the body.
+_TEST_FILE_HEREDOC = re.compile(
+    r"""^(?P<open>(?:[^\n]*(?:&&|;)[ \t]*)?cat[ \t]+>>?[ \t]*(?:[^\s;&|<>$`'"]*/)?test_\w+\.py"""
+    r"""[ \t]*<<[ \t]*(?P<quote>['"])(?P<end>\w+)(?P=quote)[ \t]*\n)"""
+    r"""(?P<body>.*?)(?P<close>^(?P=end)$)""",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _without_string_literals(match: re.Match[str]) -> str:
+    """The heredoc with its Python string literals emptied; unchanged when the body may run them."""
+    body = match["body"]
+    if _RUNS_OTHER_CODE.search(body):
+        return match[0]
+    try:
+        tree = ast.parse(body)
+    except (SyntaxError, ValueError):
+        return match[0]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            node.value = ""
+    return f"{match['open']}{ast.unparse(tree)}\n{match['close']}"
+
+
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
@@ -741,6 +766,8 @@ def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -
         # # ``2>&1`` and ``/dev/null`` leave no file.
         # Heredoc bodies and comments are not segments, so cut the data-only
         # segments out of the raw text instead of rebuilding it.
+        # Test data naming browser code is not a browser script.
+        command = _TEST_FILE_HEREDOC.sub(_without_string_literals, command)
         kept = []
         body = command
         for segment in hookkit.split_segments(command):
