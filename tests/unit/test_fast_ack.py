@@ -292,11 +292,11 @@ class TestRun:
 
 
 class TestPriorMessages:
-    def test_a_thread_read_keeps_the_last_four_before_the_request(self) -> None:
+    def test_a_thread_read_keeps_the_last_three_before_the_request(self) -> None:
         messages = [{"ts": f"1700000000.00{i}000", "text": f"글{i}", "user": "U1"} for i in range(1, 8)]
         messages.append({"ts": TS, "text": "요청 자신", "user": "U1"})
         found = prior_messages(_Client(replies=messages), _ctx(thread_ts="1700000000.001000"))
-        assert [body for _role, body in found] == ["글4", "글5", "글6", "글7"]
+        assert [body for _role, body in found] == ["글5", "글6", "글7"]
 
     def test_bot_messages_are_labelled_and_long_ones_cut(self) -> None:
         client = _Client(replies=[
@@ -305,7 +305,15 @@ class TestPriorMessages:
             {"ts": "1700000000.000400", "text": "", "user": "U1"},
         ])
         found = prior_messages(client, _ctx(thread_ts="1700000000.000100"))
-        assert found == [("봇", "나" * 200), ("사용자", "가")]
+        assert found == [("봇", "나" * 150), ("사용자", "가")]
+
+    def test_the_prior_messages_stay_within_the_total_and_the_newest_is_kept(self) -> None:
+        client = _Client(replies=[
+            {"ts": f"1700000000.000{i}00", "text": mark * 140, "user": "U1"}
+            for i, mark in ((2, "가"), (3, "나"), (4, "다"))
+        ])
+        found = prior_messages(client, _ctx(thread_ts="1700000000.000100"))
+        assert [body for _role, body in found] == ["가" * 20, "나" * 140, "다" * 140]
 
     def test_a_dm_reads_its_latest_messages_oldest_first(self) -> None:
         client = _Client(history=[{"ts": "3.0", "text": "둘째"}, {"ts": "2.0", "text": "첫째"}])

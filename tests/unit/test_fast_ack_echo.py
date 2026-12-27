@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from slack_cli_agent.core.fast_ack import SYSTEM_PROMPT, echoes_instructions, parse_ack
+from slack_cli_agent.core.fast_ack import EXAMPLES, SKIP_TOKEN, SYSTEM_PROMPT, echoes_instructions, parse_ack
 
 # Real bot replies of this deployment taken from Slack: haiku and plan acks and short worker acks.
 POSTED_ACKS = [
@@ -179,3 +179,15 @@ NORMAL_ACKS = [
 @pytest.mark.parametrize(("sentence", "request_text"), NORMAL_ACKS)
 def test_a_widened_skip_check_keeps_ordinary_acks(sentence: str, request_text: str) -> None:
     assert parse_ack(sentence, request_text)[0] == "ok"
+
+
+def test_an_ack_worded_like_the_prompt_examples_is_posted() -> None:
+    for _request, reply in EXAMPLES:
+        if reply != SKIP_TOKEN:
+            assert parse_ack(reply, "운영 상태 좀 봐줘") == ("ok", reply)
+
+
+def test_an_ack_about_the_calls_own_missing_tools_is_skipped() -> None:
+    # Returned by the model for this request while the first-action prompt was measured.
+    leaked = "이 세션에는 명령을 실행하거나 파일을 읽는 도구가 없고, 앞선 대화 기록에도 백업 작업이 없어요."
+    assert parse_ack(leaked, "아까 돌린 백업 작업 지금 어디까지 됐어?") == ("skip", "")

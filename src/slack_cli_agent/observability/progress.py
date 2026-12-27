@@ -218,13 +218,14 @@ class ProgressLogReader:
                 entry = json.loads(line)
                 tool_name = entry.get("tool") or ""
                 step = entry.get("step") or ""
+                action = str(entry.get("label") or "")
                 agent_id = str(entry.get("agent_id") or "")
             except (json.JSONDecodeError, AttributeError):
                 continue
             if tool_name:
                 self.tool_calls += 1
             # A running ledger step (guard/plan_steps) names the work better than the tool.
-            label = str(step) if step else self._mapper.label_for(tool_name)
+            label = str(step) if step else action or self._mapper.label_for(tool_name)
             if step and not agent_id and (found := _STEP_LABEL.match(label)):
                 self.step_index, self.step_total = int(found[1]), int(found[2])
             if agent_id:

@@ -17,6 +17,7 @@ from slack_cli_agent.observability.progress import (
     IDLE_TEXT,
     START_TEXT,
     ProgressCoordinator,
+    ProgressLogReader,
     ProgressSession,
     ProgressTracker,
     WorkerLine,
@@ -798,3 +799,31 @@ class TestProgressCloseOffTheCallerThread:
         sink.gate.set()
         assert sink.close_done.wait(5.0)
         assert (sink.closed, sink.failed) == (1, 1)
+
+
+class TestActionLabel:
+    @pytest.mark.parametrize(("command", "label"), [
+        ("cd /srv/app && git log --oneline -3", "커밋 이력 확인 중"),
+        ("gh pr view 1112 --json state", "GitHub PR #1112 확인 중"),
+        ("PYTHONPATH=src uv run --no-sync python -m pytest tests/unit", "테스트 실행 중"),
+    ])
+    def test_a_command_is_shown_as_its_target_and_action(self, tmp_path: Path, command: str, label: str) -> None:
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+        assert ProgressLogReader().read_new_labels(log_path) == [label]
+
+    @pytest.mark.parametrize(("tool", "tool_input", "label"), [
+        ("Bash", {"command": "internal-cli --token s3cret 10.0.0.9"}, "명령 실행 중"),
+        ("Bash", {"command": "curl -H 'Authorization: Bearer s3cret' https://10.0.0.9/x"}, "웹 요청 보내는 중"),
+        ("Bash", {"command": "TOKEN=s3cret deploy"}, "명령 실행 중"),
+        ("Read", {"file_path": "/srv/private/family.md"}, "파일 읽는 중"),
+        ("Read", {"file_path": "/srv/app/fast_ack.py"}, "fast_ack.py 읽는 중"),
+    ])
+    def test_arguments_paths_and_note_names_never_reach_the_log(
+        self, tmp_path: Path, tool: str, tool_input: dict[str, str], label: str,
+    ) -> None:
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({"tool_name": tool, "tool_input": tool_input}))
+        written = log_path.read_text(encoding="utf-8")
+        assert not any(word in written for word in ("s3cret", "10.0.0.9", "family", "/srv"))
+        assert ProgressLogReader().read_new_labels(log_path) == [label]
