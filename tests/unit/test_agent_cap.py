@@ -16,6 +16,7 @@ from slack_cli_agent.guard.pretool import agent_cap, dispatch
 NOW = 1_000_000.0
 MONO = 5_000.0
 CAPS = agent_cap.DEEP_CAPS
+BEFORE_CLOSING = CAPS.elapsed_sec - agent_cap.finish_reserve(CAPS.elapsed_sec) - 1
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +88,28 @@ class TestLongTranscript:
         assert result.match == "경과 시간"
 
     def test_a_request_within_the_caps_passes(self, tmp_path: Path) -> None:
-        assert self._outgrown(tmp_path, age=CAPS.elapsed_sec - 1).check() is None
+        assert self._outgrown(tmp_path, age=BEFORE_CLOSING).check() is None
+
+
+class TestClosingSlice:
+    """A worker started just before the time cap returns after it."""
+
+    def test_a_new_worker_is_denied_with_the_seconds_left(self, tmp_path: Path) -> None:
+        result = _Turn(tmp_path, age=CAPS.elapsed_sec - 35).check()
+        assert result is not None
+        assert result.rule_id == "agent_closing"
+        assert result.deny.startswith(agent_cap.MARKER)
+        assert "35초" in result.deny and "[[CONTINUE]]" in result.deny
+
+    def test_a_worker_before_the_slice_passes(self, tmp_path: Path) -> None:
+        assert _Turn(tmp_path, age=BEFORE_CLOSING).check() is None
+
+    def test_a_background_worker_passes(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, age=CAPS.elapsed_sec - 35)
+        assert turn.check(tool_input={"subagent_type": "analyst", "run_in_background": True}) is None
+
+    def test_a_workers_own_call_passes(self, tmp_path: Path) -> None:
+        assert _Turn(tmp_path, age=CAPS.elapsed_sec - 35).check(agent_id="a1") is None
 
 
 class TestCallCap:
@@ -140,7 +162,7 @@ class TestOtherCaps:
         assert "경과 시간" in result.deny
 
     def test_elapsed_under_the_cap_passes(self, tmp_path: Path) -> None:
-        assert _Turn(tmp_path, age=CAPS.elapsed_sec - 1).check() is None
+        assert _Turn(tmp_path, age=BEFORE_CLOSING).check() is None
 
     def test_main_tokens_over_the_cap_deny(self, tmp_path: Path) -> None:
         turn = _Turn(tmp_path)

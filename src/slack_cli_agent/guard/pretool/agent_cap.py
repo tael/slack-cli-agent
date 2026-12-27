@@ -9,7 +9,9 @@ denial gets a shorter reason that names the cap as already reached.
 
 The last slice of each token cap is a finishing reserve: once usage enters
 it, new workers are denied with an instruction to write the final answer
-now, so the answer is not cut by the hard cap mid-work.
+now, so the answer is not cut by the hard cap mid-work. The time cap has no
+such reserve for direct calls, but a worker started in its last slice returns
+after it, so only a new foreground worker is denied there.
 
 Two tiers, picked per request: the fast path (a one-line concept question,
 see guard/query_route) and the deep path (everything else, a loose hard cap).
@@ -37,11 +39,13 @@ try:
     from slack_cli_agent.guard import hookkit, query_route
     from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.hookkit import Response, request_records
+    from slack_cli_agent.guard.pretool import turn_budget
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, query_route
     from slack_cli_agent.guard.delegation import AGENT_TOOLS
     from slack_cli_agent.guard.hookkit import Response, request_records
+    from slack_cli_agent.guard.pretool import turn_budget
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "agent_cap"
@@ -88,6 +92,13 @@ FINISH_REASON = (
     MARKER + " 이번 요청은 {cap}이 마무리 예약 구간({detail})에 들어서 작업자를 새로 시작하지 않는다. "
     "더 조사하지 말고 지금까지 받은 결과만으로 최종 답을 바로 쓴다. "
     "확인하지 못한 부분은 답에 미확인으로 적는다."
+)
+
+
+CLOSING_REASON = (
+    MARKER + " 이번 요청은 경과 시간 상한 {cap}초까지 {left}초 남아서 작업자를 새로 시작하지 않는다. "
+    "작업자는 그 안에 돌아오지 못한다. 지금까지 확보한 근거로 답을 쓰고, 확인하지 못한 부분은 답에 미확인으로 적는다. "
+    + CONTINUE_NOTE
 )
 
 
@@ -242,11 +253,23 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     found = reached(call)
     if found is None:
-        return None
+        return _check_closing(call)
     cap, detail, in_reserve, repeated = found
     template = REPEAT_REASON if repeated else FINISH_REASON if in_reserve else REASON
     reason = template.format(cap=cap, detail=detail)
     return hookkit.GuardResult(deny=reason, rule_id="agent_cap", match=cap)
+
+
+def _check_closing(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_input.get("run_in_background") and turn_budget.background_enabled(call.env):
+        return None
+    found = time_left(call)
+    if found is None:
+        return None
+    left, cap = found
+    return hookkit.GuardResult(
+        deny=CLOSING_REASON.format(left=left, cap=cap), rule_id="agent_closing", match=f"left={left}s",
+    )
 
 
 def main(argv: list[str]) -> int:
