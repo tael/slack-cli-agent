@@ -83,7 +83,7 @@ def default_bash_ms(env: Mapping[str, str]) -> float:
         return DEFAULT_BASH_MS
 
 
-def _background_enabled(env: Mapping[str, str]) -> bool:
+def background_enabled(env: Mapping[str, str]) -> bool:
     return env.get(BG_DISABLED_ENV, "").strip().lower() not in {"1", "true", "yes", "on"}
 
 
@@ -102,7 +102,7 @@ def seconds_left(call: hookkit.Call) -> float | None:
 
 def _check_agent(call: hookkit.Call) -> hookkit.GuardResult | None:
     env = call.env
-    if call.tool_input.get("run_in_background") and _background_enabled(env):
+    if call.tool_input.get("run_in_background") and background_enabled(env):
         return None
     remaining = _remaining_seconds(env, _wrapup(call))
     if remaining is None or remaining >= MIN_AGENT_SEC:
@@ -148,7 +148,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
             rule_id="timeout_clamp",
             match=f"left={left}s need={int(wanted_ms / 1000)}s",
         )
-    if _background_enabled(env):
+    if background_enabled(env):
         return hookkit.GuardResult(
             context=(
                 f"Bash 가 이 턴의 남은 {left}초보다 오래 걸릴 수 있어 run_in_background 로 바꿔 돌렸다. "
