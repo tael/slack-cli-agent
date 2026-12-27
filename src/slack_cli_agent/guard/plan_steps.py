@@ -759,7 +759,7 @@ def _without_string_literals(match: re.Match[str]) -> str:
     return f"{match['open']}{ast.unparse(tree)}\n{match['close']}"
 
 
-_PY_INLINE = re.compile(r"^\s*python3?\s+-c\s+(?P<q>['\"])(?P<code>.*)(?P=q)\s*(?:2>&1\s*)?$", re.DOTALL)
+_PY_INLINE = re.compile(r"^\s*python3?\s+-c\s+(?P<q>['\"])(?P<code>(?:(?!(?P=q)).)*)(?P=q)\s*(?:2>&1\s*)?$", re.DOTALL)
 _PY_PROBE_IMPORT = re.compile(r"^\s*import\s+playwright\b[\w\s,]*$", re.MULTILINE)
 _PY_DRIVES_BROWSER = re.compile(
     r"sync_api|async_api|playwright\.\w+\.|chromium|firefox|webkit|launch|connect|\.start\(|__import__"

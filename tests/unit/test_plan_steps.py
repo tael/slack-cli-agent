@@ -779,3 +779,12 @@ def test_python_inline_playwright_version_probe_passes(code: str) -> None:
 )
 def test_python_inline_playwright_browser_run_stays_blocked(code: str) -> None:
     assert plan_steps._direct_browser_match("Bash", {}, f'python3 -c "{code}"') is not None
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ['python3 -c "import foo; foo.run_browser()"', 'node drive.js "x"'],
+)
+def test_python_inline_playwright_probe_does_not_cover_chained_command(tail: str) -> None:
+    command = f'python3 -c "import playwright; print(1)" && {tail}'
+    assert plan_steps._is_install_probe(command) is False
