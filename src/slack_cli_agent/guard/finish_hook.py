@@ -92,15 +92,27 @@ _CAPPED_NOTE = (
 )
 #: A delegating turn over a cap has its direct calls denied too.
 _CAPPED_NO_DIRECT = " 메인의 직접 도구 호출도 거부되므로 도구를 부르지 않는다."
+#: A block landing in the last slice of the time cap: the rerun it asks for may not fit.
+_CLOSING_NOTE = (
+    "단, 이번 요청은 경과 시간 상한 {cap}초까지 {left}초 남았고 상한 뒤의 작업자(Agent) 호출은 거부된다. "
+    "남은 시간에 끝나지 않는 재조회나 재실행은 위 안내에 있어도 시작하지 말고, 지금 가진 결과로 근거 없는 "
+    "문장을 고치거나 미확인으로 표시해 답을 다시 쓴다."
+)
+_CLOSING_NO_DIRECT = " 상한 뒤에는 메인의 직접 도구 호출도 거부된다."
 
 
 def _capped_note(transcript_path: str) -> str:
-    """What a block adds when the request can no longer start workers, else ""."""
+    """What a block adds when the request cannot, or soon cannot, make more calls, else ""."""
     with contextlib.suppress(Exception):
-        found = agent_cap.reached(hookkit.Call({"transcript_path": transcript_path}))
+        call = hookkit.Call({"transcript_path": transcript_path})
+        found = agent_cap.reached(call)
         if found is not None:
             note = _CAPPED_NOTE.format(cap=found[0], detail=found[1])
             return note + (_CAPPED_NO_DIRECT if delegation_from_env() else "")
+        closing = agent_cap.time_left(call)
+        if closing is not None:
+            note = _CLOSING_NOTE.format(left=closing[0], cap=closing[1])
+            return note + (_CLOSING_NO_DIRECT if delegation_from_env() else "")
     return ""
 
 
