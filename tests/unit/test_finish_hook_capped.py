@@ -1,9 +1,10 @@
-"""A Stop block on a request whose worker cap is reached must not ask for worker calls."""
+"""A Stop block on a request at or near a cap must not ask for calls that will be refused."""
 
 from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,13 @@ pytestmark = pytest.mark.usefixtures("quality_rules_block")
 ANSWER = "지금까지 로그 두 건을 봤다.\n원하시면 나머지도 이어서 확인해 볼게요"
 
 
-def _block_reason(tmp_path: Path, *, calls: int = 0, main_tokens: int = 0, delegation: str = "0") -> str:
+def _block_reason(
+    tmp_path: Path, *, calls: int = 0, main_tokens: int = 0, delegation: str = "0", age_sec: float = 0,
+) -> str:
+    asked_at = (datetime.now(UTC) - timedelta(seconds=age_sec)).isoformat()
     rows: list[dict[str, Any]] = [
-        {"type": "user", "uuid": "turn-1", "message": {"role": "user", "content": "로그 세 건을 모두 분석해줘"}},
+        {"type": "user", "uuid": "turn-1", "timestamp": asked_at,
+         "message": {"role": "user", "content": "로그 세 건을 모두 분석해줘"}},
     ]
     for index in range(calls):
         use_id = f"toolu_{index}"
@@ -59,3 +64,17 @@ class TestCappedBlock:
         reason = _block_reason(tmp_path, main_tokens=500_000, delegation="1")
         assert "작업자를 부르지 않는다" in reason
         assert "메인의 직접 도구 호출도" in reason
+
+    def test_a_block_just_before_the_time_cap_says_how_much_is_left(self, tmp_path: Path) -> None:
+        reason = _block_reason(tmp_path, age_sec=270)
+        assert "경과 시간 상한 300초까지" in reason
+        assert "미확인" in reason
+        assert "메인의 직접 도구 호출도" not in reason
+
+    def test_a_delegating_turn_near_the_time_cap_is_told_direct_calls_are_refused_too(self, tmp_path: Path) -> None:
+        reason = _block_reason(tmp_path, age_sec=270, delegation="1")
+        assert "경과 시간 상한 300초까지" in reason
+        assert "메인의 직접 도구 호출도" in reason
+
+    def test_a_block_well_before_the_time_cap_says_nothing_about_it(self, tmp_path: Path) -> None:
+        assert "경과 시간 상한" not in _block_reason(tmp_path, age_sec=100)
