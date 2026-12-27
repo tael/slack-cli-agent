@@ -6,8 +6,8 @@
     tools/issue_claim.py check N
     tools/issue_claim.py release N --next "<next step>" [--force]
 
-The holder is the first trusted claim comment since the last release. A lease claim left
-unrenewed expires, and the first takeover naming its comment becomes the holder.
+The holder is the first trusted claim comment since the last release. A bot claim is always a
+lease. A lease claim left unrenewed expires, and the first takeover naming its comment becomes the holder.
 Exit 0: go ahead. Exit 3: stop, the issue is not yours. Exit 2: could not tell, do not go on.
 """
 
@@ -311,7 +311,9 @@ def run(argv: list[str] | None, gh: Gh, env: Mapping[str, str]) -> int:
         return UNKNOWN
     try:
         if args.command == "claim":
-            return claim(gh, args.number, Claimant(sid, worker, host, args.lease), stalled=args.stalled)
+            # Nothing runs between bot turns, so a claim the last turn leaves behind has to expire.
+            lease = args.lease or worker != LOCAL_WORKER
+            return claim(gh, args.number, Claimant(sid, worker, host, lease), stalled=args.stalled)
         if args.command == "renew":
             return renew(gh, args.number, sid)
         if args.command == "check":

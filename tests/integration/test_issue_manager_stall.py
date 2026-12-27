@@ -75,6 +75,23 @@ def test_a_claim_without_a_lease_is_taken_over_once_it_stops_changing(
     assert world.runs() == 1 and issue.state == "closed"
 
 
+@pytest.mark.parametrize("alias", ["", "box"])
+def test_an_issue_a_bot_turn_left_claimed_is_taken_over_without_a_stall(
+    manager: im.Manager, repo: FakeRepo, world: World, alias: str,
+) -> None:
+    issue = repo.add(1)
+    bot = {"BOT_PROFILE": "bot", "SCA_CLAIM_SESSION_ID": "bot-1700000000.000100", "SCA_HOST_ALIAS": alias}
+    assert issue_claim.run(["claim", "1"], repo, bot) == issue_claim.OK
+    manager.round()
+    assert world.runs() == 0 and holds(issue) == bot["SCA_CLAIM_SESSION_ID"]
+    issue.pass_minutes(31)
+    world.now += 31 * 60
+    close_on_exit(world, issue)
+    manager.round()
+    assert world.runs() == 1 and issue.state == "closed"
+    assert stall_marks(issue) == [] and len(repo.issues) == 1
+
+
 @pytest.mark.parametrize("labels", [("wip",), ("epic",)])
 def test_a_front_the_claim_tool_refuses_is_still_taken_on(
     manager: im.Manager, repo: FakeRepo, world: World, labels: tuple[str, ...],
