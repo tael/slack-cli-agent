@@ -26,7 +26,7 @@ from .config.profile_edit import (
 )
 from .config.settings_view import read_setting, readable_name
 from .core.errors import ConfigError
-from .core.owner_turn import owner_turn_refusal
+from .core.owner_turn import profile_edit_refusal
 from .core.secrets import redact
 from .core.timezones import KST
 from .reliability.bootrecord import read_boot_record
@@ -71,7 +71,7 @@ class ProfileCommand(CliCommand):
     """Read and change the non-secret engine options of one profile.
 
     Owner gate: inside an engine turn the command runs only when the worker
-    marked the turn as the owner's (core/owner_turn.py), and the pretool guard
+    marked the turn as the owner's or a listed bot's (core/owner_turn.py), and the pretool guard
     refuses the command text on any other turn. A person at a terminal has no
     turn markers and is allowed.
     """
@@ -99,7 +99,7 @@ class ProfileCommand(CliCommand):
 
     def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
         if not (args.action == "get" and args.key is not None):
-            refusal = owner_turn_refusal(os.environ)
+            refusal = profile_edit_refusal(os.environ)
             if refusal:
                 print(f"거부 : {refusal}", file=stdout)
                 return 2

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..auth.policy import AccessPolicy, turn_tier
-from ..auth.principal import TrustLevel
+from ..auth.principal import Principal, TrustLevel
 from ..config.channel import ChannelConfig
 from ..guard import steering
 from ..jobs.ports import JobQueue
@@ -79,12 +79,19 @@ class SteeringIntake:
         self, incoming: RequestContext, running: RequestContext, config: ChannelConfig | None,
     ) -> bool:
         """The message must get, on its own, the tier the running turn has: injection never lends a higher one."""
-        running_tier = self._tier_value(running, config)
-        return running_tier in steering.ELIGIBLE_TIERS and running_tier == self._tier_value(incoming, config)
+        running_as, incoming_as = self._principal(running), self._principal(incoming)
+        running_tier = self._tier_value(running_as, config)
+        return (
+            running_tier in steering.ELIGIBLE_TIERS
+            and running_tier == self._tier_value(incoming_as, config)
+            and running_as.profile_editor == incoming_as.profile_editor
+        )
 
-    def _tier_value(self, ctx: RequestContext, config: ChannelConfig | None) -> str:
+    def _principal(self, ctx: RequestContext) -> Principal:
         extra = {"bot_id": ctx.bot_id} if ctx.bot_id else {}
-        principal = self._policy.principal_for(ctx.channel, ctx.user, ctx.ts, **extra)
+        return self._policy.principal_for(ctx.channel, ctx.user, ctx.ts, **extra)
+
+    def _tier_value(self, principal: Principal, config: ChannelConfig | None) -> str:
         return turn_tier(
             principal, config,
             full_authority=self._policy.is_full_authority(principal),

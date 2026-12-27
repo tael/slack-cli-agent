@@ -67,6 +67,7 @@ KNOWN_KEYS = frozenset(
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
         "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots", "mid_turn_steering",
+        "profile_edit_bots",
     }
 )
 """Channel-setting keys the core reads. Org-specific keys (like org_admins)
@@ -114,6 +115,10 @@ class ChannelConfig:
     """User IDs (U...) or bot IDs (B...) of bots whose mention here skips the
     peer cap and runs as a delegated turn. Merged with the profile's list; a
     malformed value reads as nobody."""
+    profile_edit_bots: frozenset[str] = frozenset()
+    """User IDs or bot IDs whose delegated turn here may run the profile command.
+    Being in trusted_delegate_bots alone does not grant it; a malformed value
+    reads as nobody."""
     peer_turn_limit: int | None = None
     """Bot-to-bot exchange cap for this channel's threads. None keeps the
     process default, 0 turns the cap off."""
@@ -281,6 +286,7 @@ class ChannelConfig:
             observe_only=bool(data.get("observe_only", False)),
             allowed_senders=_id_set(data.get("allowed_senders")),
             trusted_delegate_bots=_id_set(data.get("trusted_delegate_bots")),
+            profile_edit_bots=_id_set(data.get("profile_edit_bots")),
             event_log=str(data.get("event_log") or ""),
             extra={k: v for k, v in data.items() if k not in KNOWN_KEYS},
         ), rejected

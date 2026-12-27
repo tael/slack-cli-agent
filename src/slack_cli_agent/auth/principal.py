@@ -35,6 +35,9 @@ class Principal:
     #: Delegated by a trusted_delegate_bots entry, not by a ledger row: the sender alone
     #: decides it, so a synthetic follow-up of the turn is judged the same way.
     standing_delegate: bool = False
+    #: A delegated sender the channel's profile_edit_bots names. Opens the profile
+    #: command only; it is not owner trust.
+    profile_editor: bool = False
 
 
 class TurnTier(StrEnum):

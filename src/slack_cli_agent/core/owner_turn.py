@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import PurePath
 
-from ..reliability.restart import OWNER_TURN_ENV, TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV, PROFILE_EDIT_TURN_ENV, TURN_ID_ENV
 
 #: Stamped into every engine child env, so it marks "inside a turn" even when
 #: TURN_ID was unset by the command.
@@ -74,6 +74,16 @@ def inside_turn(env: Mapping[str, str], ancestor: Callable[[], bool] | None = No
 def is_owner_turn(env: Mapping[str, str]) -> bool:
     turn = env.get(TURN_ID_ENV, "").strip()
     return bool(turn) and env.get(OWNER_TURN_ENV, "") == turn
+
+
+def may_edit_profile(env: Mapping[str, str]) -> bool:
+    """An owner turn, or a delegated turn the worker marked for a listed bot."""
+    turn = env.get(TURN_ID_ENV, "").strip()
+    return is_owner_turn(env) or (bool(turn) and env.get(PROFILE_EDIT_TURN_ENV, "") == turn)
+
+
+def profile_edit_refusal(env: Mapping[str, str], ancestor: Callable[[], bool] | None = None) -> str | None:
+    return None if may_edit_profile(env) else owner_turn_refusal(env, ancestor)
 
 
 def owner_turn_refusal(env: Mapping[str, str], ancestor: Callable[[], bool] | None = None) -> str | None:

@@ -113,3 +113,32 @@ def test_listener_passes_trusted_bot_over_the_cap() -> None:
     assert all(obj.from_app_mention(event) is not None for _ in range(4))
     other = {**event, "bot_id": "BOTHER"}
     assert [obj.from_app_mention(other) is not None for _ in range(3)] == [True, False, False]
+
+
+def test_only_a_delegated_bot_in_profile_edit_bots_is_a_profile_editor(tmp_path: Path) -> None:
+    channels = make_channels(tmp_path / "c.json", {
+        "C1": {"trusted_delegate_bots": [USER, "U_other"], "profile_edit_bots": [USER, "U_human"]},
+        "C2": {"trusted_delegate_bots": [USER], "profile_edit_bots": USER},
+    })
+    policy = AccessPolicy(_profile(), channels)
+    listed = policy.principal_for("C1", USER, "1.0")
+    assert listed.profile_editor and listed.trust is TrustLevel.GENERAL
+    for channel, user in (("C1", "U_other"), ("C1", "U_human"), ("C1", "U_stranger"), ("C2", USER), ("C3", USER)):
+        assert not policy.principal_for(channel, user, "1.0").profile_editor
+
+
+def test_turn_marker_goes_to_the_listed_bot_only(tmp_path: Path) -> None:
+    from pipeline_builders import make_ctx
+
+    from slack_cli_agent.core.pipeline_env import EngineEnv
+
+    policy = AccessPolicy(_profile(), make_channels(tmp_path / "c.json", {
+        "C1": {"trusted_delegate_bots": [USER, "U_other"], "profile_edit_bots": [USER]},
+    }))
+    builder = object.__new__(EngineEnv)
+    builder._restart_env = {}
+    ctx = make_ctx(channel="C1", user=USER)
+    turn = f"{ctx.channel}:{ctx.ts}"
+    assert builder._owner_restart_env(ctx, policy.principal_for("C1", USER, ctx.ts)) == {"SCA_PROFILE_EDIT_TURN": turn}
+    for user in ("U_other", "U_stranger"):
+        assert builder._owner_restart_env(ctx, policy.principal_for("C1", user, ctx.ts)) == {}

@@ -52,6 +52,7 @@
 | `SCA_HOOK_DELEGATED` | 훅이 이미 푸시·커밋하는 작업 트리의 훅으로 넘겼다는 표시. 있으면 다시 넘기지 않는다 | `.beads/hooks/commit-msg`, `.beads/hooks/pre-commit`, `.beads/hooks/pre-push` |
 | `SCA_LANGFUSE_TRACE_ID` | 봇이 정한 턴 트레이스 ID(16진). Langfuse 훅과 단계 스팬이 턴 스팬에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/observability/langfuse_stage_spans.py` |
 | `SCA_MCP_` | 접두사. 프로필 MCP 서버의 비밀 환경값을 엔진 자식에게 옮길 때 붙이는 이름 | `src/slack_cli_agent/engine/claude_mcp_env.py`, `src/slack_cli_agent/engine/codex.py` |
+| `SCA_PROFILE_EDIT_TURN` | 채널의 `profile_edit_bots` 에 적힌 봇의 위임 턴이면 TURN_ID 와 같은 값, 아니면 없음. 프로필 명령만 연다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/profile_edit_guard.py`, `src/slack_cli_agent/reliability/restart.py` |
 | `SCA_OWNER_TURN` | 소유자 턴이면 TURN_ID 와 같은 값, 아니면 없음 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/profile_edit_guard.py`, `src/slack_cli_agent/reliability/restart.py` |
 | `SCA_PATCH_NOTES_MODEL` | 재기동 완료 알림 패치노트의 haiku 요약 사용 여부. 0/false/off/no 면 규칙 정제만 사용, 기본 켜짐 | `src/slack_cli_agent/reliability/patch_notes.py` |
 | `SCA_PAYMENT_GUARD` | 결제 가드가 이름으로 보호할 대상(settings.payment_guard 의 JSON). 비면 이름으로 보호하는 규칙은 꺼지고 이름이 필요 없는 규칙만 남는다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/payment_config.py` |

@@ -114,14 +114,15 @@ class AccessPolicy:
             trust = TrustLevel.GENERAL
         # A trusted delegate bot (profile or channel list) stands in for the ledger row,
         # so it is taken in and delegated like a vouched controller. Trust stays GENERAL.
-        trusted = is_trusted_delegate(
-            self._profile.trusted_delegate_bots, self._channels.get(channel), user, bot_id,
-        )
+        config = self._channels.get(channel)
+        trusted = is_trusted_delegate(self._profile.trusted_delegate_bots, config, user, bot_id)
         is_controller = is_controller or trusted
         delegated = trusted or (is_controller and self._is_delegated(channel, message_ts, user))
         return Principal(
             user_id=user, channel=channel, trust=trust, is_direct_message=is_dm,
             is_controller=is_controller, delegated=delegated, standing_delegate=trusted,
+            profile_editor=delegated and config is not None
+            and any(sender in config.profile_edit_bots for sender in (user, bot_id) if sender),
         )
 
     def _is_delegated(self, channel: str, message_ts: str, user: str = "") -> bool:

@@ -12,6 +12,7 @@ from slack_cli_agent.guard.pretool import profile_edit_guard
 
 _OWNER = {"TURN_ID": "C1:1.2", "SCA_OWNER_TURN": "C1:1.2"}
 _OTHER = {"TURN_ID": "C1:1.2"}
+_LISTED_BOT = {"TURN_ID": "C1:1.2", "SCA_PROFILE_EDIT_TURN": "C1:1.2"}
 
 
 def _decide(command: str, env: dict[str, str], tool: str = "Bash") -> hookkit.GuardResult | None:
@@ -236,3 +237,19 @@ def test_real_bypass_variants_stay_denied(command: str) -> None:
     result = _decide(command, _OTHER)
     assert result is not None
     assert result.deny.startswith(profile_edit_guard.MARKER)
+
+
+@pytest.mark.parametrize("command", _COMMANDS[:4])
+def test_listed_bot_turn_passes(command: str) -> None:
+    assert _decide(command, _LISTED_BOT) is None
+
+
+@pytest.mark.parametrize("command", [
+    *_COMMANDS[4:8], *_BYPASS_BASH[:-1], "SCA_PROFILE_EDIT_TURN=C1:1.2 bash /tmp/x.sh",
+])
+def test_listed_bot_turn_still_denies_dodges(command: str) -> None:
+    assert _decide(command, _LISTED_BOT) is not None
+
+
+def test_listed_bot_marker_of_another_turn_does_not_count() -> None:
+    assert _decide(_COMMANDS[0], {"TURN_ID": "C1:9.9", "SCA_PROFILE_EDIT_TURN": "C1:1.2"}) is not None

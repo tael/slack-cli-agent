@@ -105,6 +105,14 @@ class TestIntakeDecision:
 
         assert env.entries() == ["101.0"]
 
+    def test_unlisted_delegate_does_not_steer_a_profile_editor_turn(self, database, tmp_path: Path) -> None:
+        env = Env(database, tmp_path, running_user="", running_bot=BOT, channel_data={
+            "trusted_delegate_bots": ["B_other"], "profile_edit_bots": [BOT],
+        })
+
+        assert env.intake.offer(msg("101.0", user="", bot_id="B_other")) is False
+        assert env.intake.offer(msg("102.0", user="", bot_id=BOT)) is True
+
     def test_delegate_message_does_not_steer_an_owner_turn(self, database, tmp_path: Path) -> None:
         env = Env(database, tmp_path)
 
