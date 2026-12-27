@@ -49,6 +49,28 @@ def append_tool(log_path: Path, tool_name: str) -> None:
         return
 
 
+#: Programs a Bash call may be named by on the progress card. Anything else stays unnamed so
+#: an arbitrary command, path or secret never reaches Slack.
+SHOWN_PROGRAMS = frozenset({
+    "git", "gh", "pytest", "python", "python3", "uv", "pip", "npm", "node", "make", "docker",
+    "kubectl", "curl", "ls", "grep", "rg", "find", "ruff", "mypy", "cargo", "go", "terraform",
+})
+_ENV_ASSIGN = "="
+
+
+def bash_program(tool_input: Any) -> str:
+    """Name of the program a Bash input starts with when it is in SHOWN_PROGRAMS, else ""."""
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        return ""
+    for word in command.split():
+        if _ENV_ASSIGN in word.split("/")[0]:
+            continue
+        name = word.rsplit("/", 1)[-1]
+        return name if name in SHOWN_PROGRAMS else ""
+    return ""
+
+
 def step_label(transcript_path: str) -> str:
     """Label like "2/5 <step title>" for the step ledger's running step (guard/plan_steps
     ``<transcript>.plan.steps.json``), else "".
@@ -106,14 +128,17 @@ def record(log_path: Path, payload: str) -> None:
         tool_name = data.get("tool_name") or ""
         step = step_label(str(data.get("transcript_path") or ""))
         worker = worker_fields(data)
+        program = bash_program(data.get("tool_input")) if tool_name == "Bash" else ""
     except (json.JSONDecodeError, AttributeError, TypeError):
         return
     if not tool_name:
         return
-    if not step and not worker:
+    if not step and not worker and not program:
         append_tool(log_path, tool_name)
         return
-    entry = {"tool": tool_name, **({"step": step} if step else {}), **worker}
+    entry = {
+        "tool": tool_name, **({"step": step} if step else {}), **({"program": program} if program else {}), **worker,
+    }
     try:
         with open(log_path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, ensure_ascii=False) + "\n")

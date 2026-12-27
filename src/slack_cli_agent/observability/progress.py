@@ -225,6 +225,9 @@ class ProgressLogReader:
                 self.tool_calls += 1
             # A running ledger step (guard/plan_steps) names the work better than the tool.
             label = str(step) if step else self._mapper.label_for(tool_name)
+            program = str(entry.get("program") or "")
+            if not step and program.isascii() and program.isalnum() and label == "명령 실행 중":
+                label = f"{program} 실행 중"
             if step and not agent_id and (found := _STEP_LABEL.match(label)):
                 self.step_index, self.step_total = int(found[1]), int(found[2])
             if agent_id:
