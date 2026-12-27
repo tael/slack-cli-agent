@@ -275,3 +275,18 @@ class TestProgressDisplayOnByDefault:
         from slack_cli_agent.observability.progress import channel_progress_enabled
 
         assert channel_progress_enabled(ChannelConfig(channel_id="C1", progress=False)) is False
+
+
+class TestBashProgram:
+    def test_a_known_program_names_the_step_and_the_rest_stays_hidden(self, tmp_path: Path) -> None:
+        import json as _json
+
+        from slack_cli_agent.observability.progress import ProgressLogReader
+        from slack_cli_agent.observability.progress_hook import record
+
+        log = tmp_path / "p.jsonl"
+        record(log, _json.dumps({"tool_name": "Bash", "tool_input": {"command": "TOKEN=abc git push origin"}}))
+        record(log, _json.dumps({"tool_name": "Bash", "tool_input": {"command": "./deploy.sh --key s3cret"}}))
+        text = log.read_text(encoding="utf-8")
+        assert "abc" not in text and "s3cret" not in text and "deploy" not in text
+        assert ProgressLogReader().read_new_labels(log) == ["git 실행 중", "명령 실행 중"]
