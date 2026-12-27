@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.engine.transcript import BlockedToolCall
@@ -362,3 +364,47 @@ def test_admin_post_with_blocks_uses_post_blocks_and_dm_fallback_keeps_blocks() 
     )
     assert Application._post_admin_threaded(bad, "", "폴백", blocks) is None
     assert dm == [("폴백", blocks)]
+
+
+def _summary_of(tmp_path: Path, *reasons: str) -> str:
+    notifier, post, clock, log = _make(tmp_path)
+    _append(log, *(_line(reason=r) for r in reasons))
+    notifier.tick()
+    clock.t = _rejection_ts(9, 9)
+    notifier.tick()
+    return _all(post.blocks[0])
+
+
+def test_summary_shows_the_most_frequent_reason_with_counts(tmp_path: Path) -> None:
+    shown = _summary_of(tmp_path, "토큰 상한 120000", "경과 시간 61초", "경과 시간 75초", "경과 시간 90초")
+    assert "경과 시간 61초" in shown and "토큰 상한" not in shown
+    assert "이 사유 3건 · 그 외 사유 1건" in shown
+
+
+def test_reasons_differing_only_in_numbers_are_one(tmp_path: Path) -> None:
+    shown = _summary_of(tmp_path, "경과 1,200초 초과", "경과 45.5초 초과")
+    assert "경과 1,200초 초과" in shown and "이 사유" not in shown
+
+
+def test_stored_reasons_are_bounded(tmp_path: Path) -> None:
+    notifier, _, _, log = _make(tmp_path)
+    _append(log, *(_line(reason="사유 " + "가" * i) for i in range(1, 60)))
+    notifier.tick()
+    state = json.loads((tmp_path / "guard_deny_notify.json").read_text())
+    assert len(state["days"]["2026-12-08"]["guards"]["g1"]["reasons"]) == 20
+
+
+@pytest.mark.parametrize("added", [0, 2])
+def test_old_state_with_a_single_reason_is_still_read(tmp_path: Path, added: int) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    path = tmp_path / "guard_deny_notify.json"
+    state = json.loads(path.read_text())
+    old = {"count": 3, "errors": 0, "reason": "옛 사유", "sessions": ["s0"]}
+    state["days"] = {"2026-12-08": {"guards": {"g1": old}}}
+    path.write_text(json.dumps(state), encoding="utf-8")
+    _append(log, *[_line(reason="새 사유")] * added)
+    notifier.tick()
+    clock.t = _rejection_ts(9, 9)
+    notifier.tick()
+    shown = _all(post.blocks[0])
+    assert ("새 사유" if added else "옛 사유") in shown

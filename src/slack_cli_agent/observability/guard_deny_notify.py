@@ -9,9 +9,11 @@ denies. The last sent date is persisted so a restart cannot repeat a summary.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import re
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -44,6 +46,10 @@ BLOCK_TEXT_CHARS = 3000
 MAX_GUARDS_SHOWN = 10
 #: Bound on stored session ids per guard so the state file cannot grow without limit.
 MAX_SESSIONS_KEPT = 1000
+#: Distinct deny reasons stored per guard; later ones only add to the total.
+MAX_REASONS_KEPT = 20
+#: Elapsed seconds and token values vary between otherwise identical reasons.
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 #: Days kept in the state file when sends keep failing to clear them.
 MAX_DAYS_KEPT = 14
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
@@ -214,8 +220,12 @@ class GuardDenyNotifier:
             head += f" · {int(guard.get('count', 0))}건 · 세션 {len(guard.get('sessions', []))}개"
             if errors:
                 head += f" · 오류(통과됨) {errors}건"
-            reason = clip(redact_outbound(str(guard.get("reason", ""))), REASON_CHARS)
-            blocks.append({"type": "section", "text": _mrkdwn(f"{head}\n{_escape(reason)}")})
+            top, top_count = _top_reason(guard)
+            body = f"{head}\n{_escape(clip(redact_outbound(top), REASON_CHARS))}"
+            others = int(guard.get("count", 0)) - top_count
+            if top_count and others > 0:
+                body += f"\n이 사유 {top_count}건 · 그 외 사유 {others}건"
+            blocks.append({"type": "section", "text": _mrkdwn(body)})
         if len(ranked) > MAX_GUARDS_SHOWN:
             rest = sum(int(g.get("count", 0)) for _, g in ranked[MAX_GUARDS_SHOWN:])
             blocks.append({"type": "context", "elements": [
@@ -240,15 +250,42 @@ def _parse_send_at(raw: str) -> dtime:
 
 def _add(tally: dict[str, Any], deny: GuardDeny) -> None:
     guard = tally.setdefault("guards", {}).setdefault(
-        deny.guard, {"count": 0, "errors": 0, "reason": "", "sessions": []},
+        deny.guard, {"count": 0, "errors": 0, "sessions": []},
     )
+    _add_reason(guard, deny.reason)
     guard["count"] += 1
     if deny.decision == "error":
         guard["errors"] += 1
-    if not guard["reason"]:
-        guard["reason"] = deny.reason[:REASON_CHARS * 2]
     if deny.session and deny.session not in guard["sessions"] and len(guard["sessions"]) < MAX_SESSIONS_KEPT:
         guard["sessions"].append(deny.session)
+
+
+def _reason_key(reason: str) -> str:
+    return hashlib.sha256(_NUMBER.sub("0", reason).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _add_reason(guard: dict[str, Any], reason: str) -> None:
+    reasons: dict[str, Any] = guard.setdefault("reasons", {})
+    # The older state format holds only the first reason, as a string.
+    legacy = str(guard.pop("reason", ""))
+    if legacy:
+        reasons[_reason_key(legacy)] = {"count": 1, "text": legacy}
+    if not reason:
+        return
+    key = _reason_key(reason)
+    if key in reasons:
+        reasons[key]["count"] += 1
+    elif len(reasons) < MAX_REASONS_KEPT:
+        reasons[key] = {"count": 1, "text": reason[:REASON_CHARS * 2]}
+
+
+def _top_reason(guard: Mapping[str, Any]) -> tuple[str, int]:
+    """Most frequent reason and its count; the count is 0 for the older format."""
+    reasons = guard.get("reasons")
+    if not reasons:
+        return str(guard.get("reason", "")), 0
+    top = max(reasons.values(), key=lambda r: int(r["count"]))
+    return str(top["text"]), int(top["count"])
 
 
 def _escape(text: str) -> str:
