@@ -218,6 +218,9 @@ class EventListener:
         except Exception:  # a reaction must not cost the skip row
             log.warning("넘김 표식을 달지 못했다 : %s:%s", event.get("channel"), event.get("ts"), exc_info=True)
 
+    def _is_owner_post(self, event: Mapping[str, Any]) -> bool:
+        return bool(self._owner_user_id) and event.get("user") == self._owner_user_id
+
     def _audit_skip(self, kind: IncidentKind, event: Mapping[str, Any], bot_asked: bool) -> None:
         self._audit(
             kind.value, channel=event.get("channel") or "",
@@ -323,6 +326,11 @@ class EventListener:
                 and not calls_other_bot(self._is_bot, self._identity.user_id, text)
                 and not addresses_someone_else(text)
             ):
+                if not self._policy.sampled(
+                    config, exempt=self._is_owner_post(event) or bool(event.get("files"))
+                ):
+                    self._audit_skip(IncidentKind.RATIO_SKIPPED, event, False)
+                    return None
                 return self._context_from_event(event, unaddressed=True, is_dm=False)
             return None
 
@@ -365,6 +373,11 @@ class EventListener:
                 # message, not on the other refusals here.
                 if may_mark and not self._gate.worth_answering(text, bot_asked, has_files=has_files):
                     self._silent_mark(event)
+            return None
+        if not self._policy.sampled(
+            config, exempt=self._is_owner_post(event) or bot_asked or has_files
+        ):
+            self._audit_skip(IncidentKind.RATIO_SKIPPED, event, bot_asked)
             return None
 
         return self._context_from_event(event, unaddressed=True, is_dm=False)
