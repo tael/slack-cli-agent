@@ -112,7 +112,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
             "설치·내려받기 명령 전에 그 도구가 이미 있는지 확인해야 한다. "
             "이 명령에 들어 있는 도구 이름으로 installed-check <이름> 을 먼저 실행한다. "
             "다른 이름으로 돌린 확인은 인정하지 않는다."
-        ))
+        ), rule_id="install_unchecked")
 
     if "INSTALL_DESPITE_EXISTING=" in cmd:
         return None
@@ -130,7 +130,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         + " | ".join(found)
         + " | 기존 것을 알고도 다시 설치해야 하면 명령 앞에 "
         "INSTALL_DESPITE_EXISTING=<사유> 를 붙이고 사유를 보고에 쓴다."
-    ))
+    ), rule_id="already_installed")
 
 
 def main(argv: list[str]) -> int:

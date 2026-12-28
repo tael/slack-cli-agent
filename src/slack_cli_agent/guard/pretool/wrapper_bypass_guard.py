@@ -73,7 +73,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         f"{abs_path} 를 절대경로로 불렀다. PATH 앞쪽의 {wrapper} 가 이 명령을 감싸 설정을 붙이는데, "
         f"절대경로는 그 래퍼를 건너뛰어 래퍼가 막던 실패가 다시 난다. 경로 없이 {name} 로 부른다. "
         "래퍼 없는 동작을 일부러 재현하는 것이면 명령 앞에 WRAPPER_BYPASS=<사유> 를 붙인다."
-    ))
+    ), rule_id="wrapper_bypass")
 
 
 def main() -> int:

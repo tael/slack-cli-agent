@@ -354,7 +354,7 @@ def deny_reason(reason: str) -> str:
 
 
 def _denied(reason: str) -> hookkit.GuardResult:
-    return hookkit.GuardResult(deny=deny_reason(reason))
+    return hookkit.GuardResult(deny=deny_reason(reason), rule_id="protected_scan")
 
 
 def _check_bash(call: hookkit.Call) -> hookkit.GuardResult | None:

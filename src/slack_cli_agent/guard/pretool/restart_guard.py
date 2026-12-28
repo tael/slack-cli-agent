@@ -189,10 +189,10 @@ def _other_jobs_ok() -> str:
     )
 
 
-def _self_restart_reason(cmd: str) -> str | None:
-    """The deny reason if *cmd* would restart the running bot, else None."""
+def _self_restart_reason(cmd: str) -> tuple[str, str] | None:
+    """(rule id, deny reason) if *cmd* would restart the running bot, else None."""
     if _launchctl_targets_self(cmd):
-        return (
+        return "self_launchctl", (
             "봇 턴 안에서 launchctl 로 봇 프로세스를 멈추거나 되살리면 교착된다: 재기동은 "
             "지금 처리 중인 바로 그 요청이 끝나길 기다리는데, 그 요청이 이 턴이다."
             + _marker_hint() + _other_jobs_ok()
@@ -200,7 +200,7 @@ def _self_restart_reason(cmd: str) -> str | None:
     # Writing the script (redirect target, heredoc body) does not run it.
     runnable = _REDIRECT_TARGET.sub(" ", hookkit.strip_heredocs(cmd))
     if _RESTART_SCRIPT.search(runnable):
-        return (
+        return "self_restart_script", (
             "봇 턴 안에서 재기동·적용 스크립트를 직접 돌리면 교착된다 "
             "(reliability/restart.py 참고)." + _marker_hint()
         )
@@ -209,7 +209,7 @@ def _self_restart_reason(cmd: str) -> str | None:
         low = cmd.lower()
         hit = [lbl for lbl in labels if lbl.lower() in low]
         if hit:
-            return (
+            return "self_kill", (
                 "이 kill 명령은 봇 자신(" + ", ".join(hit) + ")을 겨냥한다. 턴 안에서 "
                 "봇을 죽이면 재기동이 교착된다." + _marker_hint()
             )
@@ -219,8 +219,8 @@ def _self_restart_reason(cmd: str) -> str | None:
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
-    reason = _self_restart_reason(str(call.tool_input.get("command") or ""))
-    return hookkit.GuardResult(deny=reason) if reason else None
+    hit = _self_restart_reason(str(call.tool_input.get("command") or ""))
+    return hookkit.GuardResult(deny=hit[1], rule_id=hit[0]) if hit else None
 
 
 def main(argv: list[str]) -> int:

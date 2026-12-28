@@ -393,7 +393,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     cwd = call.data.get("cwd")
     if not is_wide_grep(command, call.env, cwd if isinstance(cwd, str) else None):
         return None
-    return hookkit.GuardResult(deny=REASON)
+    return hookkit.GuardResult(deny=REASON, rule_id="wide_grep")
 
 
 def main(argv: list[str]) -> int:

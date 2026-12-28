@@ -36,7 +36,8 @@ class GuardResult:
     context: str = ""
     updated_input: dict[str, Any] | None = None
     #: Which rule of the guard fired, and the text or counters that fired it.
-    #: Only the guard log reads them.
+    #: Only the guard log reads them. Every deny sets ``rule_id``: the daily
+    #: summary counts by it, so it stays the same when the wording changes.
     rule_id: str = ""
     match: str = ""
 
