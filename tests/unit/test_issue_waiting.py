@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
-from issue_waiting import STALL_SEC, Verdict, Wait, settle, stalls, track
+from issue_waiting import STALL_SEC, Verdict, Wait, epic_wait, settle, stalls, track
 
 
 def test_a_wait_without_blockers_keeps_its_own_judgement() -> None:
@@ -77,3 +77,20 @@ def test_an_unreadable_record_starts_over(tmp_path: Path) -> None:
     path = tmp_path / "waits.json"
     path.write_text("[1]")
     assert track(path, {1: Wait("a")}, {1: ""}, 5.0) == {1: 5.0}
+
+
+def _part(number: int, parent: int, state: str = "open") -> dict[str, object]:
+    return {"number": number, "author_association": "OWNER", "state": state,
+            "body": f"<!-- sca-part: {parent}/1 after= -->\n상위 이슈: #{parent}"}
+
+
+def test_an_epic_waits_on_the_parts_that_name_it() -> None:
+    wait = epic_wait(10, [_part(11, 10), _part(12, 10), _part(13, 99)])  # type: ignore[arg-type]
+    assert wait.blockers == (11, 12)
+
+
+def test_an_epic_without_parts_stops_at_the_front() -> None:
+    wait = epic_wait(10, [{"number": 11, "author_association": "OWNER", "body": "상위 이슈 #10."}])
+    verdicts = settle({10: wait})
+    assert "하위 이슈가 없는" in wait.reason
+    assert stalls({10: wait}, verdicts, {10: 0.0}, 0.0) == {10: f"스스로 끝나지 않는다: {wait.reason}"}
