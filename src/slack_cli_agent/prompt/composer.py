@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .flow_sections import ContinuationSection, FlowSection, MainAckSection
+from .flow_sections import ContinuationSection, FlowSection, MainAckSection, WorkOrderSection
 from .index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from .knowledge import (
     KNOWLEDGE_SELECTED,
@@ -103,7 +103,7 @@ TURN = "turn"
 #: keeps them from there on.
 _SESSION_SECTIONS = (
     ChannelModeSection, GoalSection, AdvisorSection, AskSection, WorkStyleSection,
-    ParallelToolCallsSection, FlowSection, MainAckSection, WatchSection, TrustedSection,
+    ParallelToolCallsSection, FlowSection, WorkOrderSection, MainAckSection, WatchSection, TrustedSection,
     AuthoritySection, ReviewFormatSection,
 )
 #: Sections whose text follows this one message, so a resumed turn needs the

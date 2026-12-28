@@ -35,7 +35,7 @@ from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
 from ...prompt.attachment_section import AttachmentSection
 from ...prompt.composer import PromptComposer, SystemPromptComposer
-from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection
+from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection, WorkOrderSection
 from ...prompt.index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from ...prompt.knowledge import KnowledgeLoader
 from ...prompt.library import PromptLibrary
@@ -109,6 +109,7 @@ class PromptWiring:
             WorkStyleSection(),
             ParallelToolCallsSection(),
             FlowSection(enabled=app._settings.plan_flow, main_direct=app._settings.main_direct_reads),
+            WorkOrderSection(enabled=app._settings.plan_flow),
             MainAckSection(enabled=app._settings.main_ack),
             WatchSection(),
             CacheBoundarySection(enabled=app._settings.system_prompt_split),
