@@ -162,8 +162,7 @@ class AttachmentStore:
         """Files already saved from the thread's first message, for a reply in that thread.
 
         A reply such as "what was in that seminar?" carries no file itself, while the
-        photo it asks about sits on the thread's first message. Without these paths the
-        engine answered that it could not open the photo even though it was on disk.
+        photo it asks about sits on the thread's first message.
         Audio is left out so a clip is not transcribed again on every reply."""
         thread_ts = str(event.get("thread_ts") or "")
         ts = str(event.get("ts") or "")
