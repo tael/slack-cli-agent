@@ -6,7 +6,8 @@ from typing import Any
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.core.context import RequestContext
-from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
+from slack_cli_agent.prompt.attachment_section import AttachmentSection
+from slack_cli_agent.prompt.sections import CompositionContext
 from slack_cli_agent.slack.attachments import AttachmentStore, DownloadResult
 from slack_cli_agent.slack.transcribe import Transcriber, transcribe_files
 

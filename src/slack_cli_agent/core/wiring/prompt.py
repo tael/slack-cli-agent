@@ -33,6 +33,7 @@ from ...guard.mentions import (
 from ...guard.pipeline import GuardPipeline
 from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
+from ...prompt.attachment_section import AttachmentSection
 from ...prompt.composer import PromptComposer, SystemPromptComposer
 from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection
 from ...prompt.index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
@@ -44,7 +45,6 @@ from ...prompt.sections import (
     AdvisorSection,
     AskerSection,
     AskSection,
-    AttachmentSection,
     AuthoritySection,
     CacheBoundarySection,
     ChannelModeSection,

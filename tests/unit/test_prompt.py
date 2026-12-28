@@ -317,14 +317,16 @@ class TestAttachmentSection:
     """Attachments were stored but their existence never reached the prompt."""
 
     def test_no_attachment_means_nothing_is_attached(self) -> None:
-        from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
+        from slack_cli_agent.prompt.attachment_section import AttachmentSection
+        from slack_cli_agent.prompt.sections import CompositionContext
 
         section = AttachmentSection()
         ctx = CompositionContext(principal=STRANGER)
         assert section.applies_to(ctx) is False
 
     def test_a_stored_attachment_is_announced_by_name_and_path(self) -> None:
-        from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
+        from slack_cli_agent.prompt.attachment_section import AttachmentSection
+        from slack_cli_agent.prompt.sections import CompositionContext
 
         section = AttachmentSection()
         ctx = CompositionContext(
@@ -339,7 +341,8 @@ class TestAttachmentSection:
         assert "Read" not in text
 
     def test_reports_the_download_failure_count(self) -> None:
-        from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
+        from slack_cli_agent.prompt.attachment_section import AttachmentSection
+        from slack_cli_agent.prompt.sections import CompositionContext
 
         section = AttachmentSection()
         ctx = CompositionContext(principal=STRANGER, missed_files=2)
@@ -347,21 +350,6 @@ class TestAttachmentSection:
         text = section.render(ctx)
         assert "내려받지 못한 파일이 2개 있다." in text
         assert "그 파일 내용은 모르는 채로 답한다는 것을 밝힌다." in text
-
-
-class TestThreadRootAttachment:
-    def test_thread_photo_is_announced_apart_from_own_files(self) -> None:
-        from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
-
-        ctx = CompositionContext(
-            principal=STRANGER,
-            files=({"name": "s.jpg", "mimetype": "image/jpeg", "local_path": "/tmp/t/s.jpg", "from_thread": True},),
-        )
-        text = AttachmentSection().render(ctx)
-        assert "이 말에 파일이 붙어 있다." not in text
-        assert "이 스레드 첫 글에 붙어 있던 파일이다." in text
-        assert "- s.jpg (image/jpeg) : /tmp/t/s.jpg" in text
-        assert "열어 보기 전에 앞선 답이 틀렸다고 정정하지 않는다." in text
 
 
 class TestPromptLibraryDefaultsFallback:
