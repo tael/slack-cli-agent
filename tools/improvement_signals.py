@@ -3,6 +3,7 @@
     skill_unused     a skill's script run in a session that had not opened the skill
     tool_error       tool calls in session transcripts that failed without doing anything
     user_correction  owner messages that correct the bot, labelled by tools/criteria-eval.py
+    answer_caveat    unfounded cautions in posted answers (answer_caveats.py) and failed answer_eval.py runs
 
 Events carry cause codes and times only; no transcript or message text leaves this module.
 """
@@ -17,11 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from answer_caveats import posted_findings
 from guard_fire_tally import parse_time, read_jsonl
 
 from slack_cli_agent.guard.hookkit import strip_heredocs
 
 LABELS = Path("criteria_eval") / "correction-labels.jsonl"
+ANSWER_EVAL = Path("answer_eval") / "results.jsonl"
 CORRECTION_MODEL = "sonnet"
 _KIND_CODES = {"멈춤·넘김": "stopped", "지시 오해": "misunderstood", "검증 없는 보고": "unverified", "기타": "other"}
 
@@ -145,6 +148,16 @@ def correction_events(state: Path) -> list[Event]:
     return [
         Event(f"user_correction/{_KIND_CODES[row['label']]}", float(row["at"]), float(row.get("elapsed") or 0) or None)
         for row in latest.values() if row.get("label") in _KIND_CODES
+    ]
+
+
+def caveat_events(state: Path, since: float) -> list[Event]:
+    """One event per posted caution, and one per evaluation the current instructions failed."""
+    path = state / ANSWER_EVAL
+    failed = [r for r in (read_jsonl(path) if path.is_file() else ()) if r.get("status") == "failed"]
+    return [
+        *(Event(f"answer_caveat/{f.code}", f.at, None) for f in posted_findings(state, since)),
+        *(Event("answer_caveat/eval_failed", float(r["at"]), None) for r in failed),
     ]
 
 

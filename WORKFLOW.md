@@ -99,9 +99,12 @@
 | `skill_unused/script_run` | 스킬을 열지 않은 세션에서 그 스킬의 스크립트를 실행 | 모델 왕복 1회 |
 | `tool_error/<종류>` | 세션 트레이스에서 아무 일도 못 하고 실패한 도구 호출(없는 도구, 잘못된 입력, 없는 경로·명령, 셸 문법, 시간 초과) | 모델 왕복 1회. 시간 초과는 기다린 시간 |
 | `user_correction/<유형>` | 소유자의 정정. `tools/criteria-eval.py` 의 분류를 쓴다 | 정정을 처리한 턴 시간 |
+| `answer_caveat/<종류>` | 게시된 답의 근거 없는 소유·보안·약관·동의 주의(`tools/answer_caveats.py`)와 고정 사례 평가 실패(`eval_failed`) | 모델 왕복 1회 |
 
 - 트레이스는 `--projects-dir`(기본 `~/.claude/projects`)의 세션 기록에서 읽는다. 기록이 없는 엔진의 턴에서는 스킬·도구 신호가 나오지 않는다
 - 정정 분류는 `--file-issue` 실행 때 새 소유자 발언만 모델로 판정해 `<상태 디렉터리>/criteria_eval/correction-labels.jsonl` 에 원문 없이 남긴다
+- `tools/answer_caveats.py` 는 답이 게시된 뒤 감사 기록을 읽으므로 답을 막거나 늦추지 않는다. 문장은 `<상태 디렉터리>/answer-caveats.jsonl` 에만 남긴다
+- `tools/answer_eval.py <프로필> --if-changed` 는 페르소나·프롬프트·모델·채점기가 바뀌었을 때만 `tools/answer_cases.jsonl` 의 사례에 실제 지침으로 답을 만들어 채점한다. 저장소에 둘 수 없는 사례는 `<상태 디렉터리>/answer_eval/cases.jsonl` 에 둔다. 채점기를 바꾸면 `--self-check` 로 위반 예시와 정상 예시를 확인한다
 - 등록하는 이슈에는 채택하지 않은 원인과 그 이슈·PR 번호를 함께 적어 다음 회차가 같은 안을 내지 않게 한다
 - 보안·결제·프로필·재기동 가드가 원인이면 순위에만 표시하고 등록하지 않는다. 완화 여부는 소유자가 정한다
 - 등록, 머지, 기각은 `<상태 디렉터리>/improvement-ledger.jsonl` 에 남긴다. 기각한 원인은 다시 등록하지 않고, 머지한 원인은 7일 동안 효과를 잰 뒤에만 다시 등록한다

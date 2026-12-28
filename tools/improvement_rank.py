@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from guard_fire_tally import parse_time, read_jsonl
-from improvement_signals import Event, correction_events, label_corrections, transcript_events
+from improvement_signals import Event, caveat_events, correction_events, label_corrections, transcript_events
 
 from slack_cli_agent.core.timezones import KST
 
@@ -106,7 +106,7 @@ def slow_cause(turn: Mapping[str, Any]) -> str:
 
 def load_events(state: Path, projects: Path | None = None, since: float = 0) -> tuple[list[Event], float]:
     """Every signal, and the loss of one round trip. Transcripts are read only when `projects` is given."""
-    events: list[Event] = correction_events(state)
+    events: list[Event] = correction_events(state) + caveat_events(state, since)
     if projects is not None:
         events += transcript_events(state, projects, since)
     guard_log, audit = state / "pretool-guards.jsonl", state / "audit.jsonl"
