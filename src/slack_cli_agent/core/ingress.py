@@ -476,6 +476,9 @@ class IngressService:
         self, ctx: RequestContext, event: Mapping[str, Any]
     ) -> RequestContext:
         files, missed = self._attachments.download(event)
+        if not event.get("files") and ctx.text.strip():
+            # A text reply in a thread may ask about the photo on the thread's first message.
+            files = self._attachments.thread_root_files(event)
         if not files:
             return replace(ctx, missed_files=missed) if missed else ctx
         return replace(ctx, files=files, missed_files=missed)

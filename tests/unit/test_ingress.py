@@ -941,6 +941,45 @@ class TestAttachments:
         assert ctx.missed_files == 1
 
 
+    def test_thread_reply_without_files_gets_the_first_message_photo(
+        self, listener, admin_router, tmp_path
+    ) -> None:
+        """A reply asking about the thread's photo answered that the photo could not be opened."""
+        queue = FakeJobQueue()
+        root = tmp_path / "attach" / "1.0"
+        root.mkdir(parents=True)
+        (root / "seminar.jpg").write_bytes(b"jpg")
+        (root / "voice.m4a").write_bytes(b"m4a")
+        ingress = make_ingress(
+            listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
+        )
+        event = mention_event(text="<@U_BOT> 어떤 내용이었는지 알려줘")
+        event["ts"] = "2.0"
+        event["thread_ts"] = "1.0"
+
+        ingress.handle_app_mention(event)
+
+        ctx = queue.enqueued[0]
+        assert [f["name"] for f in ctx.files] == ["seminar.jpg"]
+        assert ctx.files[0]["from_thread"] is True
+        assert ctx.files[0]["mimetype"] == "image/jpeg"
+
+    def test_first_message_does_not_pick_up_its_own_folder_twice(
+        self, listener, admin_router, tmp_path
+    ) -> None:
+        queue = FakeJobQueue()
+        root = tmp_path / "attach" / "1.0"
+        root.mkdir(parents=True)
+        (root / "seminar.jpg").write_bytes(b"jpg")
+        ingress = make_ingress(
+            listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
+        )
+
+        ingress.handle_app_mention(mention_event(text="<@U_BOT> 안녕"))
+
+        assert queue.enqueued[0].files == ()
+
+
 class TestAdminCommandWithMention:
     def test_admin_command_given_by_calling_name_also_works(
         self, listener, admin_router, tmp_path

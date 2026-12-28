@@ -9,6 +9,7 @@ status code.
 from __future__ import annotations
 
 import logging
+import mimetypes
 import re
 import time
 import unicodedata
@@ -156,6 +157,32 @@ class AttachmentStore:
             original["local_path"] = item.path
             merged.append(original)
         return tuple(merged), missed
+
+    def thread_root_files(self, event: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
+        """Files already saved from the thread's first message, for a reply in that thread.
+
+        A reply such as "what was in that seminar?" carries no file itself, while the
+        photo it asks about sits on the thread's first message. Without these paths the
+        engine answered that it could not open the photo even though it was on disk.
+        Audio is left out so a clip is not transcribed again on every reply."""
+        thread_ts = str(event.get("thread_ts") or "")
+        ts = str(event.get("ts") or "")
+        if not thread_ts or thread_ts == ts or "/" in thread_ts or thread_ts.startswith("."):
+            return ()
+        where = self._attach_dir / thread_ts
+        try:
+            paths = sorted(p for p in where.iterdir() if p.is_file())
+        except OSError:
+            return ()
+        found: list[dict[str, Any]] = []
+        for p in paths[: self._max_files]:
+            kind = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+            if kind.startswith("audio/"):
+                continue
+            found.append(
+                {"name": p.name, "mimetype": kind, "local_path": str(p.resolve()), "from_thread": True}
+            )
+        return tuple(found)
 
     def cleanup(self, now: float | None = None) -> int:
         cut = (now if now is not None else time.time()) - self._keep_hours * 3600
