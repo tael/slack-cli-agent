@@ -4,7 +4,7 @@
 
 ## 현재 상태
 
-`guard-gate` 워크플로는 PR마다 실행되고 main 의 필수 체크다. 일반 PR 의 완화 변경은 경고만 남기며 승인을 요구하지 않는다. 개선 후보 이슈의 PR 은 아래 조건에서 실패한다. main push 에서는 판정 없이 성공만 남긴다. 배포 전 확인(`tools/require_checks.sh`)이 모든 필수 체크를 대상 커밋에서 찾기 때문이다. GitHub은 공개 저장소의 `pull_request_target`을 기본 정책으로 차단하며([GitHub 안내](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)), 저장소의 Actions 정책 `guard-gate: allow pull_request_target`이 `.github/workflows/guard-gate.yml`에만 이 트리거를 허용한다. 이 정책은 저장소 파일이 아니라 저장소 설정(Settings > Actions > Policies)에 있다. 정책을 지우거나 워크플로 파일 이름을 바꾸면 실행이 `startup_failure`로 끝난다.
+`guard-gate` 워크플로는 PR마다 실행되고 main 의 필수 체크다. 일반 PR 의 완화 변경은 경고만 남기며 승인을 요구하지 않는다. 개선 후보 이슈의 PR 은 아래 조건에서 실패한다. main 커밋에서는 실행되지 않는다. Actions 정책이 이 워크플로에 `pull_request_target` 만 허용한다. GitHub은 공개 저장소의 `pull_request_target`을 기본 정책으로 차단하며([GitHub 안내](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)), 저장소의 Actions 정책 `guard-gate: allow pull_request_target`이 `.github/workflows/guard-gate.yml`에만 이 트리거를 허용한다. 이 정책은 저장소 파일이 아니라 저장소 설정(Settings > Actions > Policies)에 있다. 정책을 지우거나 워크플로 파일 이름을 바꾸면 실행이 `startup_failure`로 끝난다.
 
 ## PR 검사 (`guard-gate`)
 
@@ -24,7 +24,7 @@
 
 일반 PR 은 완화 변경이 있어도 검사는 통과하고, 이유마다 로그에 `::warning::` 주석을 남긴다. 파일 이름이 워크플로 명령으로 읽히지 않도록 `%`, CR, LF 를 이스케이프한다. PR 의 head 커밋이 그사이 바뀌었거나 GitHub API 호출이 실패하면 검사가 실패한다.
 
-`tools/require_checks.sh` 는 브랜치 보호의 필수 체크(`all-green`, `guard-gate`)가 통과했는지 `autosync.sh` 와 `deploy.sh` 가 배포 전에 확인하는 데 쓴다.
+`tools/require_checks.sh` 는 브랜치 보호의 필수 체크가 대상 커밋에서 통과했는지 `autosync.sh` 와 `deploy.sh` 가 배포 전에 확인하는 데 쓴다. PR 만 판정하는 `guard-gate` 는 이 확인에서 뺀다.
 
 ## 개선 후보 이슈의 PR
 
