@@ -159,6 +159,7 @@ class TestApi:
             f"repos/o/r/compare/{'c' * 40}...{HEAD}": json.dumps({"merge_base_commit": {"sha": "d" * 40}}),
             f"repos/o/r/contents/{RULES_PATH}?ref={'d' * 40}": _rules(LEFT),
             f"repos/o/r/contents/{RULES_PATH}?ref={HEAD}": _rules(LEFT_LOG),
+            "repos/o/r/pulls/5/commits?per_page=100&page=1": "[]",
         }
         ok, message = gate.evaluate(self._fetch(responses), "o/r", 5, HEAD)
         assert ok and "::warning::" in message and "left_pending" in message
@@ -171,3 +172,62 @@ class TestApi:
     def test_a_file_name_cannot_start_a_workflow_command(self) -> None:
         message = gate.report(["a%\r\n::error::b"])
         assert message.splitlines()[1:] == ["::warning::a%25%0D%0A::error::b"]
+
+
+CANDIDATE = {"title": f"{gate.CANDIDATE_TITLE}scan_guard/root_scan", "body": ""}
+ORDINARY = {"title": "guard fix", "body": "text"}
+
+
+def _pull_request(files: list[str], issue: dict[str, str], *, body: str = "Refs #7", branch: str = "fix/x",
+                  commit: str = "fix: x") -> tuple[bool, str]:
+    pr = {"head": {"sha": HEAD, "ref": branch}, "base": {"sha": "c" * 40}, "changed_files": len(files),
+          "title": "fix", "body": body}
+    responses = {
+        "repos/o/r/pulls/5": json.dumps(pr),
+        "repos/o/r/pulls/5/files?per_page=100&page=1": json.dumps(
+            [{"filename": path, "status": "added"} for path in files]),
+        f"repos/o/r/compare/{'c' * 40}...{HEAD}": json.dumps({"merge_base_commit": {"sha": "d" * 40}}),
+        "repos/o/r/pulls/5/commits?per_page=100&page=1": json.dumps([{"commit": {"message": commit}}]),
+        "repos/o/r/issues/7": json.dumps(issue),
+    }
+    ok, message = gate.evaluate(lambda path, raw=False: responses[path], "o/r", 5, HEAD)
+    return ok, message
+
+
+class TestCandidatePullRequest:
+    @pytest.mark.parametrize("path", [
+        "tools/improvement_rank.py", "tools/fixed_eval.py", "tools/fixed_tasks.jsonl", "tools/checks.sh",
+        "tools/guard_gate.py", ".github/workflows/tests.yml",
+        "src/slack_cli_agent/guard/pretool/credential_read_guard.py",
+    ])
+    def test_changing_a_grader_or_a_guard_policy_fails(self, path: str) -> None:
+        ok, message = _pull_request([path], CANDIDATE)
+        assert not ok and "::error::" in message and path in message
+
+    def test_an_ordinary_guard_fix_passes(self) -> None:
+        ok, _ = _pull_request(["src/slack_cli_agent/guard/pretool/scan_guard.py", "tests/unit/test_x.py"], CANDIDATE)
+        assert ok
+
+    def test_the_same_change_for_another_issue_passes(self) -> None:
+        ok, _ = _pull_request(["tools/improvement_rank.py"], ORDINARY)
+        assert ok
+
+    @pytest.mark.parametrize("link", [
+        {"body": "Closes: #7"}, {"body": "Refs https://github.com/o/r/issues/7"}, {"body": "Fixes o/r#7"},
+        {"body": "", "branch": "im/issue-7"}, {"body": "", "commit": "fix(guard): x (#7)"},
+        {"body": "", "commit": "fix: x\n\nRefs #7"},
+    ])
+    def test_every_way_of_naming_the_issue_counts(self, link: dict[str, str]) -> None:
+        ok, _ = _pull_request(["tools/improvement_rank.py"], CANDIDATE, **link)
+        assert not ok
+
+    def test_the_body_line_marks_a_retitled_candidate(self) -> None:
+        ok, _ = _pull_request(["tools/improvement_rank.py"], {"title": "x", "body": gate.CANDIDATE_MARK})
+        assert not ok
+
+    def test_the_markers_match_what_the_ranking_files(self) -> None:
+        source = (ROOT / "tools" / "improvement_rank.py").read_text(encoding="utf-8")
+        assert f'f"{gate.CANDIDATE_TITLE}{{top.cause}}"' in source and gate.CANDIDATE_MARK in source
+
+    def test_every_locked_file_exists(self) -> None:
+        assert [path for path in sorted(gate.CANDIDATE_LOCKED) if not (ROOT / path).is_file()] == []
