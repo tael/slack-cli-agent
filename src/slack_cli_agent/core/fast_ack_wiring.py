@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from ..config.paths import StatePaths
 from ..engine.environment import ACCOUNT_PIN_ENV
 from .ack_claims import AckClaims
+from .chat_call import is_chat_message
 from .context import RequestContext
 from .fast_ack import FastAck, is_short_request
 from .pipeline_ack import AckTarget
@@ -42,13 +43,25 @@ def skip_short_requests(
     return target
 
 
+def skip_chat_messages(
+    ack_target: Callable[[RequestContext], AckTarget | None],
+) -> Callable[[RequestContext], AckTarget | None]:
+    """ack_target that yields None for a message the chat call answers, so the answer is the only post."""
+    return lambda ctx: None if is_chat_message(ctx) else ack_target(ctx)
+
+
 def fast_ack_for(app: Application, spawn: TaskSpawner) -> FastAck | None:
     claims = ack_claims_for(app.settings, app.profile.paths)
     if claims is None:
         return None
+
+    def usual(ctx: RequestContext) -> AckTarget | None:
+        return app.pipeline().ack_target(ctx)
+
+    ack_target = skip_chat_messages(usual) if app.settings.chat_fast_path else usual
     return FastAck(
         timeout_sec=app.settings.fast_ack_timeout_sec, claims=claims,
-        ack_target=skip_short_requests(app.settings.fast_ack_min_chars, lambda ctx: app.pipeline().ack_target(ctx)),
+        ack_target=skip_short_requests(app.settings.fast_ack_min_chars, ack_target),
         client=app.client, audit=app.audit().record,
         spawn=spawn, environment=lambda: fast_ack_environment(app),
         workdir=app.profile.paths.tmp / "fast-ack",

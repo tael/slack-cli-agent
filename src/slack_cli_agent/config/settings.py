@@ -393,6 +393,9 @@ class RuntimeSettings:
     # An owner DM that is only a greeting is answered by one short tool-less haiku call, without the
     # engine session, retrieval or model review (core/greeting). A failed call takes the usual path.
     greeting_fast_path: bool = True
+    # A short owner message that needs no work is answered by one tool-less sonnet call on the recent
+    # conversation (core/chat_call). The call hands anything else over to the usual path.
+    chat_fast_path: bool = False
     # On an owner or delegated turn that has workers, the main calls the workers' tools itself
     # and keeps workers for long or wide work (guard/main_direct). Off sends every call to a worker.
     main_direct_reads: bool = True

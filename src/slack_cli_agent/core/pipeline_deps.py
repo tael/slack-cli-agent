@@ -200,6 +200,8 @@ class TurnPolicy:
     retrieval_config: Callable[[], RetrievalConfig] | None = None
     # settings.greeting_fast_path: answers a greeting-only owner DM (core/greeting). None keeps the usual path.
     greeting: Callable[[str], EngineResponse] | None = None
+    # settings.chat_fast_path: the same for a short owner message that needs no work (core/chat_call).
+    chat: Callable[[str], EngineResponse] | None = None
     # settings.figurative_after_post: the figurative check runs after the
     # post and fixes the message in place. None keeps it in the guards.
     post_corrector: FigurativeGuard | None = None

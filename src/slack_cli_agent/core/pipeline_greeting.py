@@ -1,6 +1,7 @@
-"""Greeting stage of RequestPipeline: a greeting-only owner DM is answered by one tool-less call.
+"""Short-call stage of RequestPipeline: one tool-less call answers a greeting-only owner DM, or a
+short owner message that needs no work (chat_call).
 
-The engine session is neither opened nor touched. Its next turn reads the owner's greeting from
+The engine session is neither opened nor touched. Its next turn reads the owner's message from
 Slack as an unseen message, and gets the reply sent here from `GreetingReplies`.
 """
 
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..auth.principal import Principal
+from ..auth.principal import Principal, TrustLevel
 from ..config.channel import channel_is_rich, channel_slug, reply_is_flat
 from ..engine.base import EngineRequest, EngineResponse
 from ..engine.tool_selection import ToolSelection
@@ -20,11 +21,13 @@ from ..guard.short_call import is_call_only
 from ..observability.stage_marks import StageMarks
 from ..session.awaiting import ChannelAwaitingPort
 from ..session.manager import SessionDecision
-from ..session.ports import SessionKey
+from ..session.ports import SessionKey, SessionScope
+from ..slack.transcript import CurrentMessage
 from .auto_resume import is_synthetic_request, take_resume_signal
 from .channel_kind import is_direct_message_channel
+from .chat_call import CHAT, HISTORY_CHARS, is_chat_message
 from .context import RequestContext, is_continuation
-from .greeting import EFFORT, MODEL, GreetingCall, prewarm_audit_fields
+from .greeting import GREETING, CallProfile, GreetingCall, prewarm_audit_fields
 from .ports import HandleOutcome
 from .session_turns import scope_for, session_key
 from .turn_decisions import is_owner_dm_turn
@@ -40,7 +43,8 @@ if TYPE_CHECKING:
     from .turn_basis import TurnBasis, TurnBasisResolver
 
 FAST_PATH = "greeting"
-FALLBACK_KIND = "greeting_fallback"
+CHAT_PATH = "chat"
+DEFAULT_MODE = "default"
 
 
 def is_greeting_message(ctx: RequestContext) -> bool:
@@ -67,7 +71,7 @@ class GreetingReplies:
         replies = self._replies.pop(key, [])
         if not resumed or not replies:
             return transcript
-        note = "[위 인사에 이 봇이 이미 보낸 답]\n" + "\n".join(replies)
+        note = "[위 말 가운데 짧은 말에 이 봇이 이미 보낸 답]\n" + "\n".join(replies)
         return f"{transcript}\n\n{note}" if transcript else note
 
 
@@ -80,6 +84,8 @@ class GreetingShared:
     recorder: TurnRecorder
     replies: GreetingReplies
     awaiting: AwaitingPort | None
+    #: settings.chat_fast_path; None leaves chat messages to the usual path.
+    chat: Callable[[str], EngineResponse] | None = None
 
 
 class GreetingStage:
@@ -90,6 +96,8 @@ class GreetingStage:
         self._audit = core.audit
         self._sessions = core.session_manager
         self._greeting = greeting
+        self._chat = shared.chat
+        self._transcript = core.transcript_builder
         self._default_workdir = default_workdir
         self._awaiting = shared.awaiting
         self._new_request_id = seams.new_request_id
@@ -104,28 +112,34 @@ class GreetingStage:
         self._replies = shared.replies
 
     def open(self) -> None:
-        """Keeps a greeting process waiting; called by the long-running worker only."""
-        if isinstance(self._greeting, GreetingCall):
-            self._greeting.open()
+        """Keeps a process of each call waiting; called by the long-running worker only."""
+        for call in (self._greeting, self._chat):
+            if isinstance(call, GreetingCall):
+                call.open()
 
     def close(self) -> None:
-        if isinstance(self._greeting, GreetingCall):
-            self._greeting.close()
+        for call in (self._greeting, self._chat):
+            if isinstance(call, GreetingCall):
+                call.close()
 
     def greet(self, ctx: RequestContext) -> HandleOutcome | None:
-        """The outcome of a greeting answered here, or None for the usual path. Nothing is posted before a None."""
-        if self._greeting is None or not is_greeting_message(ctx):
+        """The outcome of a message answered here, or None for the usual path. Nothing is posted before a None."""
+        path, call, profile = self._call_for(ctx)
+        if call is None:
             return None
         start, mono_start = self._now(), self._monotonic()
         stages = self._recorder.stage_marks(mono_start)
         basis = self._basis.resolve(ctx)
         key = session_key(ctx, scope_for(ctx.channel, basis.config))
-        if not is_owner_dm_turn(basis.principal, ctx.channel) or self._owes_decision(ctx, key):
+        if not self._may_answer(path, ctx, basis) or self._owes_decision(ctx, key):
+            return None
+        prompt = ctx.text if path == FAST_PATH else self._chat_prompt(ctx, key.scope)
+        if not prompt:
             return None
         stages.mark("turn_basis")
-        turn = self._greeting_turn(ctx, basis, key, (start, mono_start, stages))
+        turn = self._greeting_turn(ctx, basis, key, (start, mono_start, stages), profile)
         turn.engine_start = self._recorder.stamp()
-        turn.response = self._greeting(ctx.text)
+        turn.response = call(prompt)
         turn.engine_end = self._recorder.stamp()
         turn.calls = [turn.response]
         stages.mark("engine")
@@ -134,13 +148,13 @@ class GreetingStage:
         turn.timing = self._recorder.time_breakdown(turn)
         call_ms = round(turn.response.elapsed * 1000)
         prewarm = prewarm_audit_fields(turn.response)
-        turn.fast_path = {"fast_path": FAST_PATH, "fast_path_call_ms": call_ms, **prewarm}
+        turn.fast_path = {"fast_path": path, "fast_path_call_ms": call_ms, **prewarm}
         if turn_stopped():
             return self._outcomes.stopped(turn)
         draft = self._greeting_draft(turn) if turn.response.ok else None
         if draft is None:
             self._audit.record(
-                FALLBACK_KIND, channel=ctx.channel, thread_ts=ctx.thread_ts, message_ts=ctx.ts,
+                f"{path}_fallback", channel=ctx.channel, thread_ts=ctx.thread_ts, message_ts=ctx.ts,
                 reason=turn.response.failure_reason or "no_recipient", call_ms=call_ms, **prewarm,
             )
             return None
@@ -149,6 +163,29 @@ class GreetingStage:
             self._replies.add(key, draft.body)
         return outcome
 
+    def _call_for(
+        self, ctx: RequestContext,
+    ) -> tuple[str, Callable[[str], EngineResponse] | None, CallProfile]:
+        if is_greeting_message(ctx):
+            return FAST_PATH, self._greeting, GREETING
+        return CHAT_PATH, self._chat if is_chat_message(ctx) else None, CHAT
+
+    @staticmethod
+    def _may_answer(path: str, ctx: RequestContext, basis: TurnBasis) -> bool:
+        if path == FAST_PATH:
+            return is_owner_dm_turn(basis.principal, ctx.channel)
+        mode = basis.config.mode if basis.config else DEFAULT_MODE
+        return basis.principal.trust is TrustLevel.OWNER and not basis.principal.delegated and mode == DEFAULT_MODE
+
+    def _chat_prompt(self, ctx: RequestContext, scope: str) -> str:
+        """The recent conversation and the message; "" when a reply's own thread could not be read."""
+        history = self._transcript.thread_transcript(ctx.channel, ctx.thread_ts, ctx.ts, scope=scope)
+        if not history and (scope == SessionScope.CHANNEL or ctx.thread_ts != ctx.ts):
+            return ""
+        raw = str((ctx.extra or {}).get("raw_text") or ctx.text)
+        current = CurrentMessage(ts=ctx.ts, user=ctx.user, raw_text=raw, body=ctx.text)
+        return self._transcript.with_history(history[-HISTORY_CHARS:], current)
+
     def _owes_decision(self, ctx: RequestContext, key: SessionKey) -> bool:
         """Whether the bot's last turn in this DM ended on a question.
 
@@ -156,12 +193,15 @@ class GreetingStage:
         """
         if self._awaiting is None:
             return False
+        if not is_direct_message_channel(ctx.channel):
+            return self._awaiting.is_awaiting(ctx.channel, ctx.thread_ts)
         if not isinstance(self._awaiting, ChannelAwaitingPort):
             return True
         return self._awaiting.asked_since(ctx.channel, self._sessions.last_turn_at(key))
 
     def _greeting_turn(
         self, ctx: RequestContext, basis: TurnBasis, key: SessionKey, clock: tuple[float, float, StageMarks],
+        profile: CallProfile,
     ) -> _Turn:
         principal: Principal = basis.principal
         config = basis.config
@@ -170,7 +210,7 @@ class GreetingStage:
         tools = ToolSelection.forbid_all()
         return _Turn(
             ctx=ctx, start=start, mono_start=mono_start, stages=stages, principal=principal,
-            model=MODEL, effort=EFFORT, config=config, workdir=workdir, rich=channel_is_rich(config),
+            model=profile.model, effort=profile.effort, config=config, workdir=workdir, rich=channel_is_rich(config),
             flat=reply_is_flat(config, ctx.ts, ctx.thread_ts), broadcast=bool(config and config.broadcast_reply),
             channel_mode=config.mode if config else "default", channel_slug=channel_slug(ctx.channel, config),
             chat_level=config.chat if config else "normal", scope=key.scope, tier=basis.tier, tools=tools,
@@ -178,7 +218,8 @@ class GreetingStage:
             decision=SessionDecision(session_id="", resume=False, rebuild_full=False, after_ts=None),
             run_id=self._new_run_id(), mcp_selection=None, progress_log=None,
             request=EngineRequest(
-                prompt=ctx.text, system_prompt="", session_id=None, resume=False, model=MODEL, effort=EFFORT,
+                prompt=ctx.text, system_prompt="", session_id=None, resume=False,
+                model=profile.model, effort=profile.effort,
                 workdir=workdir, tools=tools, trust_level=principal.trust, request_id=self._new_request_id(),
                 turn_tier=basis.tier,
             ),
