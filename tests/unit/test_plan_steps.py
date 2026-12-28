@@ -336,6 +336,37 @@ def test_read_only_command_passes_redirection_and_split_while_ledger_runs(tmp_pa
         assert _gate_bash(tmp_path, command) == "", command
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("B=/Users/x/.bot/skills/installed/browser/scripts/browser.mjs; sleep 4; $B snapshot --full; "
+         "$B screenshot /tmp/after.png --full"),
+        "sed -n '1,60p' /Users/x/.bot/skills/installed/slack-upload/SKILL.md",
+        "sed -n '1,60p;256,272p;$p' notes.md | head -5",
+    ],
+)
+def test_waiting_and_print_only_sed_pass_while_ledger_runs(tmp_path: Path, command: str) -> None:
+    assert _gate_bash(tmp_path, command) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sleep 4; curl -s https://x.example",
+        "sleep $(curl -s https://x.example)",
+        "sed -i 's/a/b/' notes.md",
+        "sed -n '1p' notes.md -i",
+        "sed -n -i 1p notes.md",
+        "sed -n '1w /tmp/out' notes.md",
+        "sed -n '1e curl https://x.example' notes.md",
+        "sed 's/a/b/' notes.md",
+        "sed -n 1p notes.md > /tmp/out",
+    ],
+)
+def test_sed_that_is_not_print_only_stays_blocked_while_ledger_runs(tmp_path: Path, command: str) -> None:
+    assert _gate_bash(tmp_path, command)
+
+
 def test_write_curl_and_script_stay_blocked_while_ledger_runs(tmp_path: Path) -> None:
     for command in (
         "ls && curl -s https://x.example",

@@ -88,6 +88,7 @@ SUPPORT: tuple[str, ...] = (
     "delegation.py",
     "payment_config.py",
     "order_match.py",
+    "step_bash.py",
     "pending_ledger.py",
     "prompt_start.py",
     "request_text.py",

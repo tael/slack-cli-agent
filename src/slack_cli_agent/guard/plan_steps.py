@@ -54,6 +54,9 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard.claude_call import ONE_SHOT_JUDGE_ENV, result_event, run_claude
 
 from slack_cli_agent.guard import order_match, payment_config
+from slack_cli_agent.guard.step_bash import ASSIGNMENT as _ASSIGNMENT
+from slack_cli_agent.guard.step_bash import HARMLESS_REDIRECT as _HARMLESS_REDIRECT
+from slack_cli_agent.guard.step_bash import step_bash_ok
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -424,7 +427,6 @@ def run_command(path: Path, argv: list[str], env: dict[str, str] | os._Environ[s
     return 0, out
 
 
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 #: Commands whose arguments are text, never the browser skill's flag.
 TEXT_ONLY_HEADS = frozenset({"git", "echo", "printf", "grep", "rg"})
 
@@ -498,7 +500,6 @@ def keypad_denial(
 
 _PYTHON_NAME = re.compile(r"python(?:3(?:\.\d+)?)?")
 _QUOTED_OR_ESCAPED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
-_HARMLESS_REDIRECT = re.compile(r"\d*>&\d|(?:\d*|&)>>?\s*/dev/null(?![^\s])")
 
 
 def _is_ledger_segment(segment: str, cwd: str | None) -> bool:
@@ -553,82 +554,8 @@ def _runs_script(command: str) -> bool:
     return False
 
 
-#: Instead of blocking dangerous actions one by one, block everything outside the allow list while a ledger is running.
-STEP_BASH_HEADS = frozenset({
-    "browser.mjs", "vault.sh", "$B", "$V", "ls", "cat", "head", "tail", "grep", "rg", "wc", "echo",
-    "printf", "date", "pwd", "true", "test", "[",
-})
-
-
-STEP_GIT_READS = frozenset({"status", "log", "diff"})
 #: Agent workers that only look things up.
 STEP_AGENTS = frozenset({"executor", "advisor", "lookup", "probe", "verifier", "gemini"})
-
-
-def _writes_file(segment: str) -> bool:
-    """An output redirect to a file; ``2>&1`` and ``/dev/null`` are not."""
-    tokens = segment.split()
-    for i, token in enumerate(tokens):
-        m = re.match(r"^(?:\d*|&)>>?(.*)$", token)
-        if not m:
-            continue
-        target = m.group(1) or (tokens[i + 1] if i + 1 < len(tokens) else "")
-        if not target.startswith("&") and target.strip("\"'") != "/dev/null":
-            return True
-    return False
-
-
-def _git_read_only(args: list[str]) -> bool:
-    rest = list(args)
-    while rest and rest[0].startswith("-"):
-        rest = rest[2:] if rest[0] in ("-C", "-c") else rest[1:]
-    return bool(rest) and rest[0] in STEP_GIT_READS and not any(a.startswith("--output") for a in rest)
-
-
-UPLOAD_SCRIPT_TAIL = "/skills/installed/slack-upload/scripts/slackupload.py"
-
-
-def _upload_script_call(words: list[str], segment: str, state_dir: str, assigned: bool) -> bool:
-    """``python3 [-I] <state dir>/skills/installed/slack-upload/scripts/slackupload.py ...`` and nothing else."""
-    if assigned or "`" in segment or "$(" in segment:
-        return False
-    if not words or words[0].rsplit("/", 1)[-1] != "python3":
-        return False
-    rest = words[1:]
-    if rest[:1] == ["-I"]:
-        rest = rest[1:]
-    if not rest:
-        return False
-    allowed = {"$SCA_STATE_DIR" + UPLOAD_SCRIPT_TAIL, "${SCA_STATE_DIR}" + UPLOAD_SCRIPT_TAIL}
-    if state_dir.startswith("/"):
-        allowed.add(state_dir.rstrip("/") + UPLOAD_SCRIPT_TAIL)
-    return rest[0] in allowed
-
-
-def _step_bash_ok(command: str, env: Mapping[str, str] | None = None) -> bool:
-    state_dir = ((env if env is not None else os.environ).get("SCA_STATE_DIR") or "").strip()
-    for segment in hookkit.split_segments(hookkit.strip_heredocs(command)):
-        if _writes_file(segment):
-            return False
-        words = hookkit.words(segment)
-        assigned = bool(words) and bool(_ASSIGNMENT.match(words[0]))
-        while words and _ASSIGNMENT.match(words[0]):
-            words = words[1:]
-        if not words:
-            continue
-        if _upload_script_call(words, segment, state_dir, assigned):
-            continue
-        head = words[0].strip("\"'")
-        base = head.rsplit("/", 1)[-1]
-        if base == "node" and len(words) > 1 and words[1].endswith("browser.mjs"):
-            continue
-        if base == "git":
-            if _git_read_only(words[1:]):
-                continue
-            return False
-        if base not in STEP_BASH_HEADS and head not in STEP_BASH_HEADS:
-            return False
-    return True
 
 
 def _script_text(command: str) -> str:
@@ -842,7 +769,7 @@ def find_browser_skill(env: Mapping[str, str]) -> Path | None:
 
 def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str, env: Mapping[str, str]) -> bool:
     if tool == "Bash":
-        return _step_bash_ok(command, env)
+        return step_bash_ok(command, env)
     if tool == "Agent":
         return tool_input.get("subagent_type") in STEP_AGENTS
     return False
