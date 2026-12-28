@@ -31,7 +31,7 @@
 `tools/improvement_rank.py` 가 등록한 이슈(제목이 `개선 후보: ` 로 시작하거나 본문에 `등록: 개선 후보 순위` 가 있음)에 연결된 PR 은 다음을 바꾸면 실패한다. 연결은 브랜치 이름의 `issue-<번호>`, PR 제목·본문·커밋 메시지의 `Refs`·`Closes`·`Fixes`·`Resolves`, 제목과 커밋 첫 줄의 `(#번호)` 로 판정한다.
 
 - 위 "완화로 보는 변경" 전부
-- 순위·평가 도구: `tools/improvement_rank.py`, `tools/guard_fire_tally.py`, `tools/criteria-eval.py`, `tools/checks.sh`, `tests/unit/test_improvement_rank.py`, `tests/integration/test_fixed_eval.py`
+- 순위·평가 도구: `tools/improvement_rank.py`, `tools/improvement_signals.py`, `tools/guard_fire_tally.py`, `tools/criteria-eval.py`, `tools/checks.sh`, `tests/unit/test_improvement_rank.py`, `tests/integration/test_fixed_eval.py`
 - 소유자 전용 가드: `guard/pretool/dispatch.py`, `credential_read_guard.py`, `payment_secret_guard.py`, `profile_edit_guard.py`, `restart_guard.py`, `guard/payment_config.py`
 
 가드 오탐 수정처럼 위 목록 밖의 변경은 통과한다. 목록 안의 변경이 필요한 개선 후보는 그 PR 을 만들지 않고, 사유를 이슈 댓글에 남기고 종결한다(머지된 PR 없이 닫힌 후보는 순위 도구가 `rejected` 로 기록한다). 평가자·안전 정책 약화는 소유자 확인 대상이다.

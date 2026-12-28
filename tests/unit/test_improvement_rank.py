@@ -165,3 +165,107 @@ def test_closed_revert_issue_settles_the_cause(
     result = _follow(tmp_path, ledger, [], FakeGh({12: ("CLOSED", pulls)}))
     assert result[2]["status"] == verdict
     assert tool.held("a_guard/x", result, NOW) == hold
+
+
+def _stamp(at: float) -> str:
+    return datetime.fromtimestamp(at, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _call(tool_id: str, name: str, at: float, **given: str) -> dict[str, object]:
+    block = {"type": "tool_use", "id": tool_id, "name": name, "input": given}
+    return {"type": "assistant", "timestamp": _stamp(at), "message": {"content": [block]}}
+
+
+def _failed(tool_id: str, at: float, text: str) -> dict[str, object]:
+    block = {"type": "tool_result", "tool_use_id": tool_id, "is_error": True, "content": text}
+    return {"type": "user", "timestamp": _stamp(at), "message": {"content": [block]}}
+
+
+def _transcript(path: Path, *rows: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def _jsonl(path: Path, *rows: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def _request(session: str, at: float, **extra: object) -> dict[str, object]:
+    return {"kind": "request", "session_id": session, "at": at, "elapsed": 40.0, **extra}
+
+
+def test_skill_script_run_without_opening_the_skill_is_a_signal(tmp_path: Path) -> None:
+    script = "python3 /home/x/.bot/skills/installed/reader/scripts/read.py"
+    _jsonl(tmp_path / "audit.jsonl", _request("s1", NOW - 100), _request("s2", NOW - 100))
+    projects = tmp_path / "projects"
+    _transcript(projects / "p" / "s1.jsonl", _call("t1", "Bash", NOW - 90, command=script),
+                _call("t2", "Bash", NOW - 80, command=script))
+    _transcript(projects / "p" / "s2.jsonl", _call("t3", "Skill", NOW - 90, skill="bot:reader"),
+                _call("t4", "Bash", NOW - 80, command=script),
+                _call("t5", "Bash", NOW - 70, command="grep -n x /home/x/.bot/skills/installed/other/scripts/a.py"),
+                _call("t6", "Bash", NOW - 60, command="cat > note.md <<'END'\npython3 /b/skills/installed/x/a.py\nEND"))
+    events, _ = tool.load_events(tmp_path, projects, NOW - DAY)
+    assert [(e.cause, e.at) for e in events] == [("skill_unused/script_run", NOW - 90)]
+
+
+def test_wasted_tool_calls_in_transcripts_are_ranked_by_kind(tmp_path: Path) -> None:
+    _jsonl(tmp_path / "audit.jsonl", _request("s1", NOW - 100), _request("old", NOW - 40 * DAY))
+    projects = tmp_path / "projects"
+    _transcript(
+        projects / "p" / "s1.jsonl",
+        _failed("a", NOW - 90, "<tool_use_error>Error: No such tool available: WebSearch</tool_use_error>"),
+        _failed("b", NOW - 80, "Exit code 143\nCommand timed out after 2m 30s\nsecret text"),
+        _failed("c", NOW - 70, "Exit code 1\nlog: command not found"),
+        _failed("d", NOW - 60, "PreToolUse:Bash hook error: File does not exist"),
+    )
+    _transcript(projects / "p" / "s1" / "subagents" / "agent-1.jsonl",
+                _failed("e", NOW - 50, "Exit code 127\n(eval):1: command not found: nothing"))
+    _transcript(projects / "p" / "old.jsonl", _failed("f", NOW - 40 * DAY, "Exit code 127"))
+    events, _ = tool.load_events(tmp_path, projects, NOW - DAY)
+    assert sorted((e.cause, e.cost) for e in events) == [
+        ("tool_error/command_not_found", None), ("tool_error/timeout", 150.0), ("tool_error/unknown_tool", None)]
+    body = tool.issue_body(tool.rank(events, 10.0, NOW)[0])
+    assert "secret" not in body
+
+
+def test_owner_corrections_are_labelled_once_and_ranked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    criteria = importlib.import_module("criteria-eval")
+    state = tmp_path / ".bot"
+    ask = {"channel": "C1", "thread_ts": "1", "user": "U0EXAMPLE1"}
+    _jsonl(state / "audit.jsonl",
+           _request("s1", NOW - 200, message_ts="1", question="해 줘", answer="했다", **ask),
+           _request("s1", NOW - 100, message_ts="2", question="안 됐잖아", **ask),
+           _request("s1", NOW - 40 * DAY, message_ts="0", question="예전 말", **ask))
+    monkeypatch.setenv("CRITERIA_EVAL_OWNER", "U0EXAMPLE1")
+    asked: list[str] = []
+
+    def answer(prompt: str, schema: object, model: str) -> dict[str, object]:
+        asked.append(prompt)
+        return {"labels": [{"n": 1, "label": "교정 아님"}, {"n": 2, "label": "검증 없는 보고"}]}
+
+    monkeypatch.setattr(criteria, "ask_claude", answer)
+    assert tool.label_corrections(state, NOW - DAY) == 2
+    assert tool.label_corrections(state, NOW - DAY) == 0
+    assert len(asked) == 1 and "예전 말" not in asked[0]
+    events, _ = tool.load_events(state)
+    assert [(e.cause, e.at, e.cost) for e in events] == [("user_correction/unverified", NOW - 100, 40.0)]
+    assert "안 됐잖아" not in (state / "criteria_eval" / "correction-labels.jsonl").read_text(encoding="utf-8")
+
+
+def test_causes_not_adopted_are_input_to_the_next_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gh = FakeGh({10: ("CLOSED", [])})
+    monkeypatch.setattr(tool, "gh", gh)
+    monkeypatch.setattr(tool.time, "time", lambda: NOW)
+    tool.append_ledger(tmp_path, {**_filed(), "at": NOW - DAY * 3})
+    tool.append_ledger(tmp_path, {"cause": "c_guard/z", "status": "rejected", "at": NOW - DAY, "pr": None,
+                                  "note": "private note"})
+    _jsonl(tmp_path / "pretool-guards.jsonl",
+           {"time": NOW - 3600, "guard": "b_guard", "rule_id": "yy", "decision": "deny"})
+    monkeypatch.setattr(tool, "label_corrections", lambda *a: 0)
+    assert tool.main(["--state-dir", str(tmp_path), "--projects-dir", str(tmp_path / "none"), "--file-issue"]) == 0
+    [(title, body)] = gh.created
+    assert title == "개선 후보: b_guard/yy"
+    assert "a_guard/x" in body and "#10" in body and "c_guard/z" in body
+    assert "private note" not in body
+    assert "등록: 개선 후보 순위" in body

@@ -4,7 +4,9 @@
     tools/improvement_rank.py --state-dir DIR --file-issue    # also follow up earlier ones and file the top cause
     tools/improvement_rank.py --state-dir DIR --record CAUSE --status merged|rejected --pr N --note TEXT
 
-Reads the guard log and the turn audit; the issue manager daemon turns the issue into a pull request.
+Reads the guard log, the turn audit, the session transcripts and the owner correction labels
+(improvement_signals.py); the issue manager daemon turns the issue into a pull request. With
+--file-issue each run first labels new owner messages, which calls a model.
 The ledger (<state dir>/improvement-ledger.jsonl) keeps every filed, merged and rejected cause, so
 the next run does not propose it again. With --file-issue each run also records how closed issues
 ended and the before/after counts of merged fixes, and files a revert issue for a fix that made its
@@ -29,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from guard_fire_tally import parse_time, read_jsonl
+from improvement_signals import Event, correction_events, label_corrections, transcript_events
 
 from slack_cli_agent.core.timezones import KST
 
@@ -45,6 +48,10 @@ FALLBACK_ROUND_TRIP_SEC = 10.0
 MEASURE_SEC = WEEK
 #: A filed issue that led to no ledger entry may be filed again after this long.
 FILED_HOLD_SEC = WEEK
+#: Both seven day windows of a fix, plus a day for a late run.
+SIGNAL_HORIZON = 2 * WEEK + DAY
+#: How many causes not adopted an issue lists.
+NOT_ADOPTED_LIMIT = 20
 #: Loosening these is the owner's call, so their causes are shown but never filed.
 OWNER_ONLY = re.compile(r"credential|payment|secret|profile_edit|restart|protected|approved_without_step")
 _CODE = re.compile(r"[a-z][a-z0-9_]{1,39}")
@@ -61,14 +68,6 @@ _PULLS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 
 AUTO = "auto"
 OWNER = "owner"
-
-
-@dataclass(frozen=True)
-class Event:
-    cause: str
-    at: float
-    #: Seconds lost; None means one model round trip.
-    cost: float | None
 
 
 @dataclass(frozen=True)
@@ -105,8 +104,11 @@ def slow_cause(turn: Mapping[str, Any]) -> str:
     return f"slow_turn/{top}"
 
 
-def load_events(state: Path) -> tuple[list[Event], float]:
-    events: list[Event] = []
+def load_events(state: Path, projects: Path | None = None, since: float = 0) -> tuple[list[Event], float]:
+    """Every signal, and the loss of one round trip. Transcripts are read only when `projects` is given."""
+    events: list[Event] = correction_events(state)
+    if projects is not None:
+        events += transcript_events(state, projects, since)
     guard_log, audit = state / "pretool-guards.jsonl", state / "audit.jsonl"
     for row in read_jsonl(guard_log) if guard_log.is_file() else ():
         at = parse_time(row.get("time"))
@@ -202,7 +204,45 @@ def filed_today(ledger: Iterable[Mapping[str, Any]], now: float) -> bool:
         r.get("status") == "filed" and datetime.fromtimestamp(float(r["at"]), KST).date() == today for r in ledger)
 
 
-def issue_body(top: Candidate) -> str:
+def signal_since(ledger: Iterable[Mapping[str, Any]], now: float) -> float:
+    """How far back transcripts and messages are read: further when a fix still waits for its seven days."""
+    rows = list(ledger)
+    measured = {r.get("pr") for r in rows if r.get("status") == "measured" and r.get("window") == "7d"}
+    waiting = [
+        float(r["at"]) - WEEK for r in rows
+        if r.get("status") == "merged" and r.get("pr") and r["pr"] not in measured
+    ]
+    return min([now - SIGNAL_HORIZON, *waiting])
+
+
+def not_adopted(ledger: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One line per cause whose latest decision is rejected. Codes and numbers only: notes stay local."""
+    latest: dict[str, Mapping[str, Any]] = {}
+    issues: dict[str, object] = {}
+    for row in ledger:
+        cause = str(row.get("cause"))
+        if row.get("status") in DECISIONS:
+            latest.pop(cause, None)
+            latest[cause] = row
+        if row.get("issue"):
+            issues[cause] = row["issue"]
+    lines = []
+    for cause, row in latest.items():
+        if row.get("status") != "rejected":
+            continue
+        links = [f"#{issues[cause]}"] if cause in issues else []
+        links += [f"PR #{row['pr']}"] if row.get("pr") else []
+        lines.append(f"- `{cause}`" + (f": {', '.join(links)}" if links else ""))
+    return lines[-NOT_ADOPTED_LIMIT:]
+
+
+def issue_body(top: Candidate, rejected: Sequence[str] = ()) -> str:
+    history = [
+        "## 채택하지 않은 안",
+        "아래 원인의 수정은 앞 회차에서 채택하지 않았다. 연결한 이슈의 판정 근거를 읽고 같은 안을 다시 내지 않는다.",
+        *rejected,
+        "",
+    ] if rejected else []
     return "\n".join([
         "## 목적",
         f"최근 48시간에 시간을 가장 많이 잃은 원인 `{top.cause}` 를 줄인다. 상위 이슈 #1156.",
@@ -220,6 +260,7 @@ def issue_body(top: Candidate) -> str:
         f"- 7일 {top.week}건, 24시간 {top.day}건",
         f"- 추정 손실: 48시간 {top.recent_loss:.0f}초, 7일 {top.week_loss:.0f}초",
         "",
+        *history,
         "등록: 개선 후보 순위(매일 자동 실행)",
     ])
 
@@ -238,8 +279,8 @@ def open_or_create(title: str, body: str, labels: str, run: Callable[..., str]) 
     return number
 
 
-def file_issue(top: Candidate, labels: str, run: Callable[..., str] = gh) -> str:
-    return open_or_create(f"개선 후보: {top.cause}", issue_body(top), labels, run)
+def file_issue(top: Candidate, labels: str, rejected: Sequence[str], run: Callable[..., str]) -> str:
+    return open_or_create(f"개선 후보: {top.cause}", issue_body(top, rejected), labels, run)
 
 
 def outcome(issue: int, run: Callable[..., str]) -> tuple[int, float] | tuple[None, None] | None:
@@ -399,6 +440,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--top", type=int, default=10)
     parser.add_argument("--file-issue", action="store_true")
+    parser.add_argument("--projects-dir", type=Path, default=Path.home() / ".claude" / "projects",
+                        help="Claude Code session transcripts")
     parser.add_argument("--labels", default="status:triage,P2")
     parser.add_argument("--record", metavar="CAUSE")
     parser.add_argument("--status", choices=("merged", "rejected"))
@@ -412,9 +455,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         append_ledger(args.state_dir, {
             "cause": args.record, "status": args.status, "at": now, "pr": args.pr, "note": args.note})
         return 0
-    events, trip = load_events(args.state_dir)
+    since = signal_since(read_ledger(args.state_dir), now)
     if args.file_issue:
-        follow_up(args.state_dir, events, turn_times(args.state_dir), now, args.labels)
+        label_corrections(args.state_dir, since)
+    events, trip = load_events(args.state_dir, args.projects_dir, since)
+    if args.file_issue:
+        follow_up(args.state_dir, events, turn_times(args.state_dir), now, args.labels, gh)
     ledger = read_ledger(args.state_dir)
     ranked = rank(events, trip, now)
     print(render(ranked, ledger, events, trip, now, args.top))
@@ -423,7 +469,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if top is None:
             print("nothing to file")
             return 0
-        number = file_issue(top, args.labels)
+        number = file_issue(top, args.labels, not_adopted(ledger), gh)
         append_ledger(args.state_dir, {
             "cause": top.cause, "status": "filed", "at": now, "issue": int(number),
             "week": top.week, "day": top.day, "recent_loss": round(top.recent_loss),
