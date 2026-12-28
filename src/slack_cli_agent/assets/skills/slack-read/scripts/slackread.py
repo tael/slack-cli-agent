@@ -223,7 +223,7 @@ def build_parser():
 
     w = sub.add_parser("wait", help="ask 로 만든 스레드에서 봇 답을 기다려 출력")
     w.add_argument("thread_ts")
-    w.add_argument("--wait", type=int, default=300)
+    w.add_argument("--wait", type=int, default=90)
     w.add_argument("--quiet", type=int, default=45)
     w.add_argument("--after", default=None, help="이 ts 이후 봇 답만 대상. 기본은 스레드 시작")
 
@@ -382,6 +382,7 @@ def wait_replies(ws, cid, thread_ts, after, wait, quiet):
     msgs = sorted(bot_replies(ws, cid, thread_ts, after), key=lambda m: float(m["ts"]))
     if not msgs:
         print(f"# {wait}초 안에 {target['bot_name']} 답 없음 thread={thread_ts}")
+        print("# 같은 턴에서 다시 기다리지 않는다. 늦은 답은 [[WATCH: ...]] 로 넘겨 thread 명령으로 확인한다")
         return False
     print(f"# {target['bot_name']} 답 {len(msgs)}건 thread={thread_ts}")
     for m in msgs:

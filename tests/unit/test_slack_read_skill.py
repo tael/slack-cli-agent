@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from slack_cli_agent.engine.shared_skills import SHARED_SKILLS_DIR
+from slack_cli_agent.guard.pretool import sleep_poll_guard
 
 SCRIPT = SHARED_SKILLS_DIR / "slack-read" / "scripts" / "slackread.py"
 
@@ -97,3 +98,19 @@ class TestSessions:
             "workspace": "ws1", "channel": "C1", "bot": "U1"}})
         target = module.ask_target()
         assert (target["ws"], target["channel"], target["bot"]) == ("ws1", "C1", "U1")
+
+
+class TestReplyWait:
+    def test_default_wait_stays_inside_the_foreground_limit(self) -> None:
+        module = _load()
+        module.CONFIG.update({"workspaces": {"ws1": {}}})
+        args = module.build_parser().parse_args(["ws1", "wait", "1.2"])
+        assert args.wait <= sleep_poll_guard.REPLY_WAIT_SECONDS
+
+    def test_no_reply_points_to_watch(self, capsys: pytest.CaptureFixture[str]) -> None:
+        module = _load()
+        module.CONFIG.update({"workspaces": {"ws1": {}}, "ask_target": {
+            "workspace": "ws1", "channel": "C1", "bot": "U1"}})
+        module.bot_replies = lambda *_args: []
+        assert module.wait_replies("ws1", "C1", "1.2", None, 0, 45) is False
+        assert "[[WATCH" in capsys.readouterr().out
