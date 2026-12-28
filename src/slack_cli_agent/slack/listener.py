@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from slack_cli_agent.config.channel import ChannelRegistry
+from slack_cli_agent.config.channel import ChannelConfig, ChannelRegistry
 from slack_cli_agent.core.context import VIA_APP_KEY, RequestContext
 from slack_cli_agent.guard.mentions import (
     PeerExchangeLimiter,
@@ -218,6 +218,16 @@ class EventListener:
         except Exception:  # a reaction must not cost the skip row
             log.warning("넘김 표식을 달지 못했다 : %s:%s", event.get("channel"), event.get("ts"), exc_info=True)
 
+    def _sampled_context(
+        self, config: ChannelConfig | None, event: Mapping[str, Any], bot_asked: bool
+    ) -> RequestContext | None:
+        """The unaddressed context, or None when the channel's `reply_ratio` drops it."""
+        exempt = self._is_owner_post(event) or bot_asked or bool(event.get("files"))
+        if not self._policy.sampled(config, exempt=exempt):
+            self._audit_skip(IncidentKind.RATIO_SKIPPED, event, bot_asked)
+            return None
+        return self._context_from_event(event, unaddressed=True, is_dm=False)
+
     def _is_owner_post(self, event: Mapping[str, Any]) -> bool:
         return bool(self._owner_user_id) and event.get("user") == self._owner_user_id
 
@@ -326,12 +336,7 @@ class EventListener:
                 and not calls_other_bot(self._is_bot, self._identity.user_id, text)
                 and not addresses_someone_else(text)
             ):
-                if not self._policy.sampled(
-                    config, exempt=self._is_owner_post(event) or bool(event.get("files"))
-                ):
-                    self._audit_skip(IncidentKind.RATIO_SKIPPED, event, False)
-                    return None
-                return self._context_from_event(event, unaddressed=True, is_dm=False)
+                return self._sampled_context(config, event, False)
             return None
 
         if self._identity.is_mentioned(text):
@@ -374,13 +379,7 @@ class EventListener:
                 if may_mark and not self._gate.worth_answering(text, bot_asked, has_files=has_files):
                     self._silent_mark(event)
             return None
-        if not self._policy.sampled(
-            config, exempt=self._is_owner_post(event) or bot_asked or has_files
-        ):
-            self._audit_skip(IncidentKind.RATIO_SKIPPED, event, bot_asked)
-            return None
-
-        return self._context_from_event(event, unaddressed=True, is_dm=False)
+        return self._sampled_context(config, event, bot_asked)
 
     def from_reaction(
         self, event: Mapping[str, Any], allowed: frozenset[str]
