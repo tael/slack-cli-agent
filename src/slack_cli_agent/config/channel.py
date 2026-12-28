@@ -115,13 +115,13 @@ class ChannelConfig:
     peer cap and runs as a delegated turn. Merged with the profile's list; a
     malformed value reads as nobody."""
     peer_turn_limit: int | None = None
+    """Bot-to-bot exchange cap for this channel's threads. None keeps the
+    process default, 0 turns the cap off."""
     reply_ratio: float = 1.0
     """Share of unaddressed messages this channel answers, 0 to 1. 1 answers
     every one the other checks let through; 0.5 answers about half. The
     owner's own posts, a reply to the bot's question and an attachment are
     not sampled."""
-    """Bot-to-bot exchange cap for this channel's threads. None keeps the
-    process default, 0 turns the cap off."""
     answer_top_level: bool = True
     """Answers a mention-less *top-level* message (not a thread reply) in this
     channel. On by default, so every bot answers
