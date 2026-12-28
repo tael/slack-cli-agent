@@ -9,6 +9,7 @@ import pytest
 
 from slack_cli_agent.config import research_routing
 from slack_cli_agent.config.default_agents import default_agents
+from slack_cli_agent.config.gemini_worker import BRIEF_TIMEOUT_SEC
 from slack_cli_agent.config.profile import Profile
 
 BINARY = "/opt/fake/gemini-cli"
@@ -78,13 +79,13 @@ def test_clause_applies_for_any_engine_type(which_ok: None, primary: str, fallba
 
 def test_without_gemini_engine_clause_names_wrapper(which_ok: None) -> None:
     prompt = _lookup_prompt(_profile())
-    assert "slack-cli-agent agy-run '<질문>'" in prompt
+    assert "slack-cli-agent agy-run --brief '<질문>'" in prompt
     assert BINARY not in prompt and "--output-format" not in prompt
 
 
 def test_gemini_engine_clause_names_binary_not_wrapper(which_ok: None) -> None:
     prompt = _lookup_prompt(_profile(fallback="gemini"))
-    assert BINARY in prompt and "agy-run '<질문>'" not in prompt
+    assert BINARY in prompt and "agy-run --brief '<질문>'" not in prompt
 
 
 def test_private_data_excluded_in_both_variants(which_ok: None) -> None:
@@ -115,7 +116,8 @@ def test_gemini_fallback_adds_clause(which_ok: None) -> None:
     prompt = _lookup_prompt(_profile(fallback="gemini"))
     original = default_agents()["lookup"].prompt
     assert prompt.startswith(original)
-    assert f"{BINARY} --output-format json --model spec-model --effort low --print-timeout 300s -p" in prompt
+    flags = f"--output-format json --model spec-model --effort low --print-timeout {BRIEF_TIMEOUT_SEC}s -p"
+    assert f"{BINARY} {flags}" in prompt
 
 
 def test_which_failure_keeps_original(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,7 +159,7 @@ def test_empty_model_keeps_original(which_ok: None) -> None:
 
 def test_lookup_instructions_allow_only_the_wrapper() -> None:
     prompt = default_agents()["lookup"].prompt
-    assert "slack-cli-agent agy-run" in prompt
+    assert "slack-cli-agent agy-run --brief" in prompt
     assert "agy 직접 호출 금지" in prompt
     assert "그 밖의 명령(" in prompt
     assert "agy-run" in default_agents()["lookup"].description

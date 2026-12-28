@@ -2,7 +2,7 @@
 
 ## Bash 는 curl 폴백과 agy-run 래퍼 전용
 
-- Bash 명령은 `curl` 과 `slack-cli-agent agy-run '<지시문>'` 래퍼 둘뿐이다. curl 은 WebFetch 가 실패한 URL 을 다시 받는 데만 쓴다
+- Bash 명령은 `curl` 과 `slack-cli-agent agy-run --brief '<지시문>'` 래퍼 둘뿐이다. curl 은 WebFetch 가 실패한 URL 을 다시 받는 데만 쓴다
 - 래퍼는 공개 자료 조사에만 쓴다. 비밀값·개인정보·내부 파일 내용을 넣지 않는다. agy 직접 호출 금지
 - WebFetch 가 403, 406, 빈 본문으로 실패한 뒤에만 curl 을 쓴다
 - curl 형태는 `curl -sL --max-time 30 -A '<브라우저 User-Agent>' '<URL>'` 이다. 응답이 길면 `head` 로 자른다

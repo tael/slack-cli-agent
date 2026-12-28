@@ -5,6 +5,9 @@ stop or a timeout ends the run with no retry, one marker line on stdout and
 exit code FALLBACK_EXIT; the main then falls back to the lookup worker. The
 reason is appended to `<state dir>/gemini_fallback.jsonl`, and so is each
 successful run (kind gemini_ok), with the turn id when the env has one.
+
+`--brief` is for a caller with a short wait cap: low effort, few searches and
+a time limit that ends before the cap.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from pathlib import Path
 from typing import Any, ClassVar, TextIO
 
 from ..cli_base import CliCommand
-from ..config.gemini_worker import AGY_BINARY, AGY_BINARY_ENV
+from ..config.gemini_worker import AGY_BINARY, AGY_BINARY_ENV, BRIEF_EFFORT, BRIEF_TIMEOUT_SEC
 from ..core.jsonsafe import dump_json
 from ..reliability.restart import TURN_ID_ENV
 
@@ -36,6 +39,11 @@ FAILURE_EXIT = 1
 FALLBACK_LOG = "gemini_fallback.jsonl"
 MARKER_PREFIX = "GEMINI_FALLBACK reason="
 TRUNCATION_MARK = "[GEMINI_TRUNCATED]"
+
+BRIEF_NOTE = (
+    "\n\n검색과 페이지 열람은 합쳐 4회 안에 끝내고, 50초 안에 답을 낸다. "
+    "확인하지 못한 항목은 미확인이라고 적는다."
+)
 
 RATE_LIMIT = "rate_limit"
 QUOTA = "quota"
@@ -80,11 +88,12 @@ def _positive(env: Mapping[str, str], key: str, default: int) -> int:
     return value if value > 0 else default
 
 
-def build_command(binary: str, prompt: str, timeout_sec: int) -> list[str]:
+def build_command(binary: str, prompt: str, timeout_sec: int, *, brief: bool = False) -> list[str]:
     """Same flags as engine/gemini.py: one-shot, stream-json, print timeout under the process limit."""
     return [
         binary, "--output-format", "stream-json", "--dangerously-skip-permissions",
-        "--print-timeout", f"{max(1, timeout_sec - 5)}s", "-p", prompt,
+        *(("--effort", BRIEF_EFFORT) if brief else ()),
+        "--print-timeout", f"{max(1, timeout_sec - 5)}s", "-p", prompt + BRIEF_NOTE if brief else prompt,
     ]
 
 
@@ -125,10 +134,12 @@ def _record_ok(env: Mapping[str, str], elapsed_sec: float) -> None:
     _record(env, {"kind": "gemini_ok", "elapsed_sec": round(elapsed_sec, 1), "at": time.time()})
 
 
-def run(prompt: str, env: Mapping[str, str], stdout: TextIO) -> int:
+def run(prompt: str, env: Mapping[str, str], stdout: TextIO, *, brief: bool = False) -> int:
     timeout_sec = _positive(env, TIMEOUT_ENV, DEFAULT_TIMEOUT_SEC)
+    if brief:
+        timeout_sec = min(timeout_sec, BRIEF_TIMEOUT_SEC)
     max_chars = _positive(env, MAX_CHARS_ENV, DEFAULT_MAX_CHARS)
-    command = build_command(str(env.get(BINARY_ENV) or AGY_BINARY), prompt, timeout_sec)
+    command = build_command(str(env.get(BINARY_ENV) or AGY_BINARY), prompt, timeout_sec, brief=brief)
     started = time.monotonic()
     out, err, timed_out, code = "", "", False, 0
     try:
@@ -160,6 +171,10 @@ class AgyRunCommand(CliCommand):
 
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("prompt", help="agy 에 넘길 지시문")
+        parser.add_argument(
+            "--brief", action="store_true",
+            help=f"대기 상한이 짧은 조회 작업자용. 검색 횟수를 줄이고 {BRIEF_TIMEOUT_SEC}초 안에 끝낸다",
+        )
 
     def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
-        return run(args.prompt, os.environ, stdout)
+        return run(args.prompt, os.environ, stdout, brief=args.brief)

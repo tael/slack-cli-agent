@@ -10,6 +10,12 @@ WORKER_NAME = "gemini"
 AGY_BINARY = "/opt/homebrew/bin/agy"
 AGY_BINARY_ENV = "SCA_AGY_BINARY"
 
+#: Limit of a run a lookup worker waits on. Under the worker's own cap
+#: (guard/pretool/worker_wait_cap.WORKER_WAIT_SEC; a test pins the two), so the
+#: run ends with an answer or a fallback marker instead of being killed.
+BRIEF_TIMEOUT_SEC = 70
+BRIEF_EFFORT = "low"
+
 _ON = frozenset({"1", "true", "yes", "on"})
 
 
