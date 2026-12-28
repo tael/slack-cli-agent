@@ -349,6 +349,21 @@ class TestAttachmentSection:
         assert "그 파일 내용은 모르는 채로 답한다는 것을 밝힌다." in text
 
 
+class TestThreadRootAttachment:
+    def test_thread_photo_is_announced_apart_from_own_files(self) -> None:
+        from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
+
+        ctx = CompositionContext(
+            principal=STRANGER,
+            files=({"name": "s.jpg", "mimetype": "image/jpeg", "local_path": "/tmp/t/s.jpg", "from_thread": True},),
+        )
+        text = AttachmentSection().render(ctx)
+        assert "이 말에 파일이 붙어 있다." not in text
+        assert "이 스레드 첫 글에 붙어 있던 파일이다." in text
+        assert "- s.jpg (image/jpeg) : /tmp/t/s.jpg" in text
+        assert "열어 보기 전에 앞선 답이 틀렸다고 정정하지 않는다." in text
+
+
 class TestPromptLibraryDefaultsFallback:
     """Falls back to the prompts packaged with the code when the state dir has none."""
 

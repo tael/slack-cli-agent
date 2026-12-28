@@ -819,10 +819,14 @@ class AttachmentSection(PromptSection):
         return bool(ctx.files) or ctx.missed_files > 0
 
     def render(self, ctx: CompositionContext) -> str:
-        lines = ["", "", "이 말에 파일이 붙어 있다."]
+        own = [f for f in ctx.files if not f.get("from_thread")]
+        earlier = [f for f in ctx.files if f.get("from_thread")]
+        lines = [""]
+        if own or ctx.missed_files:
+            lines += ["", "이 말에 파일이 붙어 있다."]
         heard = False
         others = False
-        for f in ctx.files:
+        for f in own:
             lines.append(f"- {f.get('name')} ({f.get('mimetype')}) : {f.get('local_path')}")
             # Transcripts come from the attachment-saving step, not from here.
             if f.get("transcript"):
@@ -843,6 +847,14 @@ class AttachmentSection(PromptSection):
         if others:
             lines.append(
                 "그 경로를 열어 내용을 직접 보고 답한다. 열어 보지 않고 이름만으로 짐작하지 않는다."
+            )
+        if earlier:
+            lines += ["", "이 스레드 첫 글에 붙어 있던 파일이다."]
+            for f in earlier:
+                lines.append(f"- {f.get('name')} ({f.get('mimetype')}) : {f.get('local_path')}")
+            lines.append(
+                "첫 글이나 앞선 답의 내용을 묻거나 바로잡으라는 말이면 이 파일을 먼저 열어 본다. "
+                "열어 보기 전에 앞선 답이 틀렸다고 정정하지 않는다."
             )
         if ctx.missed_files:
             lines.append(
