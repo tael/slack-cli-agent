@@ -3195,9 +3195,9 @@ class TestPromptCachePlacement:
         assert "run-aaaa" in composer.compose(first) or request_header
 
     def test_per_request_section_comes_after_pinned_section(self, tmp_path: Path) -> None:
+        from slack_cli_agent.prompt.attachment_section import AttachmentSection
         from slack_cli_agent.prompt.sections import (
             AskerSection,
-            AttachmentSection,
             AuthoritySection,
             CacheBoundarySection,
             PresentPeopleSection,

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from .attachment_section import AttachmentSection
 from .knowledge import KNOWLEDGE_CHANNEL
 from .sections import (
     REQUEST_HEADER_TITLE,
-    AttachmentSection,
     CompositionContext,
     ThreadCoordsSection,
     WatchBackgroundSection,
