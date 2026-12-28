@@ -118,12 +118,16 @@ def test_a_marker_left_without_the_label_is_named(
     assert waits_logged(manager, caplog) == {1: expected}
 
 
-def test_an_expired_claim_nobody_takes_over_does_not_end(
-    manager: im.Manager, repo: FakeRepo, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
+def test_an_expired_claim_nobody_takes_over_becomes_a_stall_only_once_it_stays(
+    manager: im.Manager, repo: FakeRepo, world: World, caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     held_elsewhere(repo, 1, idle=31)
     monkeypatch.setattr(manager, "_claim", lambda number, *flags: False)
-    assert waits_logged(manager, caplog) == {1: "lease 가 만료됐는데 넘겨받지 못한다 | 스스로 끝나지 않음"}
+    assert waits_logged(manager, caplog) == {1: "lease 가 만료돼 다음 회차의 이어받기를 기다린다 | 정상 대기"}
+    assert stalls_logged(manager, caplog) == set()
+    world.now += 31 * 60
+    assert stalls_logged(manager, caplog) == {1}
 
 
 def test_an_exclusion_the_manager_cannot_explain_does_not_end(

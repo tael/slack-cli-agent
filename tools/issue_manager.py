@@ -579,7 +579,8 @@ class Manager:
         if self._unsuited(issue):
             return Wait("필요한 기록이 있는 다른 장비를 기다린다", ends=True)
         if wip:
-            return Wait("lease 가 만료됐는데 넘겨받지 못한다")
+            # It ran out after this round tried to take it over; the next round takes it.
+            return Wait("lease 가 만료돼 다음 회차의 이어받기를 기다린다", ends=True)
         if wip_count(issues) >= WIP_CAP:
             busy_slots = tuple(i["number"] for i in issues if WIP_LABEL in names(i) and "epic" not in names(i))
             return Wait(f"동시 진행 상한 {WIP_CAP}건", blockers=busy_slots, any_one=True)
