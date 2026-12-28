@@ -29,7 +29,6 @@ class TestThreadRootAttachment:
     def test_thread_reply_without_files_gets_the_first_message_photo(
         self, listener, admin_router, tmp_path
     ) -> None:
-        """A reply asking about the thread's photo answered that the photo could not be opened."""
         queue = FakeJobQueue()
         root = tmp_path / "attach" / "1.0"
         root.mkdir(parents=True)
