@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .gemini_worker import AGY_BINARY, AGY_BINARY_ENV
+from .gemini_worker import AGY_BINARY, AGY_BINARY_ENV, BRIEF_EFFORT, BRIEF_TIMEOUT_SEC
 
 if TYPE_CHECKING:
     from .profile import EngineSpec, Profile
@@ -23,7 +23,7 @@ DISABLE_ENV = "SCA_RESEARCH_GEMINI"
 MODEL_ENV = "SCA_RESEARCH_GEMINI_MODEL"
 MODEL_OPTION = "research_gemini_model"
 EFFORT_OPTION = "research_gemini_effort"
-DEFAULT_EFFORT = "low"
+DEFAULT_EFFORT = BRIEF_EFFORT
 
 _OFF = frozenset({"0", "false", "no", "off"})
 
@@ -38,7 +38,7 @@ ENGINE_CLAUSE_TEMPLATE = """
 ## 공개 웹 조사는 Gemini 먼저
 
 - 아래 형태의 조회를 Bash 로 한다
-  `cd /tmp && {binary} --output-format json --model {model} --effort {effort} --print-timeout 300s -p "<질문>"`
+  `cd /tmp && {binary} --output-format json --model {model} --effort {effort} --print-timeout {timeout}s -p "<질문>"`
 """ + _CASES + """- 위 명령은 Bash 를 curl 로 제한한 앞 절의 예외다. 이 바이너리 외 다른 명령은 그대로 쓰지 않는다
 """
 
@@ -52,7 +52,7 @@ WRAPPER_CLAUSE_TEMPLATE = """
 - 래퍼 출력에 `GEMINI_FALLBACK` 줄이 있으면 WebSearch, WebFetch 로 진행한다
 """
 
-WRAPPER_COMMAND = "slack-cli-agent agy-run"
+WRAPPER_COMMAND = "slack-cli-agent agy-run --brief"
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,9 @@ class ResearchGemini:
     effort: str
 
     def clause(self) -> str:
-        return ENGINE_CLAUSE_TEMPLATE.format(binary=self.binary, model=self.model, effort=self.effort)
+        return ENGINE_CLAUSE_TEMPLATE.format(
+            binary=self.binary, model=self.model, effort=self.effort, timeout=BRIEF_TIMEOUT_SEC,
+        )
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import io
 import json
@@ -11,6 +12,7 @@ import pytest
 from slack_cli_agent.config import default_agents as da
 from slack_cli_agent.config import gemini_worker
 from slack_cli_agent.engine import agy_run
+from slack_cli_agent.guard.pretool.worker_wait_cap import WORKER_WAIT_SEC
 from slack_cli_agent.routing import workflow_router
 from slack_cli_agent.routing.workflow_router import GEMINI_WORKER, ROUTER_VERSION, gemini_shadow
 
@@ -101,6 +103,28 @@ class TestRun:
         assert code == agy_run.FALLBACK_EXIT and out.strip() == "GEMINI_FALLBACK reason=timeout"
         row = json.loads((tmp_path / agy_run.FALLBACK_LOG).read_text(encoding="utf-8").splitlines()[0])
         assert row["kind"] == "gemini_fallback" and row["reason"] == "timeout"
+
+    def test_brief_run_ends_with_its_own_marker_before_a_worker_is_cut(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        seen: dict[str, Any] = {}
+
+        def fake(cmd: list[str], **kwargs: Any) -> Any:
+            seen.update(cmd=cmd, **kwargs)
+            raise agy_run.TimeoutExpired("agy", 1)
+
+        monkeypatch.setattr("slack_cli_agent.engine.agy_run.subprocess.run", fake)
+        monkeypatch.setenv(agy_run.TIMEOUT_ENV, "300")
+        monkeypatch.delenv(agy_run.STATE_DIR_ENV, raising=False)
+        parser = argparse.ArgumentParser()
+        command = agy_run.AgyRunCommand()
+        command.add_arguments(parser)
+        out = io.StringIO()
+        code = command.execute(parser.parse_args(["--brief", "질문"]), out)
+        assert code == agy_run.FALLBACK_EXIT and "GEMINI_FALLBACK reason=timeout" in out.getvalue()
+        assert seen["timeout"] + 15 <= WORKER_WAIT_SEC
+        assert seen["cmd"][seen["cmd"].index("--effort") + 1] == "low"
+        assert seen["cmd"][-1].startswith("질문")
 
     def test_rate_limit_is_not_retried(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         calls: list[int] = []
