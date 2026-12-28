@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
@@ -79,13 +80,13 @@ def test_an_unreadable_record_starts_over(tmp_path: Path) -> None:
     assert track(path, {1: Wait("a")}, {1: ""}, 5.0) == {1: 5.0}
 
 
-def _part(number: int, parent: int, state: str = "open") -> dict[str, object]:
+def _part(number: int, parent: int, state: str = "open") -> dict[str, Any]:
     return {"number": number, "author_association": "OWNER", "state": state,
             "body": f"<!-- sca-part: {parent}/1 after= -->\n상위 이슈: #{parent}"}
 
 
 def test_an_epic_waits_on_the_parts_that_name_it() -> None:
-    wait = epic_wait(10, [_part(11, 10), _part(12, 10), _part(13, 99)])  # type: ignore[arg-type]
+    wait = epic_wait(10, [_part(11, 10), _part(12, 10), _part(13, 99)])
     assert wait.blockers == (11, 12)
 
 
