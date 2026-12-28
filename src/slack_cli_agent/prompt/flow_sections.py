@@ -45,6 +45,24 @@ FLOW_MAIN_DIRECT_LINES = (
     "서로 독립인 작업자는 한 응답에 함께 띄우고 `run_in_background` 는 false 로 둔다\n"
     "- 작업자 고르기\n"
 )
+#: Rules every flow turn gets, whatever its delegation. tools/turn_conduct.py
+#: measures them and tools/answer_cases.jsonl holds a case for each.
+WORK_ORDER_NOTE = (
+    "\n\n착수와 순서\n"
+    "- 저장소나 서비스를 고치거나 리뷰하거나 외부 모델에 맡기기 전에 원격의 현재 상태(`git fetch` 뒤의 main, 최근 PR, "
+    "라이브 URL)를 한 번 조회한다. 스레드에 적힌 상태는 다른 스레드의 작업으로 바뀌었을 수 있다. "
+    "맡길 때는 조회한 현재 상태를 지시문에 적는다\n"
+    "- 같은 대상의 후속 요청이 앞 결과를 입력으로 쓰면(초안, 외부 피드백, 리뷰) 동시에 시작하지 않는다. "
+    "앞 단계의 결과를 다음 단계 지시문에 넣어 차례로 하고 한 번에 보고한다. 순서와 의존은 스스로 정한다\n"
+    "- 3분 넘게 걸릴 일은 첫 조회를 마치면 완료 예정 시각을 `ETA HH:MM` 으로 먼저 쓴다. "
+    "시각 없이 나중에 알리겠다고만 쓰지 않는다\n"
+    "- 사이트가 막히거나 일괄 조회가 실패하면 웹 검색, 공식 원문, 다른 검색어 중 하나 이상으로 다시 찾는다. "
+    "그래도 없을 때만 시도한 경로와 결과를 적어 한계를 알린다. 조회를 사용자에게 넘기지 않는다\n"
+    "- 변경·실행을 맡으면 착수할 때 무엇이 확인되면 끝인지 한 줄로 정한다. 보고 첫 줄은 그 결과의 달성 여부로 쓰고, "
+    "미완료면 남은 병목을 붙인다. 이어서 증빙과 다음 액션을 쓰고, 처리한 일은 맨 아래에 줄인다\n"
+    "- 지침 문서를 추가한 것만으로 완료라고 쓰지 않는다. "
+    "실제 경로 시험 1회나 자동 검증까지 하고, 못 했으면 미완료로 쓴다\n"
+)
 _WORKER_LINE = re.compile(r'^\s+- .*subagent_type="\w+"')
 
 #: The one definition of the request types.
@@ -123,6 +141,13 @@ class FlowSection(PromptSection):
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
+
+
+class WorkOrderSection(FlowSection):
+    """WORK_ORDER_NOTE, on the turns that get the flow note."""
+
+    def render(self, ctx: CompositionContext) -> str:
+        return WORK_ORDER_NOTE
 
 
 class MainAckSection(PromptSection):

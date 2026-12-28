@@ -6,6 +6,7 @@
 Runs after the answer is posted and never delays or blocks it. Findings go to
 <state dir>/answer-caveats.jsonl with the sentence; only codes and counts are printed.
 improvement_signals.py feeds the same findings to the improvement ranking.
+The printed text ends with the counts of turn_conduct.py.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import turn_conduct
 from guard_fire_tally import parse_time, read_jsonl
 
 from slack_cli_agent.core.timezones import KST
@@ -150,6 +152,7 @@ def digest_due(state: Path, now: float) -> bool:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--projects-dir", type=Path, default=turn_conduct.PROJECTS)
     parser.add_argument("--digest", action="store_true")
     args = parser.parse_args(argv)
     now = time.time()
@@ -157,6 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     record(args.state_dir, found)
     if not args.digest or digest_due(args.state_dir, now):
         print(summary(found, now))
+        print(turn_conduct.summary(turn_conduct.turns(args.state_dir, args.projects_dir, now - 7 * DAY), now))
     return 0
 
 
