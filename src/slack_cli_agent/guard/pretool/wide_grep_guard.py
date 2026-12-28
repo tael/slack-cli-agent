@@ -21,7 +21,8 @@ Behaviour
   less.
 - Commands passed to ``ssh`` run on another host and are not judged.
 - A subdirectory (``<state>/logs``), a single file, quoted text and heredoc
-  bodies written to a file pass.
+  bodies written to a file pass, as does a top-level ``find`` in the
+  session-record tree whose ``-name`` cannot match a transcript.
 
 Never fails the tool call on its own error.
 """
@@ -32,6 +33,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 from pathlib import Path
 
 try:
@@ -207,6 +209,43 @@ def _find_is_narrow(words: Sequence[str]) -> bool:
     return False
 
 
+def _exec_commands(words: Sequence[str]) -> tuple[list[str], list[list[str]]]:
+    """``find`` words split into its own predicates and each ``-exec`` command."""
+    own: list[str] = []
+    commands: list[list[str]] = []
+    inside = False
+    for word in words:
+        if word in ("-exec", "-execdir", "-ok", "-okdir"):
+            inside = True
+            commands.append([])
+        elif inside and word in (";", "+"):
+            inside = False
+        else:
+            (commands[-1] if inside else own).append(word)
+    return own, commands
+
+
+def _find_reads_no_transcript(words: Sequence[str], roots: Sequence[str | None], projects: str) -> bool:
+    """A top-level find whose names cannot match a transcript, grepping only
+    what it found: the same files as ``grep x DIR/*.plan.steps.json``."""
+    real = [os.path.realpath(r) for r in roots if r is not None]
+    if len(real) != len(roots) or any(r != projects and os.path.dirname(r) != projects for r in real):
+        return False
+    own, commands = _exec_commands(words)
+    if {"-o", "-or", "!", "-not", ","} & set(own):
+        return False
+    depths = [value for word, value in pairwise(own) if word == "-maxdepth"]
+    names = [value for word, value in pairwise(own) if word in ("-name", "-iname")]
+    if not depths or any(d not in ("0", "1") for d in depths):
+        return False
+    if not names or any(_may_name_transcripts(n.lower()) for n in names):
+        return False
+    return all(
+        os.path.basename(c[0]) in GREPS and not _recursive(c) and search_paths(c) == ["{}"]
+        for c in commands if c
+    )
+
+
 def expand_vars(word: str, known: Mapping[str, str]) -> str:
     """``$NAME`` and ``${NAME}`` replaced by values assigned earlier in the
     command, or HOME; unknown names stay as written."""
@@ -366,7 +405,8 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
             find_roots = [hookkit.resolve(r, segment.cwd) for r in _find_roots(words)]
             wide_find = any(
                 _is_wide(r, roots, projects) or _wide_glob_dir(r, projects) for r in find_roots)
-            if wide_find and _find_execs_grep(words) and not _find_is_narrow(words):
+            reads_transcripts = not (_find_is_narrow(words) or _find_reads_no_transcript(words, find_roots, projects))
+            if wide_find and _find_execs_grep(words) and reads_transcripts:
                 return True
             if any(r is not None and os.path.realpath(r) in find_tops for r in find_roots) \
                     and not _find_depth_capped(words):
