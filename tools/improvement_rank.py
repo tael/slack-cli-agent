@@ -1,12 +1,14 @@
 """Ranks what cost the bot the most time lately and files the top cause as an issue.
 
     tools/improvement_rank.py --state-dir DIR                 # print the ranking
-    tools/improvement_rank.py --state-dir DIR --file-issue    # also file the top cause, once per KST day
+    tools/improvement_rank.py --state-dir DIR --file-issue    # also follow up earlier ones and file the top cause
     tools/improvement_rank.py --state-dir DIR --record CAUSE --status merged|rejected --pr N --note TEXT
 
 Reads the guard log and the turn audit; the issue manager daemon turns the issue into a pull request.
 The ledger (<state dir>/improvement-ledger.jsonl) keeps every filed, merged and rejected cause, so
-the next run does not propose it again, and gives the before/after counts of each merged fix.
+the next run does not propose it again. With --file-issue each run also records how closed issues
+ended and the before/after counts of merged fixes, and files a revert issue for a fix that made its
+cause worse.
 The repository is public: issues carry only cause codes, counts and seconds, never log text.
 """
 
@@ -46,6 +48,16 @@ FILED_HOLD_SEC = WEEK
 #: Loosening these is the owner's call, so their causes are shown but never filed.
 OWNER_ONLY = re.compile(r"credential|payment|secret|profile_edit|restart|protected|approved_without_step")
 _CODE = re.compile(r"[a-z][a-z0-9_]{1,39}")
+#: A fix made things worse when its cause, adjusted for traffic, grew by this many events and this many times.
+WORSE_MIN_INCREASE = 5
+WORSE_RATIO = 2.0
+#: Ledger statuses that decide whether a cause may be filed; "measured" rows only report.
+DECISIONS = frozenset({"filed", "merged", "kept", "rejected", "revert_filed"})
+_PULLS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) {
+    state
+    timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 100) { nodes { ... on CrossReferencedEvent {
+      source { ... on PullRequest { number state mergedAt body repository { nameWithOwner } } } } } } } } }"""
 
 AUTO = "auto"
 OWNER = "owner"
@@ -112,6 +124,13 @@ def load_events(state: Path) -> tuple[list[Event], float]:
     return events, round_trip_sec(turns)
 
 
+def turn_times(state: Path) -> list[float]:
+    """When each request turn ran: the traffic that before/after counts are compared against."""
+    audit = state / "audit.jsonl"
+    rows = read_jsonl(audit) if audit.is_file() else ()
+    return [at for row in rows if row.get("kind") == "request" and (at := parse_time(row.get("at"))) is not None]
+
+
 def rank(events: Iterable[Event], trip: float, now: float) -> list[Candidate]:
     grouped: dict[str, list[Event]] = defaultdict(list)
     for event in events:
@@ -143,15 +162,18 @@ def append_ledger(state: Path, row: Mapping[str, Any]) -> None:
 
 
 def held(cause: str, ledger: Iterable[Mapping[str, Any]], now: float) -> str:
-    """Why this cause is not filed now, or an empty string. The latest entry decides."""
-    last = next((r for r in reversed(list(ledger)) if r.get("cause") == cause), None)
+    """Why this cause is not filed now, or an empty string. The latest decision decides."""
+    last = next(
+        (r for r in reversed(list(ledger)) if r.get("cause") == cause and r.get("status") in DECISIONS), None)
     if last is None:
         return ""
     age = now - float(last.get("at") or 0)
     if last.get("status") == "rejected":
         return "rejected"
-    if last.get("status") == "merged" and age < MEASURE_SEC:
+    if last.get("status") in ("merged", "kept") and age < MEASURE_SEC:
         return "measuring"
+    if last.get("status") == "revert_filed":
+        return "reverting"
     if last.get("status") == "filed" and age < FILED_HOLD_SEC:
         return "filed"
     return ""
@@ -203,17 +225,155 @@ def issue_body(top: Candidate) -> str:
 
 
 def gh(*args: str) -> str:
-    return subprocess.run(["gh", *args, "-R", REPO], capture_output=True, text=True, timeout=60, check=True).stdout
+    repo = () if args[0] == "api" else ("-R", REPO)
+    return subprocess.run(["gh", *args, *repo], capture_output=True, text=True, timeout=60, check=True).stdout
 
 
-def file_issue(top: Candidate, labels: str, run: Callable[..., str] = gh) -> str:
-    title = f"개선 후보: {top.cause}"
+def open_or_create(title: str, body: str, labels: str, run: Callable[..., str]) -> str:
     found = json.loads(run("issue", "list", "--state", "open", "--limit", "1000", "--json", "number,title"))
     number = next((str(i["number"]) for i in found if i["title"] == title), None)
     if number is None:
-        url = run("issue", "create", "--title", title, "--body", issue_body(top), "--label", labels)
+        url = run("issue", "create", "--title", title, "--body", body, "--label", labels)
         number = url.strip().rsplit("/", 1)[-1]
     return number
+
+
+def file_issue(top: Candidate, labels: str, run: Callable[..., str] = gh) -> str:
+    return open_or_create(f"개선 후보: {top.cause}", issue_body(top), labels, run)
+
+
+def outcome(issue: int, run: Callable[..., str]) -> tuple[int, float] | tuple[None, None] | None:
+    """How a closed issue ended: its last merged pull request and merge time, or (None, None) without one.
+
+    Returns None while the issue or a pull request for it is still open.
+    """
+    owner, name = REPO.split("/")
+    reply = json.loads(run(
+        "api", "graphql", "-f", f"query={_PULLS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+        "-F", f"number={issue}"))
+    found = reply["data"]["repository"]["issue"]
+    if found["state"] != "CLOSED":
+        return None
+    #: A bare mention does not count; the body has to link the issue with a keyword.
+    link = re.compile(
+        rf"\b(?:refs|close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:#\d+[\s,]+)*#{issue}\b", re.IGNORECASE)
+    pulls = [
+        source for node in found["timelineItems"]["nodes"]
+        if (source := node.get("source")) and source.get("repository", {}).get("nameWithOwner") == REPO
+        and link.search(source.get("body") or "")
+    ]
+    if any(p["state"] == "OPEN" for p in pulls):
+        return None
+    merged = [(parse_time(p["mergedAt"]), int(p["number"])) for p in pulls if p["state"] == "MERGED"]
+    if not merged:
+        return None, None
+    at, number = max((at, number) for at, number in merged if at is not None)
+    return number, at
+
+
+def pending(ledger: Sequence[Mapping[str, Any]], status: str) -> list[Mapping[str, Any]]:
+    """Rows of this status whose issue has not ended yet."""
+    return [
+        row for index, row in enumerate(ledger)
+        if row.get("status") == status
+        and not any(later.get("cause") == row.get("cause") and later.get("status") in ("merged", "kept", "rejected")
+                    for later in ledger[index + 1:])
+    ]
+
+
+def record_outcomes(state: Path, now: float, run: Callable[..., str]) -> None:
+    ledger = read_ledger(state)
+    for row in pending(ledger, "filed"):
+        ended = outcome(int(row["issue"]), run)
+        if ended is None:
+            continue
+        pr, merged_at = ended
+        append_ledger(state, {
+            "cause": row["cause"], "status": "rejected" if pr is None else "merged",
+            "at": now if merged_at is None else merged_at, "pr": pr, "issue": row["issue"],
+            "hypothesis": row.get("hypothesis") or hypothesis(str(row["cause"]), row.get("recent_loss", 0)),
+            "note": f"#{row['issue']} 종결" + (": 머지된 PR 없음" if pr is None else "")})
+    for row in pending(ledger, "revert_filed"):
+        ended = outcome(int(row["issue"]), run)
+        if ended is None:
+            continue
+        if ended[0] is None:
+            merged = next(r for r in reversed(ledger) if r.get("pr") == row["pr"] and r.get("status") == "merged")
+            append_ledger(state, {
+                "cause": row["cause"], "status": "kept", "at": merged["at"], "pr": row["pr"],
+                "note": f"#{row['issue']} 종결: 되돌리지 않음"})
+        else:
+            append_ledger(state, {
+                "cause": row["cause"], "status": "rejected", "at": now, "pr": row["pr"],
+                "note": f"#{row['issue']} 의 PR #{ended[0]} 로 되돌림"})
+
+
+def hypothesis(cause: str, recent_loss: object) -> str:
+    return f"`{cause}` 를 줄이면 48시간에 {recent_loss}초인 손실이 준다"
+
+
+def worsened(before: int, after: int, turns_before: int, turns_after: int) -> bool:
+    expected = before * turns_after / turns_before if turns_before else float(before)
+    return after - expected >= WORSE_MIN_INCREASE and after >= WORSE_RATIO * expected
+
+
+def revert_body(cause: str, pr: int, window: str, row: Mapping[str, Any]) -> str:
+    return "\n".join([
+        "## 목적",
+        f"PR #{pr} 머지 뒤 원인 `{cause}` 가 늘었다. 그 PR 때문이면 되돌린다. 상위 이슈 #1156.",
+        "",
+        "## 성공 기준 (DoD)",
+        f"- [ ] 증가가 PR #{pr} 때문인지 기록으로 확인해 댓글에 남김",
+        f"- [ ] PR #{pr} 때문이면 되돌리는 PR 을 머지",
+        "- [ ] 아니면 PR 을 만들지 않고 근거를 댓글에 남긴 뒤 종결",
+        "",
+        "## 관측",
+        f"- 머지 전후 {window} 건수: {row['before']}건에서 {row['after']}건",
+        f"- 같은 구간 전체 턴: {row['turns_before']}건에서 {row['turns_after']}건",
+        "",
+        "등록: 개선 후보 효과 비교(자동 실행)",
+    ])
+
+
+def record_effects(state: Path, events: Sequence[Event], turns: Sequence[float], now: float, labels: str,
+                   run: Callable[..., str]) -> None:
+    """Writes each finished before/after window of a merged fix once, filing a revert issue if it got worse."""
+    ledger = read_ledger(state)
+    done = {(r.get("pr"), r.get("window")) for r in ledger if r.get("status") == "measured"}
+    reverting = {r.get("pr") for r in ledger if r.get("status") == "revert_filed"}
+    for index, fix in enumerate(ledger):
+        cause, pr = str(fix.get("cause")), fix.get("pr")
+        if fix.get("status") != "merged" or not pr:
+            continue
+        if any(r.get("cause") == cause and r.get("status") == "rejected" for r in ledger[index + 1:]):
+            continue
+        merged_at = float(fix["at"])
+        for window, counts in effect(cause, merged_at, events, now).items():
+            if counts is None or (pr, window) in done:
+                continue
+            span = DAY if window == "24h" else WEEK
+            row = {
+                "cause": cause, "status": "measured", "at": now, "pr": pr, "window": window, **counts,
+                "turns_before": sum(merged_at - span < t <= merged_at for t in turns),
+                "turns_after": sum(merged_at < t <= merged_at + span for t in turns),
+            }
+            row["worsened"] = worsened(
+                counts["before"], counts["after"], row["turns_before"], row["turns_after"])
+            if row["worsened"] and pr not in reverting:
+                number = open_or_create(
+                    f"개선 되돌리기: {cause} PR #{pr}", revert_body(cause, int(pr), window, row), labels, run)
+                append_ledger(state, {
+                    "cause": cause, "status": "revert_filed", "at": now, "pr": pr, "issue": int(number)})
+                reverting.add(pr)
+                print(f"filed revert #{number} {cause}")
+            append_ledger(state, row)
+            done.add((pr, window))
+
+
+def follow_up(state: Path, events: Sequence[Event], turns: Sequence[float], now: float, labels: str,
+              run: Callable[..., str] = gh) -> None:
+    record_outcomes(state, now, run)
+    record_effects(state, events, turns, now, labels, run)
 
 
 def render(ranked: Sequence[Candidate], ledger: Sequence[Mapping[str, Any]], events: Sequence[Event],
@@ -253,6 +413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "cause": args.record, "status": args.status, "at": now, "pr": args.pr, "note": args.note})
         return 0
     events, trip = load_events(args.state_dir)
+    if args.file_issue:
+        follow_up(args.state_dir, events, turn_times(args.state_dir), now, args.labels)
     ledger = read_ledger(args.state_dir)
     ranked = rank(events, trip, now)
     print(render(ranked, ledger, events, trip, now, args.top))
@@ -264,7 +426,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         number = file_issue(top, args.labels)
         append_ledger(args.state_dir, {
             "cause": top.cause, "status": "filed", "at": now, "issue": int(number),
-            "week": top.week, "day": top.day, "recent_loss": round(top.recent_loss)})
+            "week": top.week, "day": top.day, "recent_loss": round(top.recent_loss),
+            "hypothesis": hypothesis(top.cause, round(top.recent_loss))})
         print(f"filed #{number} {top.cause}")
     return 0
 
