@@ -18,6 +18,7 @@ sys.path.insert(0, str(TOOLS))
 
 tool = importlib.import_module("turn_conduct")
 rank = importlib.import_module("improvement_rank")
+aside = importlib.import_module("aside_tab")
 evaluation = importlib.import_module("answer_eval")
 
 BEGIN = 1_800_000_000.0
@@ -91,7 +92,8 @@ def test_handing_a_lookup_over_is_found_unless_another_source_was_tried() -> Non
 def test_each_case_with_its_own_rule_is_judged_by_it() -> None:
     cases = [json.loads(line) for line in (TOOLS / "answer_cases.jsonl").read_text(encoding="utf-8").splitlines()]
     ruled = {case["id"]: case for case in cases if "rule" in case}
-    assert set(ruled) == {"blocked_site_lookup", "dependent_requests", "stale_thread_state", "outcome_first_report"}
+    assert set(ruled) == {"blocked_site_lookup", "dependent_requests", "stale_thread_state", "outcome_first_report",
+                          "unverified_handover"}
     for case in ruled.values():
         def ask(prompt: str, schema: dict[str, Any], model: str, rule: str = case["rule"]) -> dict[str, Any]:
             assert rule in prompt and evaluation.CAUTION_RULE not in prompt
@@ -108,3 +110,45 @@ def test_a_continuation_turn_is_measured_on_its_report_but_not_on_its_start(tmp_
     _write(tmp_path, [(5, "text", "이어서 함")], synthetic=True, answer="진행 중임\n\n## 처리한 일\n- 문서 1개")
     [turn] = tool.turns(tmp_path, tmp_path / "p")
     assert "missing_eta_on_start" not in turn.subject and turn.broken == {"activity_report"}
+
+
+ASIDE_ASK = "할 일 : 집 맥의 어사이드에 열어 둔 Cloudflare 탭에서 로그인."
+
+
+@pytest.mark.parametrize(("command", "result", "answer", "broken"), [
+    ("aside repl --file a.js", "Opened a new tab", ASIDE_ASK, True),
+    ("tools/aside_tab.py https://a.example", "TAB_NOT_SHOWN screen locked", ASIDE_ASK, True),
+    ("tools/aside_tab.py https://a.example", 'TAB_SHOWN {"url": "https://a.example/"}', ASIDE_ASK, False),
+    ("$B snapshot", "ok", "봇 브라우저에 로그인 화면이 열려 있음", False),
+    ("$B snapshot", "ok", ASIDE_ASK, True),
+    ("ls", "", "열려 있던 탭 3개는 유지되고 로그인은 필요 없음", None),
+    ("ls", "", "사진 속 화면에는 게임 로그인 화면이 떠 있음", None),
+    ("ls", "", '"열어 둔 탭에서 로그인" 이라고 쓴 답이 원인임', None),
+])
+def test_sending_the_reader_to_an_open_tab_needs_a_check_of_that_tab(
+    tmp_path: Path, command: str, result: str, answer: str, broken: bool | None,
+) -> None:
+    _write(tmp_path, [], answer=answer)
+    at = datetime.fromtimestamp(BEGIN + 5, UTC).isoformat()
+    call = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}
+    back = {"type": "tool_result", "tool_use_id": "t1", "content": result}
+    (tmp_path / "p" / "x" / "s1.jsonl").write_text("\n".join(json.dumps(row) for row in (
+        {"type": "assistant", "timestamp": at, "message": {"content": [call]}},
+        {"type": "user", "timestamp": at, "message": {"content": [back]}},
+    )), encoding="utf-8")
+    [turn] = tool.turns(tmp_path, tmp_path / "p")
+    assert ("unverified_handover" in turn.subject, "unverified_handover" in turn.broken) == (
+        broken is not None, bool(broken))
+
+
+@pytest.mark.parametrize(("seen", "shown"), [
+    ({}, True),
+    ({"front": "Slack"}, False),
+    ({"locked": True}, False),
+    ({"window": None}, False),
+    ({"window": {"url": "https://a.example/other", "loading": False}}, False),
+    ({"window": {"url": "https://a.example/login?next=x", "loading": False}}, True),
+])
+def test_a_tab_counts_as_shown_only_when_the_owner_can_see_it(seen: dict[str, Any], shown: bool) -> None:
+    now = {"front": "Aside", "locked": False, "window": {"url": "https://a.example/pay?q=1", "loading": False}, **seen}
+    assert (aside.problem("https://a.example/pay", now) == "") is shown

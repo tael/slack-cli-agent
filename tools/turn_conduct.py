@@ -5,10 +5,11 @@
     missing_eta_on_start  a turn of LONG_SEC or more whose texts of the first START_SEC gave no finish time
     stale_start           repository work begun without looking at the remote state first
     activity_report       a long turn whose answer puts the list of things done first
+    unverified_handover   an answer that sends the reader to a browser tab left open, with no check that it is open
     handed_over           a posted answer that leaves a lookup to the reader and names no other source tried
 
 Only measures: nothing here delays or blocks a turn. The output holds counts, never message text.
-A turn whose transcript is gone is left out of missing_eta_on_start and stale_start and counted as unmeasured.
+A turn whose transcript is gone is left out of the rules that need it and counted as unmeasured.
 """
 
 from __future__ import annotations
@@ -20,11 +21,12 @@ import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from aside_tab import SHOWN
 from guard_fire_tally import parse_time, read_jsonl
 
 from slack_cli_agent.core.timezones import KST
@@ -57,6 +59,15 @@ _FAILED = re.compile(r"차단|막[혀힘]|거부|(?:확인|조회|접속)(?:은|
 _TRIED = re.compile(
     r"\b40[34]\b[^\n]*,[^\n]*(?:\b40[34]\b|없음)"
     r"|시도|다른 (?:경로|출처|검색어)|(?:검색|공고 원문|캐시)(?:으로|로|에서)?도")
+#: Quoted words are someone else's, and a line about a tab the reader opened asks for a reload.
+_QUOTED = re.compile(r"[\"“「][^\"”」\n]*[\"”」]|`[^`\n]*`|^\s*(?:>|&gt;).*", re.MULTILINE)
+_LEFT_OPEN = re.compile(r"(?:열어|띄워) ?(?:둔|뒀|두었|놓은|놨|놓았)|열려 ?있(?:고|음|으니|어|습니다)")
+_BROWSER = re.compile(r"탭|창|화면|브라우저|어사이드|플레이라이트|크롬|Aside", re.IGNORECASE)
+_ASKED_ACT = re.compile(r"로그인|입력|누르|눌러|클릭|승인|인증|결제|등록|선택")
+_ASIDE = re.compile(r"어사이드|\bAside\b", re.IGNORECASE)
+_SHOWN = re.compile(rf"^{SHOWN} \{{", re.MULTILINE)
+#: The bot's own browser keeps its tabs, so reading the page or sharing it by link is the check there.
+_BOT_BROWSER = re.compile(r"(?:\$B|browser\.mjs\"?) (?:handover|snapshot|screenshot|status)\b")
 _ACTIVITY_HEADING = re.compile(r"^\W*(?:처리한|수행한|진행한|한) (?:일|작업|내용)")
 _HEADING = re.compile(r"^(?:#{1,4} |\*\*[^*\n]+\*\*\s*$).*", re.MULTILINE)
 _NOTICE = re.compile(r"^\s*\[FROM: sca-bridge\]")
@@ -80,13 +91,19 @@ class Step:
     kind: str
     text: str
     worker: str = ""
+    #: Which browser check the result holds: "aside", "bot" or none.
+    checked: str = ""
 
 
 def steps(path: Path) -> list[Step]:
     """The main agent's texts and tool calls of one transcript, in order."""
-    found = []
+    found: list[Step] = []
+    calls: dict[str, int] = {}
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
+            #: Results are long, so only the ones a browser check can be in are parsed.
+            if '"tool_result"' in line and (SHOWN in line or any(call in line for call in calls)):
+                note_check(line, found, calls)
             if '"assistant"' not in line:
                 continue
             try:
@@ -103,8 +120,44 @@ def steps(path: Path) -> list[Step]:
                     given = block.get("input") or {}
                     text = str(given.get("command") or given.get("prompt") or "")
                     worker = str(given.get("subagent_type") or "")
+                    if _BOT_BROWSER.search(text) or "aside_tab" in text or worker:
+                        calls[str(block.get("id"))] = len(found)
                     found.append(Step(at, str(block.get("name")), text, worker))
     return found
+
+
+def note_check(line: str, found: list[Step], calls: Mapping[str, int]) -> None:
+    """Marks the calls whose results in this transcript line show a page open."""
+    try:
+        content = json.loads(line)["message"]["content"]
+    except (ValueError, KeyError, TypeError):
+        return
+    for block in content if isinstance(content, list) else ():
+        at = calls.get(str(block.get("tool_use_id")))
+        if at is None or block.get("is_error"):
+            continue
+        given = block.get("content")
+        text = given if isinstance(given, str) else "\n".join(str(part.get("text") or "") for part in given or ())
+        if _SHOWN.search(text):
+            found[at] = replace(found[at], checked="aside")
+        elif _BOT_BROWSER.search(found[at].text):
+            found[at] = replace(found[at], checked="bot")
+
+
+def left_open(answer: str) -> str:
+    """The first sentence that sends the reader to a tab the bot left open."""
+    for sentence in re.split(r"\n|(?<=[.!?])\s+", _QUOTED.sub("", answer)):
+        if all(p.search(sentence) for p in (_LEFT_OPEN, _BROWSER, _ASKED_ACT)) and "새로고침" not in sentence:
+            return sentence
+    return ""
+
+
+def unverified_handover(answer: str, session: Sequence[Step], begin: float, end: float) -> bool | None:
+    """Whether the turn checked no such tab; None when the answer sends the reader to none."""
+    if not (sentence := left_open(answer)):
+        return None
+    checks = {step.checked for step in session if begin <= step.at <= end}
+    return "aside" not in checks and ("bot" not in checks or bool(_ASIDE.search(sentence)))
 
 
 def gives_eta(text: str) -> bool:
@@ -159,11 +212,15 @@ def judge(row: Mapping[str, Any], session: Sequence[Step] | None) -> Turn:
             early = [s.text for s in session if s.kind == "text" and begin <= s.at <= begin + START_SEC]
             if not any(map(gives_eta, early)):
                 broken.add("missing_eta_on_start")
-        stale = stale_start(session, begin, at)
-        if stale is not None:
-            subject.add("stale_start")
-            if stale:
-                broken.add("stale_start")
+        answer = str(row.get("answer") or "")
+        for code, verdict in (
+            ("stale_start", stale_start(session, begin, at)),
+            ("unverified_handover", unverified_handover(answer, session, begin, at)),
+        ):
+            if verdict is not None:
+                subject.add(code)
+                if verdict:
+                    broken.add(code)
     requester = "bot" if row.get("from_bot") or row.get("via_app") else "person"
     return Turn(
         at, str(row.get("channel")), requester, long, session is not None, frozenset(broken), frozenset(subject))
@@ -188,7 +245,7 @@ def turns(state: Path, projects: Path, since: float = 0) -> list[Turn]:
     return sorted(found, key=lambda turn: turn.at)
 
 
-CODES = ("missing_eta_on_start", "stale_start", "activity_report", "handed_over")
+CODES = ("missing_eta_on_start", "stale_start", "activity_report", "unverified_handover", "handed_over")
 
 
 def rate(found: Iterable[Turn], code: str) -> str:

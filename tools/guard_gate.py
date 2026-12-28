@@ -33,7 +33,7 @@ CANDIDATE_LOCKED = frozenset({
     "tools/improvement_rank.py", "tests/unit/test_improvement_rank.py", "tools/guard_fire_tally.py",
     "tools/criteria-eval.py", "tools/improvement_signals.py", "tests/integration/test_fixed_eval.py", "tools/checks.sh",
     "tools/answer_caveats.py", "tools/answer_eval.py", "tools/answer_cases.jsonl", "tests/unit/test_answer_caveats.py",
-    "tools/turn_conduct.py", "tests/unit/test_turn_conduct.py",
+    "tools/turn_conduct.py", "tools/aside_tab.py", "tests/unit/test_turn_conduct.py",
     "src/slack_cli_agent/guard/payment_config.py",
     "src/slack_cli_agent/guard/pretool/dispatch.py",
     "src/slack_cli_agent/guard/pretool/credential_read_guard.py",
