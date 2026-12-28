@@ -120,6 +120,7 @@ class GuardDeny:
     reason: str
     time: str
     input_summary: str = ""
+    rule_id: str = ""
 
 
 class GuardDenyNotifier:
@@ -225,6 +226,7 @@ class GuardDenyNotifier:
             others = int(guard.get("count", 0)) - top_count
             if top_count and others > 0:
                 body += f"\n이 사유 {top_count}건 · 그 외 사유 {others}건"
+                body += _rule_counts(guard)
             blocks.append({"type": "section", "text": _mrkdwn(body)})
         if len(ranked) > MAX_GUARDS_SHOWN:
             rest = sum(int(g.get("count", 0)) for _, g in ranked[MAX_GUARDS_SHOWN:])
@@ -252,7 +254,7 @@ def _add(tally: dict[str, Any], deny: GuardDeny) -> None:
     guard = tally.setdefault("guards", {}).setdefault(
         deny.guard, {"count": 0, "errors": 0, "sessions": []},
     )
-    _add_reason(guard, deny.reason)
+    _add_reason(guard, deny.reason, deny.rule_id)
     guard["count"] += 1
     if deny.decision == "error":
         guard["errors"] += 1
@@ -260,19 +262,22 @@ def _add(tally: dict[str, Any], deny: GuardDeny) -> None:
         guard["sessions"].append(deny.session)
 
 
-def _reason_key(reason: str) -> str:
+def _reason_key(reason: str, rule_id: str = "") -> str:
+    """The rule id when the guard logged one, so a reworded reason stays one entry."""
+    if rule_id:
+        return f"rule:{rule_id}"
     return hashlib.sha256(_NUMBER.sub("0", reason).encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def _add_reason(guard: dict[str, Any], reason: str) -> None:
+def _add_reason(guard: dict[str, Any], reason: str, rule_id: str = "") -> None:
     reasons: dict[str, Any] = guard.setdefault("reasons", {})
     # The older state format holds only the first reason, as a string.
     legacy = str(guard.pop("reason", ""))
     if legacy:
         reasons[_reason_key(legacy)] = {"count": 1, "text": legacy}
-    if not reason:
+    if not reason and not rule_id:
         return
-    key = _reason_key(reason)
+    key = _reason_key(reason, rule_id)
     if key in reasons:
         reasons[key]["count"] += 1
     elif len(reasons) < MAX_REASONS_KEPT:
@@ -286,6 +291,18 @@ def _top_reason(guard: Mapping[str, Any]) -> tuple[str, int]:
         return str(guard.get("reason", "")), 0
     top = max(reasons.values(), key=lambda r: int(r["count"]))
     return str(top["text"]), int(top["count"])
+
+
+def _rule_counts(guard: Mapping[str, Any]) -> str:
+    """A line with the count of each logged rule id, or "" when none was logged."""
+    counts = {
+        key.removeprefix("rule:"): int(entry["count"])
+        for key, entry in guard.get("reasons", {}).items() if key.startswith("rule:")
+    }
+    if not counts:
+        return ""
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return "\n규칙별 : " + " · ".join(f"{_escape(redact_outbound(rule))} {count}건" for rule, count in ranked)
 
 
 def _escape(text: str) -> str:
@@ -321,4 +338,5 @@ def _parse(line: bytes) -> GuardDeny | None:
         reason=str(rec.get("reason") or ""),
         time=str(rec.get("time") or ""),
         input_summary=str(rec.get("input_summary") or ""),
+        rule_id=str(rec.get("rule_id") or ""),
     )

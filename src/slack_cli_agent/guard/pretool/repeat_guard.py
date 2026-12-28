@@ -228,7 +228,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     verdict, run = decide(call.data, call)
     if verdict != "deny":
         return None
-    return hookkit.GuardResult(deny=REASON.format(run=run))
+    return hookkit.GuardResult(deny=REASON.format(run=run), rule_id="repeated_call")
 
 
 def main(argv: list[str]) -> int:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 import os
@@ -35,6 +36,18 @@ EXPECTED_ORDER = [
 BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[7:13])
 
 RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "launchctl kickstart -k gui/501/x"}}
+
+
+def test_every_deny_carries_a_rule_id() -> None:
+    missing = []
+    for path in sorted((SRC_ROOT / "slack_cli_agent" / "guard").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not ast.unparse(node.func).endswith("GuardResult"):
+                continue
+            names = {keyword.arg for keyword in node.keywords}
+            if "deny" in names and "rule_id" not in names:
+                missing.append(f"{path.name}:{node.lineno}")
+    assert missing == []
 
 
 class TestSettings:

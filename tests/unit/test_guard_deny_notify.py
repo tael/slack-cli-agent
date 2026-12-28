@@ -57,7 +57,7 @@ def _all(blocks: list[dict]) -> str:
 
 def _line(
     decision: str = "deny", *, session: str = "s1", guard: str = "g1", reason: str = "막힘",
-    input_summary: str | None = None,
+    input_summary: str | None = None, rule_id: str = "",
 ) -> str:
     rec = {
         "time": "2026-12-08T10:00:00+0900", "session": session, "guard": guard,
@@ -65,6 +65,8 @@ def _line(
     }
     if input_summary is not None:
         rec["input_summary"] = input_summary
+    if rule_id:
+        rec["rule_id"] = rule_id
     return json.dumps(rec, ensure_ascii=False) + "\n"
 
 
@@ -379,6 +381,22 @@ def test_summary_shows_the_most_frequent_reason_with_counts(tmp_path: Path) -> N
     shown = _summary_of(tmp_path, "토큰 상한 120000", "경과 시간 61초", "경과 시간 75초", "경과 시간 90초")
     assert "경과 시간 61초" in shown and "토큰 상한" not in shown
     assert "이 사유 3건 · 그 외 사유 1건" in shown
+
+
+def test_reasons_are_counted_by_rule_id_even_when_the_wording_changes(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    _append(
+        log,
+        *[_line(reason="CI 옛 안내", rule_id="ci_wait")] * 2,
+        *[_line(reason="CI 새 안내", rule_id="ci_wait")] * 3,
+        _line(reason="루프 안내", rule_id="wait_loop"),
+    )
+    notifier.tick()
+    clock.t = _rejection_ts(9, 9)
+    notifier.tick()
+    shown = _all(post.blocks[0])
+    assert "이 사유 5건 · 그 외 사유 1건" in shown
+    assert "규칙별 : ci_wait 5건 · wait_loop 1건" in shown
 
 
 def test_reasons_differing_only_in_numbers_are_one(tmp_path: Path) -> None:

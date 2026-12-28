@@ -70,7 +70,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     return hookkit.GuardResult(deny=(
         f"{hit['host']} 는 이 브라우저로 열지 않는다. {hit.get('use', '지정된 다른 수단')} 로 처리한다.{why} "
         "로그인 화면을 블로커로 보고하지 않고 지정 수단으로 바로 전환한다."
-    ))
+    ), rule_id="routed_host")
 
 
 def main() -> int:

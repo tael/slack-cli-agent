@@ -281,3 +281,25 @@ class TestSleepPollGuard:
     def test_script_that_does_not_hold_the_turn_passes(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
+
+    @pytest.mark.parametrize(("command", "rule"), [
+        ("gh pr checks 3 --watch", "ci_wait"),
+        ("sleep 25; date; gh pr checks 3", "ci_wait"),
+        ("for i in 1 2 3 4 5 6 7; do gh pr checks 3 && break; sleep 8; done", "ci_wait"),
+        ("(npm ci >o 2>&1 &); while pgrep -f 'npm ci' >/dev/null; do sleep 1; done; npm test", "wait_loop"),
+        ("for i in 1 2 3 4 5 6; do grep -l quick d.json && break; sleep 8; done", "wait_loop"),
+        ("sleep 60", "long_sleep"),
+    ])
+    def test_a_deny_logs_the_rule_id(self, tmp_path: Path, command: str, rule: str) -> None:
+        run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command), {"SCA_STATE_DIR": str(tmp_path)})
+        line = json.loads((tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8").strip())
+        assert line["rule_id"] == rule
+
+    @pytest.mark.parametrize("command", [
+        "npm ci && npm test",
+        "npm ci > o 2>&1 & p=$!; git status; wait $p && npm test",
+        'node browser.mjs wait --text "완료" --timeout 30000',
+    ])
+    def test_the_alternatives_named_in_the_loop_reason_pass(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None

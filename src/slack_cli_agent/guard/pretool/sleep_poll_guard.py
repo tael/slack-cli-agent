@@ -51,6 +51,8 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "sleep_poll_guard"
+#: One rule id for every CI wait, whichever pattern matched.
+CI_WAIT = "ci_wait"
 
 SHELL_WAIT_LOOP = re.compile(r"\b(while|until)\b[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
 SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
@@ -115,10 +117,21 @@ CI_QUERY_NEXT = re.compile(
 BACKGROUND_SUBSHELL = re.compile(r"\([^()]*\)[^;&|\n]*&(?!&)")
 PY_LONG_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
 
+#: Each command named here passes this guard; the unit tests run them through it.
+WAIT_ALTERNATIVES = (
+    "직접 띄운 설치·빌드(npm ci 등)는 & 와 pgrep 루프로 기다리지 않고 포그라운드로 이어서 실행한다"
+    "(npm ci && npm test). 그동안 다른 명령을 함께 돌리려면 같은 셸에서 "
+    "npm ci > 로그 2>&1 & p=$!; 다른 명령; wait $p && npm test 로 쓴다. "
+    "화면에 데이터가 나오기를 기다릴 때는 browser 스킬의 wait --text, wait --selector 를 한 번 부른다. "
+    "파일이나 서버 데이터는 지금 상태를 한 번만 조회하고 다른 일을 먼저 한다. "
+    "턴보다 오래 걸리면 메인은 요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)에 대기와 다음 단계를 함께 넣고 "
+    "답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "하위 에이전트는 현재 상태와 남은 단계를 반환에 적고 끝낸다."
+)
+
 REASON = (
     "[대기 루프 차단] 턴 안에서 sleep 루프로 다른 작업이 끝나기를 기다리는 명령은 막는다. "
-    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 지금 상태를 한 번만 조회해 답에 쓰고, "
-    "끝난 뒤 확인할 일은 답 끝에 WATCH 로 넘긴다. 정말 오래 돌릴 작업이면 run_in_background 로 띄운다."
+    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. " + WAIT_ALTERNATIVES
 )
 
 LONG_SLEEP_REASON = (
@@ -133,6 +146,7 @@ CI_WATCH_REASON = (
     "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch, sleep 루프나 sleep 뒤 CI 조회로 "
     "CI 가 끝나기를 기다리지 않는다. 기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
     "gh pr merge <번호> --auto 에 지시된 머지 방식 옵션을 붙여 자동 머지를 걸고 바로 돌아온다. "
+    "자동 머지를 이미 걸었으면 CI 를 기다리지 않고 다음 일을 한다. "
     "필수 검사가 없는 저장소는 --auto 가 검사 전에 머지할 수 있으므로 쓰지 않는다. 그 저장소는 메인이 "
     "요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)에 "
     "sleep 20; gh pr checks <번호> -R <저장소> --watch --fail-fast && gh pr merge <번호> -R <저장소> <머지 방식> "
@@ -316,11 +330,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     command = str(tool_input.get("command", ""))
     if is_ci_watch(command) or is_ci_sleep(command):
-        return hookkit.GuardResult(deny=CI_WATCH_REASON)
+        return hookkit.GuardResult(deny=CI_WATCH_REASON, rule_id=CI_WAIT)
     if is_sleep_poll(command):
-        return hookkit.GuardResult(deny=CI_WATCH_REASON if queries_ci(command) else REASON)
+        if queries_ci(command):
+            return hookkit.GuardResult(deny=CI_WATCH_REASON, rule_id=CI_WAIT)
+        return hookkit.GuardResult(deny=REASON, rule_id="wait_loop")
     if is_long_sleep(command):
-        return hookkit.GuardResult(deny=LONG_SLEEP_REASON)
+        return hookkit.GuardResult(deny=LONG_SLEEP_REASON, rule_id="long_sleep")
     return None
 
 
