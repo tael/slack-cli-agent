@@ -191,7 +191,7 @@ class RequestPipeline:
         ))
         self._greeting = GreetingStage(core, policy.greeting, facts.default_workdir, seams, GreetingShared(
             basis=self._basis, outcomes=self._outcomes, reply=self._reply, publisher=self._publish,
-            recorder=self._recorder, replies=greeting_replies, awaiting=delivery.awaiting,
+            recorder=self._recorder, replies=greeting_replies, awaiting=delivery.awaiting, chat=policy.chat,
         ))
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:

@@ -46,7 +46,7 @@ from ...slack.upload_outbox import UploadOutbox
 from .. import pipeline_deps as deps
 from ..auto_resume import build_auto_resume
 from ..fast_ack_wiring import ack_claims_for
-from ..greeting_wiring import greeting_call_for
+from ..greeting_wiring import chat_call_for, greeting_call_for
 from ..pipeline import RequestPipeline
 from ..thread_ledger import ThreadLedger
 
@@ -138,7 +138,7 @@ class PipelineWiring:
                     transcriber=Transcriber(),
                 ),
                 policy=deps.TurnPolicy(
-                    greeting=greeting_call_for(app),
+                    greeting=greeting_call_for(app), chat=chat_call_for(app),
                     tool_policy=app.tool_policy(),
                     # Picks the MCP servers to attach from the request kind; empty attaches all.
                     mcp_routing=app._settings.mcp_routing, turn_routing=app._settings.turn_routing,
