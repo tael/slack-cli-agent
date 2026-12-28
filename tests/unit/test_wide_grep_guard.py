@@ -17,6 +17,9 @@ def _bash(command: str, state_dir: Path, **extra: Any) -> tuple[dict[str, Any], 
                      "TMPDIR": str(state_dir / "tmp")}
 
 
+PROJECT_FIND = "find ~/.claude/projects/-Users-Shared-bot-work"
+
+
 @pytest.fixture
 def state_dir(tmp_path: Path) -> Path:
     path = tmp_path / ".bot"
@@ -49,6 +52,14 @@ def state_dir(tmp_path: Path) -> Path:
     "find -L ~/.claude/projects -name '*.jsonl' -exec grep -l x {{}} +",
     "find ~/.claude/projects -exec env grep -l x {{}} +",
     "find ~/.claude/projects -exec sh -c 'grep -l x \"$@\"' sh {{}} +",
+    "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 -name '*.jsonl' -exec grep -l x {{}} +",
+    "find ~/.claude/projects/-Users-Shared-bot-work -name '*.json' -exec grep -l x {{}} +",
+    "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 -name '*.json' -o -type f -exec grep -l x {{}} +",
+    "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 ! -name '*.json' -exec grep -l x {{}} +",
+    PROJECT_FIND + " -maxdepth 1 -name '*.json' -exec grep -l x {{}} ~/.claude/projects/*/*.jsonl \\;",
+    "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 -name '*.json' -exec grep -rl x {{}} +",
+    PROJECT_FIND + " -maxdepth 1 -name '*.json' -exec sh -c 'grep -l x *.jsonl' {{}} \\;",
+    "find ~ -maxdepth 1 -name '*.json' -exec grep -l x {{}} +",
     "grep -efoo ~/.claude/projects/*/*.jsonl",
     "grep -ilfpatterns ~/.claude/projects/*/*.jsonl",
     "grep -rl x /tmp /private/tmp 2>/dev/null",
@@ -78,6 +89,7 @@ def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path
     "cd ~/.claude/projects/-Users-Shared-bot-work; grep -l x b7930e68*.jsonl e3d5333b*.jsonl",
     "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 -type f -name 'audit.jsonl' -exec grep -l x {{}} +",
     "find ~/.claude/projects -maxdepth 0 -exec grep -l x {{}} +",
+    PROJECT_FIND + " -maxdepth 1 -name '*.plan.steps.json' -mtime -1 -exec grep -lE 'x|y' {{}} \\;",
     "grep -e x -A 2 {state}/audit.jsonl",
     "rg x ~/.claude/projects/-Users-Shared-bot-work/abc.jsonl",
     "grep -r x src tests",
