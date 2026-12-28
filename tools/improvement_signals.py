@@ -3,6 +3,8 @@
     skill_unused     a skill's script run in a session that had not opened the skill
     tool_error       tool calls in session transcripts that failed without doing anything
     user_correction  owner messages that correct the bot, labelled by tools/criteria-eval.py
+    missing_eta_on_start, stale_start, activity_report, handed_over
+                     working rules a turn broke (turn_conduct.py)
     answer_caveat    unfounded cautions in posted answers (answer_caveats.py) and failed answer_eval.py runs
 
 Events carry cause codes and times only; no transcript or message text leaves this module.
@@ -20,6 +22,7 @@ from typing import Any
 
 from answer_caveats import posted_findings
 from guard_fire_tally import parse_time, read_jsonl
+from turn_conduct import turns
 
 from slack_cli_agent.guard.hookkit import strip_heredocs
 
@@ -159,6 +162,11 @@ def caveat_events(state: Path, since: float) -> list[Event]:
         *(Event(f"answer_caveat/{f.code}", f.at, None) for f in posted_findings(state, since)),
         *(Event("answer_caveat/eval_failed", float(r["at"]), None) for r in failed),
     ]
+
+
+def conduct_events(state: Path, projects: Path, since: float) -> list[Event]:
+    """One event per working rule a posted turn broke."""
+    return [Event(f"{code}/turn", turn.at, None) for turn in turns(state, projects, since) for code in turn.broken]
 
 
 def label_corrections(state: Path, since: float) -> int:
