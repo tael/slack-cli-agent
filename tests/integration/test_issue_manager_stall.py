@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -87,6 +88,26 @@ def test_an_issue_a_bot_turn_left_claimed_is_taken_over_without_a_stall(
     issue.pass_minutes(31)
     world.now += 31 * 60
     close_on_exit(world, issue)
+    manager.round()
+    assert world.runs() == 1 and issue.state == "closed"
+    assert stall_marks(issue) == [] and len(repo.issues) == 1
+
+
+def test_a_lease_that_runs_out_during_a_round_is_taken_over_in_the_next_without_a_stall(
+    manager: im.Manager, repo: FakeRepo, world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issue = held_elsewhere(repo, 1, idle=29)
+    close_on_exit(world, issue)
+    take_over = manager._take_over
+
+    def then_expire(*args: Any) -> Any:
+        taken = take_over(*args)
+        issue.pass_minutes(2)
+        return taken
+
+    monkeypatch.setattr(manager, "_take_over", then_expire)
+    manager.round()
+    assert world.runs() == 0 and holds(issue) == "im-other"
     manager.round()
     assert world.runs() == 1 and issue.state == "closed"
     assert stall_marks(issue) == [] and len(repo.issues) == 1
