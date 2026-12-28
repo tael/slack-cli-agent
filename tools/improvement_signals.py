@@ -3,7 +3,7 @@
     skill_unused     a skill's script run in a session that had not opened the skill
     tool_error       tool calls in session transcripts that failed without doing anything
     user_correction  owner messages that correct the bot, labelled by tools/criteria-eval.py
-    missing_eta_on_start, stale_start, activity_report, handed_over
+    missing_eta_on_start, stale_start, activity_report, unverified_handover, handed_over
                      working rules a turn broke (turn_conduct.py)
     answer_caveat    unfounded cautions in posted answers (answer_caveats.py) and failed answer_eval.py runs
 
