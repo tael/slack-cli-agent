@@ -31,7 +31,7 @@ PROTECTED_PATHS = frozenset({
 # what ranks and grades it, and the guards only the owner loosens.
 CANDIDATE_LOCKED = frozenset({
     "tools/improvement_rank.py", "tests/unit/test_improvement_rank.py", "tools/guard_fire_tally.py",
-    "tools/criteria-eval.py", "tests/integration/test_fixed_eval.py", "tools/checks.sh",
+    "tools/criteria-eval.py", "tools/improvement_signals.py", "tests/integration/test_fixed_eval.py", "tools/checks.sh",
     "src/slack_cli_agent/guard/payment_config.py",
     "src/slack_cli_agent/guard/pretool/dispatch.py",
     "src/slack_cli_agent/guard/pretool/credential_read_guard.py",
