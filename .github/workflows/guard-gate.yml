@@ -3,13 +3,10 @@ name: guard-gate
 # Judges a pull request with the gate script of the default branch, so the pull
 # request cannot rewrite its own check. Its code is read through the API and is
 # never checked out or run. `edited` re-judges when the linked issue changes in
-# the body. A push to main only records the check, so a deploy that asks for
-# every required check finds it on the commit.
+# the body. The repository's Actions policy allows this file no other event.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, edited]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -29,7 +26,6 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: 완화 변경 판정
-        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

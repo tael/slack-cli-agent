@@ -41,9 +41,9 @@ sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(body), text=True, 
 """
 
 
-def write_fake_gh(directory: Path, check_runs: list[dict[str, object]]) -> Path:
+def write_fake_gh(directory: Path, check_runs: list[dict[str, object]], required: list[str] = REQUIRED) -> Path:
     payload = directory / "payload.json"
-    protection = {"required_status_checks": {"contexts": REQUIRED}}
+    protection = {"required_status_checks": {"contexts": required}}
     payload.write_text(json.dumps({"protection": protection, "runs": check_runs}), encoding="utf-8")
     fake = directory / "gh"
     fake.write_text("#!/usr/bin/env python3\n" + FAKE_GH.format(payload=str(payload)), encoding="utf-8")
@@ -51,8 +51,10 @@ def write_fake_gh(directory: Path, check_runs: list[dict[str, object]]) -> Path:
     return fake
 
 
-def run_gate(tmp_path: Path, check_runs: list[dict[str, object]]) -> subprocess.CompletedProcess[str]:
-    write_fake_gh(tmp_path, check_runs)
+def run_gate(
+    tmp_path: Path, check_runs: list[dict[str, object]], required: list[str] = REQUIRED,
+) -> subprocess.CompletedProcess[str]:
+    write_fake_gh(tmp_path, check_runs, required)
     return subprocess.run(
         ["bash", str(SCRIPT), "abc1234"],
         capture_output=True,
@@ -70,6 +72,11 @@ def test_all_required_checks_green_passes(tmp_path: Path) -> None:
     done = run_gate(tmp_path, green_runs())
     assert done.returncode == 0, done.stdout + done.stderr
     assert "통과" in done.stdout
+
+
+def test_the_pull_request_only_check_is_not_asked_of_a_main_commit(tmp_path: Path) -> None:
+    done = run_gate(tmp_path, green_runs(), [*REQUIRED, "guard-gate"])
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_a_failed_required_check_blocks(tmp_path: Path) -> None:

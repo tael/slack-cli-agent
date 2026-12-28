@@ -4,7 +4,8 @@
 #     tools/require_checks.sh <commit>
 #
 # The required list comes from the branch protection rather than a copy here,
-# so adding a check to protection also gates the deploy.
+# so adding a check to protection also gates the deploy. guard-gate is the one
+# exception: it judges a pull request and never runs on a commit of main.
 set -uo pipefail
 
 say() { printf '[checks] %s\n' "$*"; }
@@ -17,6 +18,7 @@ command -v gh >/dev/null 2>&1 || die "gh 를 찾지 못했다. 필수 체크를 
 required="$(gh api "repos/{owner}/{repo}/branches/main/protection" \
   -q '.required_status_checks.contexts[]')" \
   || die "main 보호 설정의 필수 체크 목록을 읽지 못했다"
+required="$(printf '%s\n' "$required" | grep -vx 'guard-gate')"
 [ -n "$required" ] || die "필수 체크 목록이 비어 있다. main 보호 설정을 확인한다"
 
 # Other workflows add check runs to the same commit without limit, so an
