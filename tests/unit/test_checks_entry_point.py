@@ -88,6 +88,8 @@ def _env(bindir: Path, log: Path) -> dict[str, str]:
     }
     env["PATH"] = f"{bindir}:{SYSTEM_PATH}"
     env["UV_CALL_LOG"] = str(log)
+    # A shallow CI checkout has no origin/main for the eval subcommand to read.
+    env["EVAL_BASE"] = "HEAD"
     env.pop("UV_PROJECT_ENVIRONMENT", None)
     return env
 
@@ -397,6 +399,11 @@ def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+def _without_temp_dirs(calls: list[str]) -> list[str]:
+    """eval runs its evaluator from a fresh temporary directory on every call."""
+    return sorted(re.sub(r"\S+/(?=fixed_eval\.py)", "", call) for call in calls)
+
+
 @pytest.mark.slow
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
     commands = _checks_commands()
@@ -407,7 +414,7 @@ def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) ->
         done = _run(["bash", "-c", command], cwd=REPO_ROOT, env=_env(bindir, log))
         assert done.returncode == 0, done.stdout + done.stderr
     expected = [call for command in commands for call in _direct(tmp_path, *command.split()[1:])]
-    assert sorted(_calls(log)) == sorted(expected)
+    assert _without_temp_dirs(_calls(log)) == _without_temp_dirs(expected)
 
 
 def test_ci_has_no_check_command_of_its_own() -> None:

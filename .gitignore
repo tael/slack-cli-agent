@@ -16,6 +16,7 @@ persona/
 *.jsonl
 !tests/corpus/**/*.jsonl
 !tests/fixtures/**/*.jsonl
+!tools/fixed_tasks.jsonl
 *.pid
 *.log
 

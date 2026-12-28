@@ -2,7 +2,6 @@
   "unreachable": [
     "docs/agy-실측.md",
     "docs/browser-합성클릭-입력전달.md",
-    "docs/guard-gate.md",
     "docs/instruction-budget.md",
     "docs/keypad-pin.md",
     "docs/measurements/sca-38x3-cache-read.md",

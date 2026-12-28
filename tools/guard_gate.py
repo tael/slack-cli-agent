@@ -1,4 +1,7 @@
-"""Warns about a pull request that weakens the finish review, without failing it.
+"""Warns about a pull request that weakens the finish review.
+
+A pull request for an improvement candidate issue fails instead, and so does it
+when it changes the tools that rank or grade it, or an owner-only guard.
 
 Runs from the base branch on pull_request_target: the changed files are read
 through the GitHub API and only parsed, never imported or executed. Standard
@@ -10,6 +13,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -21,8 +25,27 @@ from typing import Any
 PROTECTED_PREFIX = ".github/"
 PROTECTED_PATHS = frozenset({
     "tools/guard_gate.py", "tests/unit/test_guard_gate.py", "tests/unit/test_rule_corpus.py",
-    "tools/require_checks.sh",
+    "tools/require_checks.sh", "tools/fixed_eval.py", "tools/fixed_tasks.jsonl",
 })
+# What an improvement candidate may not touch on top of the weakening changes:
+# what ranks and grades it, and the guards only the owner loosens.
+CANDIDATE_LOCKED = frozenset({
+    "tools/improvement_rank.py", "tests/unit/test_improvement_rank.py", "tools/guard_fire_tally.py",
+    "tools/criteria-eval.py", "tests/integration/test_fixed_eval.py", "tools/checks.sh",
+    "src/slack_cli_agent/guard/payment_config.py",
+    "src/slack_cli_agent/guard/pretool/dispatch.py",
+    "src/slack_cli_agent/guard/pretool/credential_read_guard.py",
+    "src/slack_cli_agent/guard/pretool/payment_secret_guard.py",
+    "src/slack_cli_agent/guard/pretool/profile_edit_guard.py",
+    "src/slack_cli_agent/guard/pretool/restart_guard.py",
+})
+# The title and the body line tools/improvement_rank.py files a candidate with.
+CANDIDATE_TITLE = "개선 후보: "
+CANDIDATE_MARK = "등록: 개선 후보 순위"
+_LINKED = re.compile(
+    r"\b(?:refs?|close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b\s*:?\s*(?:\S*/issues/|[\w./-]*#)(\d+)", re.IGNORECASE)
+_BRANCH_ISSUE = re.compile(r"issue-(\d+)")
+_SUBJECT_ISSUE = re.compile(r"\(#(\d+)\)")
 RULES_PATH = "src/slack_cli_agent/guard/review_rules.py"
 CONSTANT_PATHS = frozenset({
     RULES_PATH, "src/slack_cli_agent/guard/finish_review.py", "src/slack_cli_agent/guard/vocab.py",
@@ -273,6 +296,37 @@ def classify(changes: Sequence[Change], *, truncated: bool = False) -> list[str]
     return reasons
 
 
+def locked_reasons(changes: Sequence[Change]) -> list[str]:
+    reasons = []
+    for change in changes:
+        paths = [p for p in (change.path, change.previous) if p]
+        if any(p in CANDIDATE_LOCKED for p in paths):
+            reasons.append(f"{' <- '.join(paths)} : 평가·순위 도구 또는 소유자 전용 가드 변경")
+    return reasons
+
+
+def linked_issues(pull: Mapping[str, Any], messages: Sequence[str]) -> list[int]:
+    """Every issue the branch name, the title, the body or a commit message ties the pull request to."""
+    found = {int(n) for n in _BRANCH_ISSUE.findall(str(pull["head"].get("ref") or ""))}
+    for text in (str(pull.get("title") or ""), str(pull.get("body") or ""), *messages):
+        found.update(int(n) for n in _LINKED.findall(text))
+    for text in (str(pull.get("title") or ""), *(m.partition("\n")[0] for m in messages)):
+        found.update(int(n) for n in _SUBJECT_ISSUE.findall(text))
+    return sorted(found)
+
+
+def is_candidate(issue: Mapping[str, Any]) -> bool:
+    return str(issue.get("title") or "").startswith(CANDIDATE_TITLE) or CANDIDATE_MARK in str(issue.get("body") or "")
+
+
+def _candidate_issue(fetch: Fetch, repo: str, pull: Mapping[str, Any], number: int) -> int | None:
+    messages = [str(c["commit"]["message"]) for c in _pages(fetch, f"repos/{repo}/pulls/{number}/commits")]
+    for issue in linked_issues(pull, messages):
+        if is_candidate(json.loads(fetch(f"repos/{repo}/issues/{issue}"))):
+            return issue
+    return None
+
+
 def _escape(text: str) -> str:
     # File names come from the pull request; a line break in one would start a workflow command.
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -283,6 +337,11 @@ def report(reasons: Sequence[str]) -> str:
         return "통과 : 완화 변경 없음"
     warnings = "\n".join(f"::warning::{_escape(reason)}" for reason in reasons)
     return f"통과 : 완화 변경이 있어 경고를 남김\n{warnings}"
+
+
+def rejection(issue: int, reasons: Sequence[str]) -> str:
+    errors = "\n".join(f"::error::{_escape(reason)}" for reason in reasons)
+    return f"실패 : 개선 후보 이슈 #{issue} 의 PR 은 평가 도구, 순위 도구, 가드 정책을 바꿀 수 없음\n{errors}"
 
 
 def _pages(fetch: Fetch, path: str) -> list[dict[str, Any]]:
@@ -314,6 +373,11 @@ def evaluate(fetch: Fetch, repo: str, number: int, head_sha: str) -> tuple[bool,
     merge_base = compare["merge_base_commit"]["sha"]
     changes = [_load_change(fetch, repo, entry, merge_base, head_sha) for entry in files]
     reasons = classify(changes, truncated=len(files) != pull["changed_files"])
+    blocking = reasons + locked_reasons(changes)
+    if blocking:
+        issue = _candidate_issue(fetch, repo, pull, number)
+        if issue is not None:
+            return False, rejection(issue, blocking)
     return True, report(reasons)
 
 

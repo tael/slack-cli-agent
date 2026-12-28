@@ -17,6 +17,7 @@
 #   suppressions noqa and type: ignore counts against the baseline
 #   workflows    actionlint and zizmor over .github/workflows
 #   shell        shellcheck over the tracked shell scripts and git hooks
+#   eval         the fixed tasks of the base commit (EVAL_BASE, default origin/main) over this tree's guards
 #   test         pytest over everything but tests/real_cli; extra arguments replace the CI default scope
 #   test-fast    the same without tests marked slow and without coverage, for the local and agent loop;
 #                CI runs `test`, so every slow test still runs there
@@ -68,7 +69,7 @@ packaged() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|hygiene|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test|test-fast [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|hygiene|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|eval|test|test-fast [pytest args...]}"
   exit 2
 }
 
@@ -138,6 +139,26 @@ case "$cmd" in
       [ -n "$shell_file" ] && shell_files+=("$shell_file")
     done <<<"$shell_listing"
     packaged "$SHELLCHECK_PKG" shellcheck --version ${shell_files[@]+"${shell_files[@]}"}
+    ;;
+  eval)
+    # The evaluator and its tasks come from the base commit, outside this tree,
+    # so the change under judgement cannot rewrite what judges it.
+    base=${EVAL_BASE:-origin/main}
+    if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+      echo >&2 "고정 과제의 기준 커밋을 찾지 못했다 : $base. git fetch origin main 을 먼저 실행한다"
+      exit "$MISSING_TOOL"
+    fi
+    fixed=$(mktemp -d)
+    trap 'rm -rf "$fixed"' EXIT
+    for name in fixed_eval.py fixed_tasks.jsonl; do
+      if git cat-file -e "$base:tools/$name" 2>/dev/null; then
+        git show "$base:tools/$name" >"$fixed/$name"
+      else
+        echo "기준 커밋에 tools/$name 이 없어 이 트리의 것을 쓴다"
+        cp "tools/$name" "$fixed/$name"
+      fi
+    done
+    checked python python "$fixed/fixed_eval.py" --src "$PWD/src"
     ;;
   test | test-fast)
     # The marker goes before the caller's arguments, so a -m among them wins.
