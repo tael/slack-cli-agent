@@ -50,12 +50,13 @@ CLI : `python3 -I "$SCA_STATE_DIR/skills/installed/slack-read/scripts/slackread.
 `ask_target` 채널에 소유자 계정으로 질문을 보내고, 그 봇이 스레드로 답한다. 쓰기는 이 명령 하나뿐이고 대상 채널은 설정의 한 곳이다.
 
     slackread.py <ws> ask "질문 본문"
-    slackread.py <ws> ask "질문 본문" --wait 120
+    slackread.py <ws> ask "질문 본문" --wait 90
     slackread.py <ws> ask "추가 질문" --thread <스레드 ts>
-    slackread.py <ws> wait <스레드 ts> --wait 300
+    slackread.py <ws> wait <스레드 ts> --wait 90
 
 - 대상 봇 멘션은 자동으로 앞에 붙고 본문은 3000자 이내다
 - `ask_target.workspace` 에서만 동작한다
+- 턴 안에서는 `--wait` 를 90 이하로 한 번만 쓴다. 답이 없으면 다시 기다리지 말고 `[[WATCH: ...]]` 로 넘긴 뒤 `thread` 명령으로 확인한다
 - 질문에 토큰·비밀번호를 넣지 않는다
 - 봇이 답에서 작업을 시작할 수 있다. 되돌리기 어려운 작업을 시키는 질문은 보내기 전에 소유자 확인을 받는다
 

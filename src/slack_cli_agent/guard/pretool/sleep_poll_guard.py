@@ -26,6 +26,9 @@ Behaviour
   whole wait. A shorter sleep is left alone, and so is a short counted loop
   (fewer than POLL_MIN_ITER iterations and within the total above), which is
   a retry with backoff.
+- Deny a foreground slack-read ``ask``/``wait`` whose ``--wait`` exceeds
+  REPLY_WAIT_SECONDS: the sleep is inside the script, out of reach of the
+  rules above.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
   run by the command, so it is ignored, unless the same command also runs
   that file as a shell script in the foreground. So is a string literal in a heredoc
@@ -105,6 +108,11 @@ SHELL_SLEEP = re.compile(
     r"(?:\w+=\S*\s+|(?:timeout|nice|time|command)\s+(?:-\S+\s+|\d\S*\s+)*)*"
     r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])"
 )
+#: The longest foreground wait for another bot's reply in slack-read.
+REPLY_WAIT_SECONDS = 90
+REPLY_SCRIPT = re.compile(r"\bslackread\b")
+REPLY_WAIT = re.compile(r"(?<!\S)--wait(?:=|[ \t]+)(\d+)")
+QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
 #: A sleep this long right before a CI query waits for CI.
 CI_SLEEP_SECONDS = 10
 #: The step after a sleep queries CI. Steps that only set up or report
@@ -156,6 +164,21 @@ CI_WATCH_REASON = (
     "하위 에이전트는 체크 상태와 남은 단계를 반환에 적고 끝낸다. "
     "도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
+
+REPLY_WAIT_REASON = (
+    f"[답 대기 차단] 턴 안에서 다른 봇의 답을 {REPLY_WAIT_SECONDS}초 넘게 기다리지 않는다. "
+    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. "
+    f"--wait 는 {REPLY_WAIT_SECONDS} 이하로 한 번만 쓴다. 이미 전송한 질문은 다시 보내지 않는다. "
+    "답이 없으면 지금까지 확인한 것으로 답을 쓰고, 늦은 답은 답 마지막 줄의 "
+    "[[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘겨 thread 명령으로 확인한다."
+)
+
+
+def is_long_reply_wait(command: str) -> bool:
+    command = NOHUP_COMMAND.sub("", _run_text(command))
+    if not REPLY_SCRIPT.search(command):
+        return False
+    return any(int(n) > REPLY_WAIT_SECONDS for n in REPLY_WAIT.findall(QUOTED.sub("''", command)))
 
 
 def is_ci_watch(command: str) -> bool:
@@ -337,6 +360,8 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return hookkit.GuardResult(deny=REASON, rule_id="wait_loop")
     if is_long_sleep(command):
         return hookkit.GuardResult(deny=LONG_SLEEP_REASON, rule_id="long_sleep")
+    if is_long_reply_wait(command):
+        return hookkit.GuardResult(deny=REPLY_WAIT_REASON, rule_id="reply_wait")
     return None
 
 

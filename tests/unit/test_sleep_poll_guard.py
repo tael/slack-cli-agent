@@ -154,6 +154,35 @@ class TestSleepPollGuard:
         assert line["guard"] == "sleep_poll_guard" and line["decision"] == "deny"
         assert line["reason"] == sleep_poll_guard.REASON
 
+    SLACK_READ = "python3 -I $SCA_STATE_DIR/skills/installed/slack-read/scripts/slackread.py ws1"
+
+    @pytest.mark.parametrize("command", [
+        SLACK_READ + " ask 'question' --wait 140; date",
+        SLACK_READ + " wait 1798437334.978329 --wait=120",
+        "S=/skills/slack-read/scripts/slackread.py; python3 -I $S ws1 ask \"line one\nline; two\" --wait 300",
+    ])
+    def test_long_foreground_reply_wait_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        assert "WATCH" in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+    @pytest.mark.parametrize("command", [
+        SLACK_READ + " ask 'question' --wait 90",
+        SLACK_READ + " wait 1798437334.978329",
+        SLACK_READ + " ask 'what does --wait 300 do'",
+        "grep -n -- '--wait 300' skills/slack-read/scripts/slackread.py",
+        "nohup " + SLACK_READ + " wait 1798437334.978329 --wait 600 > out 2>&1 &",
+        "other-tool --wait 300",
+    ])
+    def test_short_or_detached_reply_wait_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
+
+    def test_background_reply_wait_passes(self) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
+                             self._bash(self.SLACK_READ + " wait 1.2 --wait 600", run_in_background=True))
+        assert result is None
+
     def test_foreground_pr_checks_watch_is_denied_with_auto_merge_hint(self) -> None:
         cmd = "cd /tmp/wt && timeout 330 gh pr checks 395 --watch 2>&1 | tail -8"
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(cmd))
