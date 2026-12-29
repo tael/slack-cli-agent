@@ -502,6 +502,56 @@ class TestRipgrepConfig:
         assert recursive_hit(f"rg combine {tmp_path}", env={}) is not None
 
 
+class TestRecursiveGrepNestedRepository:
+    def _tree(self, tmp_path: Path) -> Path:
+        package = tmp_path / "build" / "app" / "node_modules" / "pkg"
+        package.mkdir(parents=True)
+        (package / "index.js").write_text("planner\n")
+        (tmp_path / "test").mkdir()
+        (tmp_path / "test" / "planner.py").write_text("planner\n")
+        return tmp_path
+
+    def test_unrelated_exclusion_does_not_leave_dependencies_in_the_walk(self, tmp_path: Path) -> None:
+        import subprocess
+
+        root = self._tree(tmp_path)
+        command = "ls -laR . | head -5; grep -rIl -i planner . --exclude-dir=.git | head -40"
+        data = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)}
+        fixed = rewrite_for(data, env={})
+        assert fixed is not None
+        out = subprocess.run(
+            fixed["command"], shell=True, cwd=root, capture_output=True, text=True, timeout=30,
+        ).stdout
+        assert "test/planner.py" in out
+        assert "node_modules/pkg/index.js" not in out
+
+    @pytest.mark.parametrize(
+        "exclusion",
+        [
+            "--exclude-dir=node_modules",
+            "--exclude-dir node_modules",
+            "--exclude-dir={.git,node_modules}",
+            "--exclude-dir='*modules'",
+        ],
+    )
+    def test_grep_that_already_excludes_dependencies_is_left_as_written(
+        self, tmp_path: Path, exclusion: str,
+    ) -> None:
+        root = self._tree(tmp_path)
+        assert recursive_hit(f"grep -rn planner . {exclusion}", str(root), env={}) is None
+
+    def test_dependencies_under_a_hidden_folder_are_still_caught(self, tmp_path: Path) -> None:
+        (tmp_path / ".tools" / "node_modules").mkdir(parents=True)
+        assert recursive_hit("rg planner .", str(tmp_path), env={}) is not None
+
+    @pytest.mark.parametrize("command", ["ls -laR .", "tree .", "rg planner ."])
+    def test_third_level_dependencies_do_not_deny_tools_that_cannot_be_rewritten(
+        self, tmp_path: Path, command: str,
+    ) -> None:
+        root = self._tree(tmp_path)
+        assert recursive_hit(command, str(root), env={}) is None
+
+
 class TestRelaxationCaseTable:
     """(command, whether denied). {V} is the virtual environment's site-packages, {R} the repository holding .venv."""
 
