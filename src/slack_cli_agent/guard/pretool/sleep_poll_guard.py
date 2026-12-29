@@ -26,6 +26,10 @@ Behaviour
   whole wait. A shorter sleep is left alone, and so is a short counted loop
   (fewer than POLL_MIN_ITER iterations and within the total above), which is
   a retry with backoff.
+- Deny a foreground sleep of COUNTED_SLEEP_SECONDS or more once the caller's
+  sleeps in this request would add up to more than SPLIT_WAIT_SECONDS: short
+  sleeps spread over calls are the same wait. A worker is judged by its own
+  transcript.
 - Deny a foreground slack-read ``ask``/``wait`` whose ``--wait`` exceeds
   REPLY_WAIT_SECONDS: the sleep is inside the script, out of reach of the
   rules above.
@@ -43,14 +47,16 @@ import ast
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.worker_wait_cap import worker_transcript
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.worker_wait_cap import worker_transcript
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "sleep_poll_guard"
@@ -108,6 +114,11 @@ SHELL_SLEEP = re.compile(
     r"(?:\w+=\S*\s+|(?:timeout|nice|time|command)\s+(?:-\S+\s+|\d\S*\s+)*)*"
     r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])"
 )
+#: A shorter sleep is a pause between two steps and is not added up.
+COUNTED_SLEEP_SECONDS = 10
+#: The most a caller may sleep in one request, over all its calls.
+SPLIT_WAIT_SECONDS = 60
+DETACHED_SLEEP = re.compile(r"\bsleep\s+[\d.]+[smhd]?\s*&(?!&)")
 #: The longest foreground wait for another bot's reply in slack-read.
 REPLY_WAIT_SECONDS = 90
 REPLY_SCRIPT = re.compile(r"\bslackread\b")
@@ -150,6 +161,14 @@ LONG_SLEEP_REASON = (
     "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
+SPLIT_WAIT_REASON = (
+    f"[나눠 기다리기 차단] 이번 요청에서 sleep 으로 기다린 시간이 이 호출까지 더하면 {SPLIT_WAIT_SECONDS}초를 넘어 "
+    "명령 전체를 실행하지 않았다. 짧은 sleep 을 여러 호출로 나눠도 같은 대기라 요청 처리 시간이 그대로 늘어난다. "
+    "sleep 을 빼고 지금 상태를 한 번만 조회한다. "
+    "하위 에이전트는 결과가 아직 없으면 확인한 상태와 남은 단계를 반환에 적고 끝낸다. "
+    "메인은 다른 일을 먼저 하고, 남은 확인은 답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다."
+)
+
 CI_WATCH_REASON = (
     "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch, sleep 루프나 sleep 뒤 CI 조회로 "
     "CI 가 끝나기를 기다리지 않는다. 기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
@@ -190,10 +209,15 @@ def is_ci_watch(command: str) -> bool:
     return False
 
 
+def _foreground_text(command: str) -> str:
+    """``command`` without printed text, redirects and the parts it detaches."""
+    command = NOHUP_COMMAND.sub("", INERT_QUOTED.sub("", _run_text(command)))
+    return BACKGROUND_SUBSHELL.sub("", FD_REDIRECT.sub("", command))
+
+
 def is_ci_sleep(command: str) -> bool:
     """Whether ``command`` sleeps in the foreground and then queries CI."""
-    command = NOHUP_COMMAND.sub("", INERT_QUOTED.sub("", _run_text(command)))
-    command = BACKGROUND_SUBSHELL.sub("", FD_REDIRECT.sub("", command))
+    command = _foreground_text(command)
     return any(
         float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= CI_SLEEP_SECONDS
         and CI_QUERY_NEXT.match(command, match.end())
@@ -345,6 +369,38 @@ def is_sleep_poll(command: str) -> bool:
     return any(int(n) >= POLL_MIN_ITER for n in PY_RANGE.findall(command))
 
 
+def counted_sleep(tool_input: Mapping[str, object]) -> float:
+    """Seconds the call holds the turn in sleeps long enough to be a wait."""
+    if tool_input.get("run_in_background"):
+        return 0
+    command = DETACHED_SLEEP.sub("", _foreground_text(str(tool_input.get("command", ""))))
+    pauses = (float(n) * SLEEP_UNITS[unit] for n, unit in SHELL_SLEEP.findall(command))
+    return sum(pause for pause in pauses if pause >= COUNTED_SLEEP_SECONDS)
+
+
+def is_split_wait(call: hookkit.Call) -> bool:
+    """Whether this call takes the caller's sleeps in this request over SPLIT_WAIT_SECONDS.
+
+    A single command is left to the other rules, whatever its own sleeps add up to.
+    """
+    wanted = counted_sleep(call.tool_input)
+    if not wanted:
+        return False
+    if call.data.get("agent_id"):
+        path = worker_transcript(call.data)
+        records = hookkit.read_request_records(path) if path else []
+    else:
+        records = call.records()
+    waited = 0.0
+    own_id = call.data.get("tool_use_id")
+    for response in hookkit.responses_since_prompt(hookkit.request_records(records)):
+        for use in response.uses:
+            if use.name != "Bash" or use.tool_use_id == own_id or hookkit.is_hook_denied(use.result or ""):
+                continue
+            waited += counted_sleep(use.tool_input)
+    return waited > 0 and waited + wanted > SPLIT_WAIT_SECONDS
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
@@ -360,6 +416,8 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return hookkit.GuardResult(deny=REASON, rule_id="wait_loop")
     if is_long_sleep(command):
         return hookkit.GuardResult(deny=LONG_SLEEP_REASON, rule_id="long_sleep")
+    if is_split_wait(call):
+        return hookkit.GuardResult(deny=SPLIT_WAIT_REASON, rule_id="split_wait")
     if is_long_reply_wait(command):
         return hookkit.GuardResult(deny=REPLY_WAIT_REASON, rule_id="reply_wait")
     return None
