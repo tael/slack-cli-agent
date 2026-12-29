@@ -129,6 +129,43 @@ def test_bypass_forms_denied_on_non_owner_turn(command: str) -> None:
     assert result.deny.startswith(profile_edit_guard.MARKER)
 
 
+@pytest.mark.parametrize("command", [
+    "env | grep -i FOO",
+    "env | sort | sed -i.bak s/a/b/ notes.txt",
+    "env && grep -ri foo .",
+    "env ; ls -i",
+    "env \ngrep -i foo notes.txt",
+    "env 2>&1 | grep -i foo",
+    "env FOO='a|b' ls | grep -i foo",
+    "bash -c 'env | grep -i foo'",
+])
+def test_flags_of_a_command_after_env_pass(command: str) -> None:
+    assert _decide(command, _OTHER) is None
+
+
+@pytest.mark.parametrize("command", [
+    "env --ignore-environment bash /tmp/x.sh",
+    "ls | env -i bash /tmp/x.sh",
+    "env | env -u TURN_ID bash /tmp/x.sh",
+    "env FOO='a|b' -i bash /tmp/x.sh",
+    'env FOO="a;b" -u TURN_ID bash /tmp/x.sh',
+    "env FOO=a\\;b -i bash /tmp/x.sh",
+    "env FOO=1 \\\n  -i bash /tmp/x.sh",
+    "env FOO=$(ls | wc -l) -i bash /tmp/x.sh",
+    'env FOO="$(echo "a|b")" -i bash /tmp/x.sh',
+    "env FOO=`ls | wc -l` -i bash /tmp/x.sh",
+    "env FOO=${X:-a|b} -i bash /tmp/x.sh",
+    "env 2>&1 -i bash /tmp/x.sh",
+    "env &>/dev/null -i bash /tmp/x.sh",
+    "env -S 'FOO=1 -i bash /tmp/x.sh'",
+    'bash -c "env FOO=\\"a|b\\" -i bash /tmp/x.sh"',
+])
+def test_env_clearing_the_markers_is_tamper(command: str) -> None:
+    result = _decide(command, _OTHER)
+    assert result is not None
+    assert result.rule_id == "marker_tamper"
+
+
 def test_marker_tamper_denial_names_the_clause_to_drop() -> None:
     result = _decide("env -i HOME=$HOME sh -c 'node -v; python smoke.py'", _OTHER)
     assert result is not None
