@@ -878,11 +878,20 @@ def barrier_stop(turn: Turn) -> str | None:
 
 def _claims_done(answer: str) -> bool:
     in_plan = False
+    in_table = in_schedule = False
     for line in answer.splitlines():
         if rules.PLAN_HEADING_RE.match(line):
             in_plan = True
             continue
         in_plan = in_plan and bool(rules.LIST_ITEM_RE.match(line))
+        is_row = line.lstrip().startswith("|")
+        if is_row and not in_table:
+            in_schedule = bool(rules.SCHEDULE_HEADER_RE.search(line))
+        in_table = is_row
+        if is_row and in_schedule:
+            label, _, line = line.strip().strip("|").partition("|")
+            if rules.DONE_STATED_RE.search(label):
+                return True
         if _TAG_LINE.match(line) or rules.EVIDENCE_LINE_RE.match(line) or line.rstrip().endswith("?"):
             continue
         claim = rules.DONE_STATED_RE if in_plan else rules.DONE_CLAIM_RE

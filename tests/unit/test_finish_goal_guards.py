@@ -152,3 +152,24 @@ def test_done_without_evidence_blocks_claim_beside_a_plan() -> None:
         "**남은 순서**\n1. 수정 PR 후 종결\n#3 종결.",
     ):
         assert done_without_evidence(Turn(answer=answer)) is not None, answer
+
+
+SCHEDULE_REPORT = (
+    "진행 중임. 25R 완료 예정 04:20, 40R 종결 예정 07:30.\n\n"
+    "| 구간 | 완료 예정 |\n|---|---|\n| 25R | 04:20 |\n| 40R 종결 | 07:30 |\n"
+)
+
+
+def test_done_without_evidence_passes_a_step_label_in_a_schedule_table() -> None:
+    assert done_without_evidence(Turn(answer=SCHEDULE_REPORT)) is None
+
+
+def test_done_without_evidence_blocks_claims_in_and_around_a_table() -> None:
+    for answer in (
+        "| 이슈 | 상태 |\n|---|---|\n| #3 종결 | 확인 |",
+        "| 구간 | 완료 예정 | 상태 |\n|---|---|---|\n| 25R | 04:20 | 종결 |",
+        "| 구간 | 완료 예정 |\n|---|---|\n| 25R 완료함 | 04:20 |",
+        SCHEDULE_REPORT + "\n#3 종결.",
+        SCHEDULE_REPORT + "\n| 이슈 | 상태 |\n|---|---|\n| #3 종결 | 확인 |",
+    ):
+        assert done_without_evidence(Turn(answer=answer)) is not None, answer

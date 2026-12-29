@@ -549,6 +549,8 @@ DONE_CLAIM_RE = re.compile(rf"종결(?!\s?(?:여부|예정))|완료{_STATED}")
 #: The stated form only: inside a remaining-work list a bare noun is a step to do.
 DONE_STATED_RE = re.compile(rf"(?:종결|완료){_STATED}")
 PLAN_HEADING_RE = re.compile(r"^[\s#*>]*(?:남은|다음)\s?(?:순서|할 일|작업|계획|단계)[\s*:]*$")
+#: Header row of a table of planned times. Its first column names steps, so a bare noun there claims nothing.
+SCHEDULE_HEADER_RE = re.compile(r"\|\s*(?:\S+\s)?(?:예정|ETA)(?:\s?(?:시각|시간))?\s*(?:\||$)")
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s")
 
 EVIDENCE_LINE_RE = re.compile(r"^[\s>*•-]*\**증빙\**\s*:\s*(?P<body>\S.*)$", re.MULTILINE)
