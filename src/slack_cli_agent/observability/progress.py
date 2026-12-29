@@ -107,6 +107,8 @@ TOOL_LABELS: Sequence[tuple[str, str]] = (
 
 #: The finish time shown up to here is the one a long request is judged by.
 EARLY_SEC = 120
+#: A request still running this long gets its card without a tool call, ahead of EARLY_SEC.
+CARD_DUE_SEC = 60
 
 
 class ToolLabelMapper:
@@ -376,6 +378,16 @@ def set_sink_eta(sink: object, text: str, *, final: bool = False) -> None:
         set_eta(text, final=final)
 
 
+def post_due_card(sink: object) -> None:
+    """Makes a sink that holds its card back post it now.
+
+    post_due() is optional on a ProgressSink, like fail().
+    """
+    post_due = getattr(sink, "post_due", None)
+    if callable(post_due):
+        post_due()
+
+
 class EtaCard:
     """The finish times a request's posted card showed, in seconds from the request start.
 
@@ -496,6 +508,8 @@ class ProgressSession:
         if eta.text != self._eta_shown:
             self._eta_shown = eta.text
             set_sink_eta(self._sink, eta.text)
+        if self._tracker.since_start() >= CARD_DUE_SEC:
+            post_due_card(self._sink)
         if self._eta_card is not None and getattr(self._sink, "eta_posted", False):
             self._eta_card.note(self._tracker.since_start(), self._tracker.since_start(eta.finish))
 

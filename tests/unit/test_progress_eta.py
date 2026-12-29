@@ -16,8 +16,20 @@ from slack_cli_agent.observability.eta import (
     format_elapsed_line,
     heuristic_range,
 )
-from slack_cli_agent.observability.progress import EtaCard, ProgressSession, ProgressTracker
-from slack_cli_agent.slack.progress import DeferredCardSink, SlackTaskCardProgressSink
+from slack_cli_agent.observability.progress import (
+    CARD_DUE_SEC,
+    EARLY_SEC,
+    IDLE_TEXT,
+    EtaCard,
+    ProgressSession,
+    ProgressTracker,
+)
+from slack_cli_agent.slack.progress import (
+    DeferredCardSink,
+    FallbackProgressSink,
+    SlackProgressSink,
+    SlackTaskCardProgressSink,
+)
 
 # 07:13:20 in the display timezone.
 T0 = 1700000000.0
@@ -160,6 +172,26 @@ class TestRecordedCard:
         sink.append(["파일 읽는 중"])
         session._publish_eta()
         assert card.audit_fields()["eta_card"]["first_sec"] == 0
+
+    def test_a_long_request_without_a_tool_call_still_gets_a_card(self, tmp_path: Path) -> None:
+        client, card, clock = _FakeClient(), EtaCard(), _Clock()
+        sink = DeferredCardSink(FallbackProgressSink(
+            lambda: SlackTaskCardProgressSink(client, "C1", "1.0"), lambda: SlackProgressSink(client, "C1", "1.0")))
+        tracker = ProgressTracker(RuntimeSettings(), now=clock)
+        session = ProgressSession(tracker, sink, tmp_path / "p.log", 0.01, card)
+        tracker.start()
+        clock.value = T0 + CARD_DUE_SEC - 1
+        session._publish_eta()
+        assert client.posted == []
+        clock.value = T0 + CARD_DUE_SEC
+        session._publish_eta()
+        session._publish_eta()
+        assert len(client.posted) == 1
+        assert "완료 예정" in _items(client.posted[0])[0] and _items(client.posted[0])[1] == IDLE_TEXT
+        noted = card.audit_fields()["eta_card"]
+        assert noted["first_sec"] == CARD_DUE_SEC < EARLY_SEC
+        sink.append(["파일 읽는 중"])
+        assert len(client.posted) == 1 and _items(client.updated[-1])[-1] == "파일 읽는 중"
 
     def test_the_early_finish_time_is_the_last_one_of_the_first_minutes(self) -> None:
         card = EtaCard()
