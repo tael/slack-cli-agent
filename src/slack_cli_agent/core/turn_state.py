@@ -108,6 +108,8 @@ class _Draft:
     recipient: Recipient | None
     resume: ResumeSignal
     awaiting: AwaitingState | None = None
+    # Timestamps of the later messages this body also answers.
+    absorbed: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

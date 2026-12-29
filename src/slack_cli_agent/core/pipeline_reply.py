@@ -218,24 +218,24 @@ class ReplyStage:
         response: EngineResponse,
         turn_calls: list[EngineResponse] | None = None,
         turn: _Turn | None = None,
-    ) -> tuple[str, str | None]:
-        # Returns (body to post, previous body). previous_body is None unless a
-        # re-run happened — the loss-detection guard only runs when it's set. If the
-        # re-run itself fails, the original body is posted and nothing is marked
-        # consumed, since that message still hasn't been answered.
+    ) -> tuple[str, str | None, tuple[str, ...]]:
+        # Returns (body to post, previous body, messages the body folds in).
+        # previous_body is None unless a re-run happened — the loss-detection guard
+        # only runs when it's set. The folded-in messages count as answered only
+        # once the body is posted; see commit_absorbed.
         body = response.body
         self._origin.start(ctx)
         if self._late_addendum is None:
-            return body, None
+            return body, None, ()
         try:
             addendum, absorbed = self._late_addendum.check(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope
             )
         except Exception as exc:  # noqa: BLE001 — a failed pre-send recheck must not discard the answer already produced
             log.warning("발송 전 스레드 재확인 실패 : %s", exc)
-            return body, None
+            return body, None, ()
         if not addendum:
-            return body, None
+            return body, None, ()
 
         # The addendum may ask for servers the first message did not.
         widened = select_mcp_servers(
@@ -269,11 +269,14 @@ class ReplyStage:
         )
         new_body = (rerun.body or "").strip()
         if not rerun.ok or not new_body or is_silent(new_body):
-            return body, None
+            return body, None, ()
 
+        return rerun.body, body, absorbed
+
+    def commit_absorbed(self, ctx: RequestContext, absorbed: tuple[str, ...]) -> None:
+        """Lets the queued requests of these messages be skipped, now that their answer is up."""
         if self._consumption is not None:
             self._consumption.mark(ctx.channel, absorbed)
-        return rerun.body, body
 
     def _rerun_mentioned_silence(
         self,
