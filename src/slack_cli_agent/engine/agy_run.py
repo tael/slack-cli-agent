@@ -24,6 +24,7 @@ from typing import Any, ClassVar, TextIO
 
 from ..cli_base import CliCommand
 from ..config.gemini_worker import AGY_BINARY, AGY_BINARY_ENV, BRIEF_EFFORT, BRIEF_TIMEOUT_SEC
+from ..core.jsonl import jsonl_lines
 from ..core.jsonsafe import dump_json
 from ..reliability.restart import TURN_ID_ENV
 
@@ -100,7 +101,7 @@ def build_command(binary: str, prompt: str, timeout_sec: int, *, brief: bool = F
 def extract_answer(stdout: str) -> str:
     """The `response` of the last result event; raw stdout when none is readable."""
     answer = ""
-    for line in stdout.splitlines():
+    for line in jsonl_lines(stdout):
         try:
             event = json.loads(line)
         except ValueError:

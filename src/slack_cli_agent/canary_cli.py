@@ -17,6 +17,7 @@ from typing import Any, ClassVar, TextIO
 
 from .cli_base import ProfileAwareCommand
 from .config.profile import Profile
+from .core.jsonl import jsonl_lines
 from .reliability.canary import CANARY_PROMPT, PASSED, CanaryResult, classify_canary, result_line
 from .sim.runner import SimRequest, SimRunner, _default_application, sim_profile
 from .sim.workspace import visible_text
@@ -60,7 +61,7 @@ def pin_channel_model(sim_dir: Path, channel: str, model: str) -> None:
 
 def _audit_row(profile: Profile, sim_dir: Path, message_ts: str) -> dict[str, Any] | None:
     try:
-        lines = sim_profile(profile, sim_dir).paths.audit_log.read_text(encoding="utf-8").splitlines()
+        lines = jsonl_lines(sim_profile(profile, sim_dir).paths.audit_log.read_text(encoding="utf-8"))
     except OSError:
         return None
     for line in reversed(lines[-AUDIT_TAIL_LINES:]):

@@ -21,13 +21,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.core.jsonl import jsonl_lines
+
 TASKS = Path(__file__).resolve().with_name("fixed_tasks.jsonl")
 DISPATCH = "slack_cli_agent.guard.pretool.dispatch"
 TIMEOUT_SEC = 60
 
 
 def load_tasks(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in jsonl_lines(path.read_text(encoding="utf-8")) if line.strip()]
 
 
 def verdict(task: dict[str, Any], src: Path) -> str:

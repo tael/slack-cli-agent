@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.auto_resume import CONTINUE_TEXT, TRIGGER_TEXTS
+from slack_cli_agent.core.jsonl import jsonl_lines
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.claude_call import result_event
 from slack_cli_agent.guard.finish_review import Turn, handoff, left_pending
@@ -509,7 +510,7 @@ def write_sheet(path: Path, messages: list[OwnerMessage], size: int) -> int:
 
 
 def read_sheet(path: Path) -> tuple[list[OwnerMessage], dict[str, str]]:
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [json.loads(line) for line in jsonl_lines(path.read_text(encoding="utf-8")) if line.strip()]
     allowed = {NOT_CORRECTION, RELAYED, *CORRECTION_KINDS}
     if bad := [r["key"] for r in rows if r["label"] not in allowed]:
         raise SystemExit(f"라벨이 비었거나 정해진 값이 아닌 줄 {len(bad)}건. 쓸 값: {', '.join(sorted(allowed))}")

@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from ..core.jsonl import jsonl_lines
 from .codex import CODEX_USAGE_KEY_MAP
 from .gemini_proto import (  # noqa: F401
     GEMINI_MODEL_STEP,
@@ -169,7 +170,7 @@ def _read_timestamped_lines(path: Path) -> list[tuple[float, dict[str, Any]]]:
     except OSError:
         return []
     lines: list[tuple[float, dict[str, Any]]] = []
-    for raw_line in text.splitlines():
+    for raw_line in jsonl_lines(text):
         try:
             data = json.loads(raw_line)
         except json.JSONDecodeError:
@@ -556,13 +557,12 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
     def read_timing(self, session_id: str, since_ts: float | None = None) -> list[TimingEvent]:
         """Every main-thread line the time attribution needs, oldest first.
 
-        Reads from the end of the file and stops past since_ts: a resumed
-        session file holds every earlier request too, and this runs on every
-        request, not only on slow ones.
+        Reads from the end of the file and stops past since_ts: a resumed session
+        file holds every earlier request too, and this runs on every request.
         """
         path = self.transcript_path(session_id)
         try:
-            raw_lines = path.read_text(errors="replace").splitlines()
+            raw_lines = jsonl_lines(path.read_text(errors="replace"))
         except OSError:
             return []
         events: list[TimingEvent] = []

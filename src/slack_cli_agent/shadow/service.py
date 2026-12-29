@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from ..core.jsonl import jsonl_lines
 from ..core.markers import take_recipient_tag
 from ..core.timezones import KST
 from ..observability.audit import IncidentKind
@@ -102,7 +103,7 @@ def tool_calls_in(path: Path | None) -> tuple[tuple[str, str], ...] | None:
             for value in node:
                 walk(value)
 
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+    for line in jsonl_lines(path.read_text(encoding="utf-8", errors="ignore")):
         try:
             walk(json.loads(line))
         except ValueError:

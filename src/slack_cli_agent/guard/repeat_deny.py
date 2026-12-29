@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.core.jsonl import jsonl_lines
+
 TURN_ENV = "TURN_ID"
 REPEAT_AFTER = 2
 LOG_TAIL_BYTES = 65_536
@@ -49,7 +51,7 @@ def _tail_records(path: Path) -> list[dict[str, Any]]:
     except OSError:
         return []
     records: list[dict[str, Any]] = []
-    for line in raw.decode("utf-8", "ignore").splitlines():
+    for line in jsonl_lines(raw.decode("utf-8", "ignore")):
         try:
             record = json.loads(line)
         except ValueError:

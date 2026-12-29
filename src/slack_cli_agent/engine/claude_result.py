@@ -6,6 +6,8 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from slack_cli_agent.core.jsonl import jsonl_lines
+
 
 def result_event(stdout: str) -> Mapping[str, Any] | None:
     """The result object out of a claude -p run's stdout.
@@ -68,7 +70,7 @@ def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
 
 def _event_lines(stdout: str) -> list[Any]:
     events: list[Any] = []
-    for line in (stdout or "").splitlines():
+    for line in jsonl_lines(stdout or ""):
         line = line.strip()
         if not line.startswith("{"):
             continue

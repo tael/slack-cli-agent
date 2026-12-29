@@ -23,6 +23,7 @@ from typing import Any, Protocol
 
 from ..config.channel import ChannelConfig
 from ..config.settings import RuntimeSettings
+from ..core.jsonl import jsonl_lines
 from .eta import Eta, EtaHistory, EtaProgress, eta_now, format_elapsed_line
 
 log = logging.getLogger(__name__)
@@ -216,7 +217,7 @@ class ProgressLogReader:
         self._offset += cut + 1
 
         out: list[str] = []
-        for line in raw[:cut].splitlines():
+        for line in jsonl_lines(raw[:cut]):
             if not line.strip():
                 continue
             try:

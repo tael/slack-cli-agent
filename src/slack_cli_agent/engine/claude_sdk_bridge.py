@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import io
 import json
 import logging
 import subprocess
@@ -48,7 +49,7 @@ def _is_control(message: dict[str, Any] | None) -> bool:
 def without_control_lines(stdout: str) -> str:
     """The turn's events alone, as an engine without the SDK handshake prints them."""
     return "".join(
-        line for line in stdout.splitlines(keepends=True)
+        line for line in io.StringIO(stdout, newline="\n")
         if f'"{CONTROL_PREFIX}' not in line or not _is_control(_message_of(line))
     )
 

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.core.jsonl import jsonl_lines
 from slack_cli_agent.core.markers import REWRITE_PROMPT_LEADS
 from slack_cli_agent.guard import repeat_deny
 
@@ -585,7 +586,7 @@ def read_records(path: Path | str, tail_bytes: int | None = TAIL_BYTES) -> list[
     except OSError:
         return []
     records: list[dict[str, Any]] = []
-    for line in raw.decode("utf-8", "ignore").splitlines():
+    for line in jsonl_lines(raw.decode("utf-8", "ignore")):
         if not line.strip():
             continue
         try:
