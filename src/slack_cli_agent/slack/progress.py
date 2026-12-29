@@ -423,9 +423,9 @@ class FallbackProgressSink:
 
 
 class DeferredCardSink:
-    """Holds the card back until there is a real step line.
+    """Holds the card back until there is a real step line or the card is due.
 
-    The start and idle lines name no step, so they never reach the card.
+    The start and idle lines name no step, so they alone never open the card.
     """
 
     def __init__(self, card: ProgressSink) -> None:
@@ -440,11 +440,19 @@ class DeferredCardSink:
         if not steps:
             return
         if not self._opened:
-            # Set first: a failed post must not be retried further down the thread.
-            self._opened = True
-            self._card.open(steps.pop(0))
+            self._open(steps.pop(0))
         if steps:
             self._card.append(steps)
+
+    def post_due(self) -> None:
+        """Opens the card for a long request that has named no step yet."""
+        if not self._opened:
+            self._open(IDLE_TEXT)
+
+    def _open(self, text: str) -> None:
+        # Set first: a failed post must not be retried further down the thread.
+        self._opened = True
+        self._card.open(text)
 
     def fail(self) -> None:
         if self._opened:
