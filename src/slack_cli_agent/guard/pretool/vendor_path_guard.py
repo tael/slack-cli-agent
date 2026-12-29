@@ -61,9 +61,11 @@ to compute it (`$(...)`, another unresolved variable) stays unknown, and the
 verdict is the one the segment would get without it.
 
 Rewritten, not denied: a recursive `grep` over a tree with a vendored
-directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
-every vendored name right after `grep` and lets the call run, so the search
-the model meant still happens without the vendored copies.
+directory and no exclusion that names one; `--exclude-dir=.git` alone does
+not count. The guard inserts `--exclude-dir=<name>` for every vendored name
+right after `grep` and lets the call run, so the search the model meant still
+happens without the vendored copies. Only this check reads a third directory
+level (`build/<checkout>/node_modules`).
 
 A `find` over such a tree is rewritten the same way: a prune group
 (`( -name venv -o ... ) -prune -false -o`, parentheses escaped) goes right after the start
@@ -82,6 +84,7 @@ PreToolUse JSON on stdout.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import pwd
 import re
@@ -164,6 +167,9 @@ GLOB_CHARS = "*?[{"
 
 #: How many child directories get their own children read.
 MAX_SUBDIRS = 30
+
+#: How many grandchild directories are listed when a third level is read.
+MAX_DEEP_DIRS = 100
 
 #: Home subdirectories macOS guards with a permission dialog: listing one from
 #: a hook stops the turn until someone clicks.
@@ -467,6 +473,23 @@ def _is_recursive(tool: str, args: list[str]) -> bool:
     return False
 
 
+def _excludes_vendor(args: list[str]) -> bool:
+    """Whether a grep exclusion names a vendored directory. Excluding only
+    ``.git`` still walks every installed package."""
+    for index, token in enumerate(args):
+        if not token.startswith("--exclude"):
+            continue
+        option, equals, value = token.partition("=")
+        if not equals:
+            value = args[index + 1] if index + 1 < len(args) else ""
+        if option == "--exclude-from":
+            return True
+        patterns = (piece.strip("'\"{}") for piece in value.split(","))
+        if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns for name in VENDOR_SEGMENTS):
+            return True
+    return False
+
+
 def _has_exclusion(tokens: list[str], *, fd_style: bool) -> bool:
     for token in tokens:
         if token == "-E" and not fd_style:
@@ -499,40 +522,46 @@ def _not_listable(root: str) -> bool:
     return False
 
 
-def _vendor_below(root: str) -> str | None:
+def _vendor_below(root: str, *, third_level: bool = False) -> str | None:
     """A vendored directory one or two levels under root, or None.
 
     Reads root's children and, for the first MAX_SUBDIRS of them, their
-    children. Any OSError counts as nothing found.
+    children. ``third_level`` also reads the first MAX_DEEP_DIRS visible
+    grandchildren, where a checkout kept under a build folder has its
+    packages. Any OSError counts as nothing found.
     """
     root = os.path.expanduser(root)
     if _not_listable(root):
         return None
-    try:
-        with os.scandir(root) as listing:
-            top = sorted(listing, key=lambda e: e.name)
-    except OSError:
-        return None
+    found, subdirs = _scan_level([root], MAX_SUBDIRS)
+    if found:
+        return found
+    found, deeper = _scan_level(subdirs, MAX_DEEP_DIRS if third_level else 0, skip_hidden=True)
+    if found:
+        return found
+    return _scan_level(deeper, 0)[0]
+
+
+def _scan_level(directories: list[str], limit: int, *, skip_hidden: bool = False) -> tuple[str | None, list[str]]:
+    """(vendored directory found, up to ``limit`` subdirectories to read next)."""
     subdirs: list[str] = []
-    for entry in top:
+    for directory in directories:
         try:
-            if not entry.is_dir():
+            with os.scandir(directory) as listing:
+                entries = sorted(listing, key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if not entry.is_dir():
+                    continue
+            except OSError:
                 continue
-        except OSError:
-            continue
-        if entry.name in VENDOR_SEGMENTS:
-            return entry.path
-        if len(subdirs) < MAX_SUBDIRS:
-            subdirs.append(entry.path)
-    for sub in subdirs:
-        try:
-            with os.scandir(sub) as listing:
-                for entry in listing:
-                    if entry.name in VENDOR_SEGMENTS and entry.is_dir():
-                        return entry.path
-        except OSError:
-            continue
-    return None
+            if entry.name in VENDOR_SEGMENTS:
+                return entry.path, []
+            if len(subdirs) < limit and not (skip_hidden and entry.name.startswith(".")):
+                subdirs.append(entry.path)
+    return None, subdirs
 
 
 #: grep spellings the rewrite handles. All accept --exclude-dir (GNU and BSD).
@@ -617,7 +646,8 @@ def _recursive_segments(
         args = list(segment.words[1:])
         if not _is_recursive(tool, args):
             continue
-        if _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
+        is_grep = tool in GREP_TOOLS
+        if _excludes_vendor(args) if is_grep else _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
             continue
         if tool == "rg" and _ripgrep_config_active(args, env):
             continue
@@ -625,7 +655,7 @@ def _recursive_segments(
             if arg.startswith("-") or not arg:
                 continue
             root = hookkit.resolve(arg, segment.cwd)
-            found = _vendor_below(root) if root else None
+            found = _vendor_below(root, third_level=is_grep) if root else None
             if found:
                 hits.append((segment, arg, found))
                 break
