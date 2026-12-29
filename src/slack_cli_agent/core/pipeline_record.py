@@ -132,6 +132,7 @@ class TurnRecorder:
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(turn.fast_path)
+        extra.update(turn.eta_card.audit_fields())
         self._audit.record_request(
             channel=ctx.channel,
             thread_ts=ctx.thread_ts,
