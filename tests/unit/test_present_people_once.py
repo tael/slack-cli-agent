@@ -106,3 +106,30 @@ class TestPrefetchAtTurnStart:
         pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
         pipeline.handle(make_ctx())
         assert len(calls) == 1
+
+
+def test_a_stalled_lookup_delays_the_turn_only_up_to_the_wait_limit(tmp_path: Any, monkeypatch: Any) -> None:
+    import threading
+
+    from slack_cli_agent.core import present_people
+
+    monkeypatch.setattr(present_people, "_PEOPLE_WAIT_SEC", 0.05, raising=False)
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def participants(channel: str, thread_ts: str) -> tuple[tuple[str, str], ...]:
+        calls.append(thread_ts)
+        gate.wait(5.0)
+        return (("갑", "<@U1>"),)
+
+    clock = [100.0]
+    pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
+    swap(pipeline, monotonic=lambda: clock[0])
+    ctx = make_ctx()
+    try:
+        assert pipeline._people.present(ctx) == ()
+        clock[0] += 60.0
+        assert pipeline._people.present(ctx) == ()
+        assert len(calls) == 1
+    finally:
+        gate.set()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 
 from .context import RequestContext
 
@@ -16,6 +16,10 @@ log = logging.getLogger("slack_cli_agent.core.pipeline")
 # engine start, then the user prompt). A later turn on the same message (auto resume) reads again.
 _PEOPLE_MEMO_SEC = 10.0
 
+# How long after its read started a turn still waits for it. A normal read ends within a second; a stalled one
+# holds the engine start for the Slack client's own timeouts, and the list is optional.
+_PEOPLE_WAIT_SEC = 3.0
+
 _People = tuple[tuple[str, str], ...]
 _PeopleKey = tuple[str, str, str]
 
@@ -25,15 +29,18 @@ class _PeopleMemo:
         self._lock = threading.Lock()
         self._items: dict[_PeopleKey, tuple[float, Future[_People]]] = {}
 
-    def future(self, key: _PeopleKey, now: float, read: Callable[[], _People]) -> Future[_People]:
+    def started(self, key: _PeopleKey, now: float, read: Callable[[], _People]) -> tuple[float, Future[_People]]:
+        """The read's start time and future. A read still running is kept past the memo, not started twice."""
         with self._lock:
-            self._items = {k: v for k, v in self._items.items() if now - v[0] < _PEOPLE_MEMO_SEC}
+            self._items = {
+                k: v for k, v in self._items.items() if now - v[0] < _PEOPLE_MEMO_SEC or not v[1].done()
+            }
             if (hit := self._items.get(key)) is not None:
-                return hit[1]
+                return hit
             future: Future[_People] = Future()
             self._items[key] = (now, future)
         threading.Thread(target=self._read, args=(future, read), name="people-read", daemon=True).start()
-        return future
+        return now, future
 
     @staticmethod
     def _read(future: Future[_People], read: Callable[[], _People]) -> None:
@@ -59,16 +66,23 @@ class PresentPeople:
     def prefetch(self, ctx: RequestContext) -> None:
         """Starts the thread read the prompt will ask for, so its Slack call runs beside the turn's own setup."""
         if self._participants is not None:
-            self._future(ctx, self._participants)
+            self._started(ctx, self._participants)
 
-    def _future(self, ctx: RequestContext, read: Callable[[str, str], _People]) -> Future[_People]:
-        return self._memo.future(_key(ctx), self._monotonic(), lambda: read(ctx.channel, ctx.thread_ts))
+    def _started(
+        self, ctx: RequestContext, read: Callable[[str, str], _People],
+    ) -> tuple[float, Future[_People]]:
+        return self._memo.started(_key(ctx), self._monotonic(), lambda: read(ctx.channel, ctx.thread_ts))
 
     def present(self, ctx: RequestContext) -> _People:
-        # A lookup failure just omits this from the prompt; it must not block the reply.
+        # A failed or stalled lookup just omits this from the prompt; it must not block the reply.
         if self._participants is None:
             return ()
-        future = self._future(ctx, self._participants)
+        started, future = self._started(ctx, self._participants)
+        remaining = max(0.0, _PEOPLE_WAIT_SEC - (self._monotonic() - started))
+        if not wait((future,), timeout=remaining).done:
+            if remaining:
+                log.warning("함께 있는 사람 조회가 %.0f초 안에 끝나지 않아 빼고 진행한다", _PEOPLE_WAIT_SEC)
+            return ()
         try:
             return future.result()
         except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
