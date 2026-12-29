@@ -486,7 +486,7 @@ class RequestPipeline:
         self._drop_raised_model(turn)
         # The new session has seen only this turn's excerpts.
         self._excerpts.restart(turn.key, turn.excerpt_paths)
-        prompt = self._prompt.build(ctx, turn.scope, turn.decision)
+        prompt, turn.history_read_ok = self._prompt.build_read(ctx, turn.scope, turn.decision)
         # A fresh name: the first attempt may already have launched the
         # background command, and reusing the name puts two processes
         # on one result file.
@@ -520,7 +520,8 @@ class RequestPipeline:
         ):
             turn.decision = replace(turn.decision, session_id=response.session_id)
 
-        self._sessions.touch(key, ctx.ts)
+        if turn.history_read_ok:
+            self._sessions.touch(key, ctx.ts)
         try:
             self._sessions.record_turn(
                 key, turn.decision.session_id,

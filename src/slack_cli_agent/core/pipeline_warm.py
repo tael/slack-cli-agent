@@ -93,7 +93,7 @@ class WarmStage:
                 TurnView.of(turn), turn.key, decision,
             )
         turn.stages.mark("retrieval")
-        prompt = self._prompt.build(ctx, turn.scope, decision)
+        prompt, turn.history_read_ok = self._prompt.build_read(ctx, turn.scope, decision)
         turn.stages.mark("build_prompt")
         if decision.reset_reason == THRESHOLD_RESET_REASON:
             # The new session re-read the thread from the start (UserPrompt.build rebuilt

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from ..auth.principal import Principal
 from ..config.channel import ChannelConfig
-from ..slack.transcript import CurrentMessage
+from ..slack.transcript import CurrentMessage, TranscriptRead
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition
@@ -48,6 +48,9 @@ class TranscriptPort(Protocol):
         after_ts: str | float | None = None,
         exclude_self: bool = False,
     ) -> str: ...
+
+    # Same arguments as thread_transcript, plus whether the Slack read succeeded.
+    def read_thread(self, *args: Any, **kwargs: Any) -> TranscriptRead: ...
 
     def with_history(self, transcript: str, current: CurrentMessage, recent: str = "") -> str: ...
 

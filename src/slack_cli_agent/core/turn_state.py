@@ -69,6 +69,9 @@ class _Turn:
     # The run_id of the attempt before a session reset, kept so its
     # background work stays watched after the retry mints a new name.
     earlier_run_id: str = ""
+    # False when the history read failed: the session keeps its last_seen_ts so the
+    # next resume reads the span again.
+    history_read_ok: bool = True
     ack: IntakeAck | None = None
     response: EngineResponse = field(init=False)
     # Every engine call that may have run tools for this answer: the render
