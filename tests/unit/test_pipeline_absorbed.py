@@ -7,8 +7,10 @@ it posts the same answer to the thread a second time.
 
 from __future__ import annotations
 
-from pipeline_builders import FakeLateAddendum, build_pipeline, make_ctx, ok_response
+import pytest
+from pipeline_builders import FakeLateAddendum, FakePublisher, build_pipeline, make_ctx, ok_response
 
+from slack_cli_agent.core.errors import PartialPostError, SlackError
 from slack_cli_agent.slack.late_addendum import ThreadConsumption
 
 
@@ -60,3 +62,37 @@ def test_direct_messages_folded_into_one_reply_are_not_answered_again() -> None:
     fourth = "1700000008.500000"
     pipeline.handle(make_ctx(channel="D1", ts=fourth, thread_ts=fourth, text="반영되지 않은 말"))
     assert parts["publisher"].posted[-1]["text"] == "넷째 답"
+
+
+class _FailingPublisher(FakePublisher):
+    def __init__(self, failures: list[Exception]) -> None:
+        super().__init__()
+        self._failures = failures
+
+    def post(self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False) -> str | None:
+        if self._failures:
+            raise self._failures.pop(0)
+        return super().post(channel, thread_ts, text, rich, flat=flat)
+
+
+@pytest.mark.parametrize(
+    "failures",
+    [[SlackError("끊김"), SlackError("또 끊김")], [PartialPostError("2/3 에서 끊김", sent=2)]],
+)
+def test_message_folded_into_a_reply_that_failed_to_post_is_still_answered(failures: list[Exception]) -> None:
+    publisher = _FailingPublisher(failures)
+    checker = FakeLateAddendum("새 말", "1700000009.000000")
+    pipeline, parts = build_pipeline(
+        responses=[ok_response("첫 답"), ok_response("반영한 답"), ok_response("추가 말의 답")],
+        late_addendum=checker,
+        consumption=ThreadConsumption(), publisher=publisher,
+    )
+    assert pipeline.handle(make_ctx()).post_failed
+    calls_before = len(parts["runner"].calls)
+    checker.addendum = ""  # nothing is newer than the follow-up itself
+
+    outcome = pipeline.handle(make_ctx(ts="1700000009.000000", user="U2", text="새 말"))
+
+    assert outcome.ok and not outcome.post_failed
+    assert len(parts["runner"].calls) == calls_before + 1
+    assert publisher.posted[-1]["text"] == "추가 말의 답"

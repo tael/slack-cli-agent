@@ -102,7 +102,7 @@ class PublishStage:
     def draft(self, turn: _Turn) -> _Draft | None:
         """Guards and control tags over the answer. None when it has no settled recipient."""
         ctx = turn.ctx
-        body, previous_body = self._reply.absorb_late_addendum(
+        body, previous_body, absorbed = self._reply.absorb_late_addendum(
             ctx, turn.scope, turn.decision, turn.request, turn.response, turn.calls,
             turn,
         )
@@ -145,7 +145,7 @@ class PublishStage:
         return _Draft(
             body=body, watch_desc=watch_desc, watch_due_raw=watch_due_raw,
             closing=closing, had_nowatch=had_nowatch, recipient=recipient, resume=resume,
-            awaiting=awaiting,
+            awaiting=awaiting, absorbed=absorbed,
         )
 
     def publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome:
@@ -201,6 +201,7 @@ class PublishStage:
         # ledger and as training material in the archive.
         if delivery.posted:
             _answer_posted.set(True)
+            self._reply.commit_absorbed(ctx, draft.absorbed)
             self._recorder.keep_answer(turn, body, delivery.body)
         self._after_post.audit_handoff_claim(ctx, unfootered_body, turn.response, turn.decision)
         self._reply.record_delegation(ctx, turn.principal, draft.recipient, delivery.parts, delivery.body)
