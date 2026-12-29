@@ -136,6 +136,50 @@ class FakeCatchup:
         return 0
 
 
+class TestMentionHeldByGrace:
+    def test_a_mention_just_before_reconnect_is_queued_once_after_the_grace(self, database, ledger, clock):
+        from identity_support import fake_identity
+        from test_reliability import FakeHistoryReader
+        from test_worker import make_worker
+
+        from slack_cli_agent.observability.notices import NoticeCatalog
+        from slack_cli_agent.reliability.catchup import CatchupService
+        from slack_cli_agent.slack.gate import ResponseGate
+
+        clock.now = 100_000.0
+        settings = RuntimeSettings(catchup_grace_sec=120)
+        service = CatchupService(
+            history=FakeHistoryReader(history={"C1": [{"ts": "99990.0", "user": "U1", "text": "<@U_BOT> 질문"}]}),
+            gate=ResponseGate(),
+            notices=NoticeCatalog(),
+            settings=settings,
+            identity=fake_identity(user_id="U_BOT", bot_id="B123"),
+            now=clock,
+            started_at=0.0,
+        )
+        worker, queue, _client = make_worker(database=database, catchup=service, settings=settings)
+        coordinator = ConnectionCatchupCoordinator(
+            store=ledger,
+            catch_up=lambda window: worker.catch_up(["C1"], window_sec=window),
+            settings=settings,
+            owner="w1",
+            now=clock,
+        )
+        ledger.record_connection(ConnectionKind.RECONNECT)
+
+        coordinator.tick()
+        assert queue.pending() == []
+        clock.now = 100_119.0
+        coordinator.tick()
+        assert queue.pending() == []
+
+        for later in (100_130.0, 100_800.0):
+            clock.now = later
+            coordinator.tick()
+        assert [job.context.ts for job in queue.pending()] == ["99990.0"]
+        assert ledger.pending() == []
+
+
 class TestCoordinator:
     def coordinator(self, ledger, clock, catchup, **config) -> ConnectionCatchupCoordinator:
         return ConnectionCatchupCoordinator(
@@ -143,6 +187,7 @@ class TestCoordinator:
             catch_up=catchup,
             settings=RuntimeSettings(**config),
             owner="w1",
+            now=clock,
         )
 
     def test_connection_record_present_calls_catchup(self, ledger, clock):

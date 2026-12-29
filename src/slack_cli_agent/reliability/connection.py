@@ -11,6 +11,7 @@ several workers may run, so claiming has to be decided in one shared place.
 from __future__ import annotations
 
 import logging
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -85,6 +86,10 @@ class CatchupTriggerStore(ABC):
         """Hands the claim back so the span is picked up without waiting for
         the lease to expire."""
 
+    @abstractmethod
+    def defer(self, generations: tuple[int, ...], until: float) -> None:
+        """Keeps the span unfinished and claimable again from `until`."""
+
 
 class ConnectionCatchupCoordinator:
     """Turns a socket reconnect into a catch-up sweep.
@@ -101,11 +106,13 @@ class ConnectionCatchupCoordinator:
         catch_up: Callable[[float], object],
         settings: RuntimeSettings,
         owner: str,
+        now: Callable[[], float] = time.time,
     ) -> None:
         self._store = store
         self._catch_up = catch_up
         self._settings = settings
         self._owner = owner
+        self._now = now
 
     def tick(self) -> None:
         claimed = self._store.claim(self._owner, lease_sec=self._settings.catchup_lease_sec)
@@ -119,13 +126,20 @@ class ConnectionCatchupCoordinator:
             claimed.gap_sec,
             window,
         )
+        # A sweep this early skips mentions from before the reconnect as
+        # possibly in flight, and no socket event will bring them back.
+        settled_at = claimed.connected_at + self._settings.catchup_grace_sec
+        swept_at = self._now()
         try:
             self._catch_up(window)
         except Exception:
             # Without this, nobody can pick the span up until the lease expires.
             self._store.release(claimed.generations)
             raise
-        self._store.complete(claimed.generations)
+        if swept_at < settled_at:
+            self._store.defer(claimed.generations, settled_at)
+        else:
+            self._store.complete(claimed.generations)
 
     def window_for(self, claimed: ClaimedGap) -> float:
         # The grace covers the poll interval between losing the socket and

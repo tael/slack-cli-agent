@@ -149,6 +149,16 @@ class SqliteConnectionEpochs(SqliteRepository, ConnectionEpochRecorder, CatchupT
             (PENDING, *generations),
         )
 
+    def defer(self, generations: tuple[int, ...], until: float) -> None:
+        if not generations:
+            return
+        placeholders = ",".join("?" for _ in generations)
+        self._execute(
+            f"UPDATE connection_epochs SET state = ?, lease_owner = '', lease_until = ?"
+            f" WHERE generation IN ({placeholders})",
+            (RUNNING, until, *generations),
+        )
+
     def purge_done(self, older_than: float) -> int:
         """Drops closed epochs so the ledger doesn't grow without bound.
 
