@@ -31,6 +31,7 @@ class ToolCall:
     name: str
     input: Mapping[str, object] = field(default_factory=dict)
     result: str = ""
+    failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,9 @@ def _tool_calls_in(rows: Sequence[Mapping[str, object]]) -> tuple[ToolCall, ...]
                 body = block.get("content")
                 if isinstance(body, list):
                     body = " ".join(part.get("text", "") for part in body if isinstance(part, Mapping))
-                calls[idx] = replace(calls[idx], result=str(body or ""))
+                calls[idx] = replace(
+                    calls[idx], result=str(body or ""), failed=block.get("is_error") is True
+                )
     return tuple(calls)
 
 
@@ -490,6 +493,8 @@ def fix_unverified(turn: Turn) -> str | None:
     after = [c for c in calls[last + 1:] if c.name == "Bash" or c.name.startswith("mcp__")]
     if not after:
         return f'no_recheck:"{claim.group(0)}"'
+    if all(c.failed for c in after):
+        return f'recheck_failed:"{claim.group(0)}"'
     request = _current_request(turn.user_prompt)
     if rules.FAIL_WORD_RE.search(request):
         targets = {m.group(0) for m in rules.FAIL_TARGET_RE.finditer(request)}
