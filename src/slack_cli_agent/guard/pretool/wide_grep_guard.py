@@ -72,6 +72,14 @@ REASON = (
     "Grep 도구에 path 와 glob 을 준다."
 )
 
+#: Child directories above which a tree is too slow to search in the foreground.
+CROWDED_SUBDIRS = 100
+CROWDED_REASON = (
+    "[전체 기록 grep 차단] {root} 는 하위 폴더가 {limit}개를 넘어 전체를 훑으면 Bash 제한 시간을 "
+    "넘긴다. 먼저 `ls {root}` 로 이름을 보고 해당하는 하위 폴더만 검색한다. 전체를 꼭 "
+    "읽어야 하면 run_in_background 로 돌린다."
+)
+
 
 def _home() -> str:
     return os.environ.get("HOME") or os.path.expanduser("~")
@@ -381,7 +389,24 @@ def expand_command(command: str, seed: Mapping[str, str] | None = None) -> str:
     return "".join(parts)
 
 
-def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -> bool:
+def _is_crowded(path: str | None) -> bool:
+    if path is None:
+        return False
+    count = 0
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                count += entry.is_dir(follow_symlinks=False)
+                if count > CROWDED_SUBDIRS:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
+                 background: bool = False) -> str | None:
+    """The deny reason for ``command``, or None when it may run."""
     roots, projects = wide_roots(env)
     find_tops = {os.path.realpath("/"), os.path.realpath(_home())}
     tmp_vars = {name: env[name] for name in TMP_ENVS if env.get(name)}
@@ -394,6 +419,7 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
             continue
         segments.extend(hookkit.command_segments(inner, cwd))
     found_wide = False
+    crowded: str | None = None
     known: dict[str, str] = {}
     for segment in segments:
         _remember_assignments(segment.words, known)
@@ -407,23 +433,29 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
                 _is_wide(r, roots, projects) or _wide_glob_dir(r, projects) for r in find_roots)
             reads_transcripts = not (_find_is_narrow(words) or _find_reads_no_transcript(words, find_roots, projects))
             if wide_find and _find_execs_grep(words) and reads_transcripts:
-                return True
+                return REASON
             if any(r is not None and os.path.realpath(r) in find_tops for r in find_roots) \
                     and not _find_depth_capped(words):
-                return True
+                return REASON
             found_wide = found_wide or wide_find
             continue
         if head not in GREPS and head not in ALWAYS_RECURSIVE:
             continue
         prefix = segment.words[: len(segment.words) - len(words)]
         if found_wide and any(os.path.basename(w) == "xargs" for w in prefix):
-            return True
+            return REASON
         paths = [hookkit.resolve(p, segment.cwd) for p in search_paths(words)]
         if any(_wide_glob(p, projects) for p in paths):
-            return True
-        if _recursive(words) and any(_is_wide(p, roots, projects) for p in paths):
-            return True
-    return False
+            return REASON
+        if not _recursive(words):
+            continue
+        if any(_is_wide(p, roots, projects) for p in paths):
+            return REASON
+        if not background and crowded is None:
+            crowded = next((p for p in paths if _is_crowded(p)), None)
+    if crowded is None:
+        return None
+    return CROWDED_REASON.format(root=os.path.realpath(crowded), limit=CROWDED_SUBDIRS)
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
@@ -431,9 +463,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     command = str(call.tool_input.get("command", ""))
     cwd = call.data.get("cwd")
-    if not is_wide_grep(command, call.env, cwd if isinstance(cwd, str) else None):
+    reason = grep_verdict(command, call.env, cwd if isinstance(cwd, str) else None,
+                          background=bool(call.tool_input.get("run_in_background")))
+    if reason is None:
         return None
-    return hookkit.GuardResult(deny=REASON, rule_id="wide_grep")
+    return hookkit.GuardResult(deny=reason, rule_id="wide_grep")
 
 
 def main(argv: list[str]) -> int:

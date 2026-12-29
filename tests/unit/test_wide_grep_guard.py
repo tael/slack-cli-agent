@@ -139,3 +139,38 @@ def test_option_values_and_files_are_not_roots(template: str, state_dir: Path) -
     payload, env = _bash(template.format(state=state_dir), state_dir)
     result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
     assert result is None
+
+
+@pytest.fixture
+def crowded(tmp_path: Path) -> Path:
+    root = tmp_path / "tasks"
+    for index in range(wide_grep_guard.CROWDED_SUBDIRS + 1):
+        (root / f"job{index}").mkdir(parents=True)
+    return root
+
+
+@pytest.mark.parametrize("template", [
+    "ls {root}; grep -rIl -i x {root} --exclude-dir=node_modules | head",
+    "grep -rlE 'a|b' src {root} --include='*.md' 2>/dev/null",
+    "cd {root} && grep -r x .",
+    "rg -l x {root}",
+])
+def test_recursive_grep_over_many_subfolders_is_denied(template: str, crowded: Path, state_dir: Path) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is not None
+    assert str(crowded.resolve()) in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(("template", "extra"), [
+    ("grep -rl x {root}/job1 {root}/job2", {}),
+    ("grep -l x {root}/notes.md", {}),
+    ("find {root} -name '*.md'", {}),
+    ("grep -rl x {root}", {"run_in_background": True}),
+])
+def test_searches_that_stay_allowed_over_many_subfolders(
+    template: str, extra: dict[str, Any], crowded: Path, state_dir: Path,
+) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir, **extra)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is None
