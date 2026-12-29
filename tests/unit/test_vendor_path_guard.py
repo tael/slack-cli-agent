@@ -232,7 +232,10 @@ class TestRecursiveSearch:
         assert recursive_hit(f"grep -rn x {tmp_path / 'other'}") is None
         assert recursive_hit(f"grep -rn x {tmp_path / 'missing'}") is None
 
-    def test_subdirectory_beyond_search_upper_bound_is_not_scanned(self, tmp_path: Path) -> None:
+    def test_subdirectory_beyond_search_upper_bound_is_not_scanned(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("slack_cli_agent.guard.pretool.vendor_path_guard.MAX_SUBDIRS", 30)
         for i in range(40):
             (tmp_path / f"d{i:02d}").mkdir()
         (tmp_path / "d39" / "venv").mkdir()
@@ -535,6 +538,20 @@ class TestRecursiveGrepNestedRepository:
     ) -> None:
         root = self._tree(tmp_path)
         assert recursive_hit(f"grep -rn planner . {exclusion}", str(root), env={}) is None
+
+    def test_dependencies_late_in_a_wide_folder_are_still_excluded(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard.pretool.vendor_path_guard import GREP_EXCLUDES
+
+        for index in range(250):
+            (tmp_path / f"task-{index:03}").mkdir()
+        (tmp_path / "task-249" / "node_modules").mkdir()
+        command = f"grep -l planner {tmp_path} -r --include=*.py"
+        data = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}
+
+        fixed = rewrite_for(data, env={})
+
+        assert fixed is not None
+        assert fixed["command"] == command.replace("grep -l", f"grep {GREP_EXCLUDES} -l")
 
     def test_dependencies_under_a_hidden_folder_are_still_caught(self, tmp_path: Path) -> None:
         (tmp_path / ".tools" / "node_modules").mkdir(parents=True)
