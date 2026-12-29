@@ -45,6 +45,7 @@ from typing import Any, ClassVar
 from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.errors import ConfigError
+from ..core.jsonl import jsonl_lines
 from ..prompt.cache_boundary import strip_cache_boundary
 from .base import (
     Engine,
@@ -533,7 +534,7 @@ class CodexEngine(Engine):
     @staticmethod
     def _cli_error_messages(stdout: str) -> list[str]:
         messages: list[str] = []
-        for line in stdout.splitlines():
+        for line in jsonl_lines(stdout):
             try:
                 event = json.loads(line)
             except (json.JSONDecodeError, ValueError):
@@ -662,7 +663,7 @@ class CodexEngine(Engine):
         blocked: list[str] = []
         bypass: list[str] = []
         malformed = False
-        for line in output.splitlines():
+        for line in jsonl_lines(output):
             if not line.strip():
                 continue
             try:

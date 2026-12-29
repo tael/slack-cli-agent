@@ -13,6 +13,7 @@ from typing import Any
 
 from .audit_engine_timing import engine_timing_audit_fields
 from .audit_warm import warm_audit_fields
+from .jsonl import jsonl_lines
 
 #: The block the interactive transport adds to its -p-shaped result JSON.
 INTERACTIVE_RAW_KEY = "interactive"
@@ -34,7 +35,7 @@ def _block_in_stdout(raw: Mapping[str, Any]) -> Mapping[str, Any] | None:
     stdout = raw.get("stdout")
     if not isinstance(stdout, str) or INTERACTIVE_RAW_KEY not in stdout:
         return None
-    for line in reversed(stdout.splitlines()):
+    for line in reversed(jsonl_lines(stdout)):
         try:
             event = json.loads(line)
         except json.JSONDecodeError:

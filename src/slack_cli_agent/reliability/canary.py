@@ -20,6 +20,7 @@ from typing import Any
 
 from ..core.errors import ConfigError
 from ..core.failure_notice import failure_notice
+from ..core.jsonl import jsonl_lines
 from ..storage.atomic_file import write_text_atomic
 
 PASSED = "passed"
@@ -110,7 +111,7 @@ def result_line(result: CanaryResult) -> str:
 
 def parse_result_line(output: str) -> CanaryResult:
     """The last line of `output` that holds a result object; unknown when there is none."""
-    for line in reversed((output or "").splitlines()):
+    for line in reversed(jsonl_lines(output or "")):
         try:
             data = json.loads(line)
             if isinstance(data, dict) and "status" in data:

@@ -26,11 +26,13 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from slack_cli_agent.core.jsonl import jsonl_lines
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.command_writes import is_write_call
     from slack_cli_agent.guard.pretool import turn_budget
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.core.jsonl import jsonl_lines
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.command_writes import is_write_call
     from slack_cli_agent.guard.pretool import turn_budget
@@ -91,7 +93,7 @@ def started_and_wrote(path: Path) -> tuple[float | None, bool]:
     started: float | None = None
     wrote = False
     try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        lines = jsonl_lines(path.read_text(encoding="utf-8", errors="ignore"))
     except OSError:
         return None, False
     for line in lines:

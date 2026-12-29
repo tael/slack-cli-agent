@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from slack_cli_agent.core.jsonl import jsonl_lines
+
 #: Path of the running job's inbox file, set per turn by the pipeline.
 INBOX_ENV = "SCA_STEERING_INBOX"
 
@@ -77,7 +79,7 @@ def _is_sealed(lock: Path) -> bool:
 
 def _read_lines(path: Path) -> list[str]:
     try:
-        return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [line for line in jsonl_lines(path.read_text(encoding="utf-8")) if line.strip()]
     except FileNotFoundError:
         return []
 

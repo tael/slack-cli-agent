@@ -41,6 +41,7 @@ from probe_profiles import NAME_PATTERN, profile_dirs, profile_path
 
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.core.errors import ConfigError
+from slack_cli_agent.core.jsonl import jsonl_lines
 from slack_cli_agent.reliability.restart import restart_confirmed
 from slack_cli_agent.reliability.supervisor import read_pid
 from slack_cli_agent.storage.atomic_file import write_text_atomic
@@ -186,7 +187,7 @@ def restart_services(
 def audit_summary(audit_log: Path, message_ts: str) -> dict[str, Any]:
     """The request row of the probe turn in audit.jsonl, reduced to SUMMARY_FIELDS."""
     try:
-        lines = audit_log.read_text(encoding="utf-8").splitlines()
+        lines = jsonl_lines(audit_log.read_text(encoding="utf-8"))
     except OSError:
         return {}
     for line in reversed(lines[-200:]):

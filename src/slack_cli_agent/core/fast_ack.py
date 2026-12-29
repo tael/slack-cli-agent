@@ -28,6 +28,7 @@ from .ack_claims import HAIKU_OWNER, AckClaims
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .intake_ack import ACK_LIMIT, HAIKU_SOURCE, _ts_of, clean_ack
+from .jsonl import jsonl_lines
 from .pipeline_ack import AckTarget
 from .spawn import TaskSpawner
 from .timezones import KST
@@ -217,7 +218,7 @@ class SdkHaikuProcess:
             out, _ = self._process.communicate(self._prompt)
         except subprocess.TimeoutExpired:
             return HaikuResult("timeout")
-        return answer_of(out.splitlines()) or HaikuResult("error")
+        return answer_of(jsonl_lines(out)) or HaikuResult("error")
 
     def close(self) -> None:
         # A collected process ends by itself: its input is closed at the result.

@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.core.jsonl import jsonl_lines
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, STOP_OUTCOME_EVENT
 
 NS_PER_S = 1_000_000_000
@@ -223,7 +224,7 @@ def lead_answered_teammates(transcript_path: str | None, names: set[str]) -> boo
     if not transcript_path or not names:
         return None
     try:
-        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+        lines = jsonl_lines(Path(transcript_path).read_text(encoding="utf-8"))
     except OSError:
         return None
     last_message: dict[str, int] = {}

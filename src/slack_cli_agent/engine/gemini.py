@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from ..config.profile import McpServerSpec
+from ..core.jsonl import jsonl_lines
 from .base import (
     TRUNCATED_RAW_KEY,
     ElapsedSource,
@@ -366,7 +367,7 @@ class GeminiEngine(Engine):
         this run's only when it is the conversation's first.
         """
         steps: dict[Any, Usage] = {}
-        for line in stdout.splitlines():
+        for line in jsonl_lines(stdout):
             event = json_object_line(line)
             step = event.get("step_update") if event is not None else None
             if not isinstance(step, Mapping) or step.get("state") != "DONE":
@@ -399,7 +400,7 @@ class GeminiEngine(Engine):
         empty answer, so it stays unreadable.
         """
         found: Mapping[str, Any] | None = None
-        for line in stdout.splitlines():
+        for line in jsonl_lines(stdout):
             event = json_object_line(line)
             if event is None or event.get("event") != "result":
                 continue
@@ -426,7 +427,7 @@ class GeminiEngine(Engine):
         return 0.0, ElapsedSource.UNKNOWN
 
     def tools_already_ran(self, stdout: str) -> bool:
-        return any(self.progress_tool_name(line) not in ("", "agent_response") for line in stdout.splitlines())
+        return any(self.progress_tool_name(line) not in ("", "agent_response") for line in jsonl_lines(stdout))
 
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
         info = response.raw.get("usage_limit") if isinstance(response.raw, Mapping) else None

@@ -25,6 +25,7 @@ from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import ABSORBED_FIELD, AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
+from .jsonl import jsonl_lines
 from .markers import is_closing_reply, is_deferral_reply, take_ask_tag, take_continue_tag
 from .timeout_answer import FirstAttempt, timeout_answer
 
@@ -215,7 +216,7 @@ def budget_pressure(log_path: Path | None, session_id: str, since: float) -> boo
         with log_path.open("rb") as handle:
             handle.seek(0, 2)
             handle.seek(max(handle.tell() - GUARD_LOG_TAIL_BYTES, 0))
-            lines = handle.read().decode("utf-8", "replace").splitlines()
+            lines = jsonl_lines(handle.read().decode("utf-8", "replace"))
     except OSError:
         return False
     for line in lines:
