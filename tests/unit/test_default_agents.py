@@ -203,7 +203,7 @@ class TestStateDirectoryOverride:
 
     def test_the_session_log_folder_follows_claude_codes_naming(self) -> None:
         profile = _profile(work_root="/Users/Shared/ba_bot/.work")
-        assert "~/.claude/projects/-Users-Shared-ba_bot--work/" in _table(profile)["probe"].prompt
+        assert "~/.claude/projects/-Users-Shared-ba-bot--work/" in _table(profile)["probe"].prompt
 
     def test_a_dangling_link_fails_instead_of_falling_back(self, tmp_path: Path) -> None:
         link = tmp_path / "state" / "agents" / "slack.md"

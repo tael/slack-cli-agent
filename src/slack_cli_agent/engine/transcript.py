@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from ..config.paths import claude_project_slug
 from ..core.jsonl import jsonl_lines
 from .codex import CODEX_USAGE_KEY_MAP
 from .gemini_proto import (  # noqa: F401
@@ -246,21 +247,10 @@ class SessionTranscriptReader(ABC):
         return True
 
 
-def claude_project_slug(workdir: Path) -> str:
-    """The directory name Claude Code derives from a work directory.
-
-    `/` and `.` in the absolute path become `-`. Both the session transcript
-    and the memory directory sit under `<home>/.claude/projects/<this slug>`, so
-    the rule is named once here (engine/claude.py prepare()).
-    """
-    return str(workdir).replace("/", "-").replace(".", "-")
-
-
 class ClaudeTranscriptReader(SessionTranscriptReader):
     """Reads the jsonl session transcript the Claude Code CLI writes.
 
     Path: <home>/.claude/projects/<slugified workdir>/<session_id>.jsonl.
-    The slug replaces "/" and "." in the absolute workdir path with "-".
     """
 
     def __init__(self, workdir: Path, home: Path | None = None) -> None:

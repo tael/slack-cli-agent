@@ -49,6 +49,7 @@ from typing import Any, ClassVar
 from ..auth.policy import OPERATOR_TOOLS
 from ..auth.principal import TrustLevel
 from ..auth.tools import SKILL_TOOL
+from ..config.paths import claude_project_slug
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
 from ..guard import main_direct
@@ -82,7 +83,7 @@ from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings
 from .shared_skills import ensure_skill_discovery_link
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
-from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
+from .transcript import ClaudeTranscriptReader, recover_handoff_over_silence
 
 _USAGE_LIMIT_HINTS = (
     "weekly limit", "usage limit", "rate limit",
@@ -481,11 +482,10 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
         """Points this work directory's engine-side memory path at StatePaths.memory.
 
         Claude Code reads memory from `<home>/.claude/projects/<slug>/memory`,
-        one directory per work directory. A channel pointed at another
-        directory therefore starts with an empty memory, and what earlier turns
-        saved is not loaded. A bot's memory is one set per bot, so each slug's
-        path becomes a symlink to StatePaths.memory and every channel reads and
-        writes the same files.
+        one directory per work directory. A channel pointed at another directory
+        therefore starts with an empty memory and loads nothing saved earlier.
+        A bot's memory is one set per bot, so each slug's path becomes a symlink
+        to StatePaths.memory and every channel reads and writes the same files.
 
         The link only fixes reads: that path still holds a `.claude` component,
         which Write and Bash refuse in dontAsk mode, so the

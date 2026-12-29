@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,6 +58,16 @@ def default_profile_write_dir(
     env = os.environ if env is None else env
     configured = _env_dirs(env)
     return configured[0] if configured else user_profile_dir(env, home)
+
+
+def claude_project_slug(workdir: Path | str) -> str:
+    """The directory name Claude Code derives from a work directory.
+
+    Every character other than an ASCII letter or digit becomes `-`. Session
+    transcripts and the memory directory sit under
+    `<home>/.claude/projects/<this slug>`.
+    """
+    return re.sub(r"[^A-Za-z0-9]", "-", str(workdir))
 
 
 @dataclass(frozen=True)

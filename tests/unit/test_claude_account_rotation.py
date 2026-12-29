@@ -16,6 +16,7 @@ from test_engine import (
     profile_with,
 )
 
+from slack_cli_agent.config.paths import claude_project_slug
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude_accounts import (
     DEFAULT_COOLDOWN_SEC,
@@ -30,7 +31,6 @@ from slack_cli_agent.engine.environment import (
 )
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
 from slack_cli_agent.engine.switcher import EngineSwitcher
-from slack_cli_agent.engine.transcript import claude_project_slug
 
 
 class _LimitEngine(RecordingEngine):

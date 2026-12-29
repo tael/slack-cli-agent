@@ -14,7 +14,7 @@ from ..core.secrets import contains_secret, redact
 from .agent_definition import ADVISOR_NAME, AGENT_NAME_RE
 from .agent_definition import AgentDefinition as AgentDefinition
 from .default_agents import default_agents
-from .paths import StatePaths
+from .paths import StatePaths, claude_project_slug
 from .research_routing import research_route
 from .secret_ref import resolve_mapping
 
@@ -829,15 +829,12 @@ class Profile:
         return self._with_slots_filled(definition)
 
     def _with_slots_filled(self, definition: AgentDefinition) -> AgentDefinition:
-        # Claude Code names a project's session folder after its path with every
-        # character other than ASCII letters, digits, '_' and '-' turned into '-'.
-        session_folder = re.sub(r"[^A-Za-z0-9_-]", "-", str(self.work_root))
         prompt = definition.prompt
         for slot, value in (
             ("<<STATE_DIR>>", str(self.state_dir)),
             ("<<DATA_DIR>>", str(self.data_dir)),
             ("<<WORK_ROOT>>", str(self.work_root)),
-            ("<<SESSION_LOG_DIR>>", f"~/.claude/projects/{session_folder}"),
+            ("<<SESSION_LOG_DIR>>", f"~/.claude/projects/{claude_project_slug(self.work_root)}"),
         ):
             prompt = prompt.replace(slot, value)
         return definition if prompt == definition.prompt else replace(definition, prompt=prompt)

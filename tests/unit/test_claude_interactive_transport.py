@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.config.paths import claude_project_slug
 from slack_cli_agent.engine.claude_interactive import exit_handoff
 from slack_cli_agent.engine.claude_interactive import transport as transport_mod
 from slack_cli_agent.engine.claude_interactive.argv import (
@@ -27,7 +28,6 @@ from slack_cli_agent.engine.claude_interactive.pty_driver import (
 )
 from slack_cli_agent.engine.claude_interactive.transport import (
     InteractiveTransport,
-    project_slug,
     transcript_path_for,
 )
 from slack_cli_agent.engine.claude_interactive.tui_dialogs import strip_screen
@@ -139,8 +139,8 @@ def harness(tmp_path: Path) -> Harness:
 
 
 def test_slug_and_transcript_path(tmp_path: Path) -> None:
-    assert project_slug("/Users/Shared/shinji-work") == "-Users-Shared-shinji-work"
-    assert project_slug("/a/ba_bot.x") == "-a-ba-bot-x"
+    assert claude_project_slug("/Users/Shared/shinji-work") == "-Users-Shared-shinji-work"
+    assert claude_project_slug("/a/ba_bot.x") == "-a-ba-bot-x"
     path = transcript_path_for({"HOME": "/h"}, "/Users/Shared/w", SID)
     assert path == Path(f"/h/.claude/projects/-Users-Shared-w/{SID}.jsonl")
 
