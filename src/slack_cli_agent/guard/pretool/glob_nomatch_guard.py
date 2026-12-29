@@ -1,4 +1,5 @@
-"""PreToolUse Bash rewrite: zsh runs an unmatched glob and a command kept in a variable the way bash does.
+"""PreToolUse Bash rewrite: zsh runs an unmatched glob, a command kept in a variable and a function
+definition the way bash does.
 
 zsh's default ``nomatch`` option aborts a command whose unquoted glob matches
 nothing ("no matches found") before the command runs, even for arguments
@@ -16,11 +17,18 @@ $B run`` looks for a program named ``python3 x.py``. The guard prepends
 ``setopt shwordsplit`` when the command runs such a variable. Quoted variables
 and arrays keep their words.
 
+The shell that runs the command has the user's aliases, and zsh expands them
+while parsing, so ``g(){ ...; }`` fails when ``g`` is an alias. zsh parses the
+whole command before running any of it, so the guard removes the aliases first
+and hands the command to a second ``eval``.
+
 Behaviour
 - Rewrite a Bash command that has an unquoted ``*``, ``?`` or ``[...]``
   outside heredoc bodies; the prefix is a no-op outside zsh.
 - Rewrite a Bash command that assigns a quoted value with a space to a
   variable and has that variable, unquoted, where a program name goes.
+- Rewrite a Bash command that defines a shell function into ``unalias`` of the
+  function names followed by ``eval`` of the quoted command.
 - Leave out an option the command already sets itself.
 
 Never fails the tool call on its own error.
@@ -29,6 +37,7 @@ Never fails the tool call on its own error.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -50,6 +59,9 @@ MULTIWORD_ASSIGNMENT = re.compile(
 VARIABLE_AS_PROGRAM = re.compile(
     r"""(?:^|[;&|({\n]|\b(?:do|then|else|if|while|until|time)\s|!\s)[ \t]*(?:timeout\s+\d+[smh]?\s+)?"""
     r"""\$(?:(?P<bare>[A-Za-z_]\w*)|\{(?P<braced>[A-Za-z_]\w*)\})(?=[\s;&|)]|$)""")
+FUNCTION_DEFINITION = re.compile(
+    r"""(?:^|[;&|({\n]|\b(?:then|do|else)\s)[ \t]*"""
+    r"""(?:function[ \t]+(?P<keyword>[A-Za-z_][\w-]*)|(?P<name>[A-Za-z_][\w-]*)[ \t]*\([ \t]*\)\s*[{(])""")
 BRACKET_CLASS = re.compile(r"\[[^\]\s]+\]")
 
 NOTE = (
@@ -61,6 +73,10 @@ SPLIT_NOTE = (
     "[변수 명령 보정] zsh 는 따옴표 없는 변수를 단어로 나누지 않아 명령과 인자를 담은 변수를 "
     "실행하면 실패한다. bash 처럼 나누도록 shwordsplit 을 앞에 붙였다. 공백이 든 값을 "
     "인자 하나로 넘길 때는 \"$변수\" 로 감싼다."
+)
+ALIAS_NOTE = (
+    "[함수 정의 보정] 사용자 셸의 별칭과 함수 이름이 같으면 zsh 가 정의를 해석하지 못한다. "
+    "함수 이름의 별칭을 먼저 풀고 명령 전체를 eval 로 실행하도록 바꿨다."
 )
 
 
@@ -99,6 +115,44 @@ def runs_multiword_variable(command: str) -> bool:
         (found["bare"] or found["braced"]) in assigned for found in VARIABLE_AS_PROGRAM.finditer(command))
 
 
+def _code_text(command: str) -> str:
+    """``command`` without heredoc bodies, quoted text and comments."""
+    command = hookkit.strip_heredocs(command)
+    kept: list[str] = []
+    quote = ""
+    escaped = False
+    comment = False
+    for char in command:
+        if comment:
+            comment = char != "\n"
+            if comment:
+                continue
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (not kept or kept[-1] in " \t\n;&|("):
+            comment = True
+        else:
+            kept.append(char)
+    return "".join(kept)
+
+
+def defined_functions(command: str) -> list[str]:
+    found = FUNCTION_DEFINITION.finditer(_code_text(command))
+    return sorted({match["keyword"] or match["name"] for match in found})
+
+
+def _unaliased(names: list[str], command: str) -> str:
+    unalias = f'if [ -n "$ZSH_VERSION" ]; then unalias {" ".join(names)} 2>/dev/null; fi; '
+    return f"{unalias}eval {shlex.quote(command)}"
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
@@ -109,12 +163,20 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         fixes.append(("unquoted_glob", PREFIX, NOTE))
     if not SPLIT_ALREADY_SET.search(command) and runs_multiword_variable(command):
         fixes.append(("multiword_variable", SPLIT_PREFIX, SPLIT_NOTE))
-    if not fixes:
+    names = defined_functions(command)
+    if not fixes and not names:
         return None
-    rules, prefixes, notes = zip(*fixes, strict=True)
+    rules = [rule for rule, _, _ in fixes]
+    notes = [note for _, _, note in fixes]
+    prefixes = [prefix for _, prefix, _ in fixes]
+    body = command
+    if names:
+        rules.append("alias_function")
+        notes.append(ALIAS_NOTE)
+        body = _unaliased(names, command)
     return hookkit.GuardResult(
         context="\n".join(notes),
-        updated_input={**tool_input, "command": "".join(prefixes) + command},
+        updated_input={**tool_input, "command": "".join(prefixes) + body},
         rule_id="+".join(rules),
         match=command[:200],
     )

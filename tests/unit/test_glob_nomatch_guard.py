@@ -86,3 +86,21 @@ class TestCommandInVariable:
     def test_both_fixes_apply_together(self) -> None:
         command = 'B="ls -d"; $B *.none'
         assert _rewritten(command) == guard.PREFIX + guard.SPLIT_PREFIX + command
+
+
+class TestFunctionDefinition:
+    @pytest.mark.parametrize("command", [
+        "python3 -c 'def main(): pass'",
+        'echo "g(){ :; }"',
+        "ls # call g() {",
+        "cat > f.sh <<'EOF'\ng(){ :; }\nEOF",
+        "x=$(date); echo $((1 + (2)))",
+        "arr=(); echo ok",
+    ])
+    def test_text_that_is_not_a_definition_is_untouched(self, command: str) -> None:
+        assert _rewritten(command) is None
+
+    def test_apostrophe_in_a_comment_does_not_hide_a_definition(self) -> None:
+        rewritten = _rewritten("# don't\ng(){ :; }")
+        assert rewritten is not None
+        assert "unalias g " in rewritten

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -64,3 +65,41 @@ class TestCommandInVariable:
             pytest.skip(f"{shell} is not installed")
         proc = _run(shell, self._rewritten(), tmp_path)
         assert (proc.returncode, proc.stdout) == (0, "[a][p q]")
+
+
+def _guarded(command: str) -> str:
+    result = guard.check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": command}}))
+    if result is None or result.updated_input is None:
+        return command
+    return str(result.updated_input["command"])
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh is not installed")
+class TestFunctionNamedLikeAlias:
+    @staticmethod
+    def _eval(command: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+        # The engine sources the user's aliases and then evals the whole command string.
+        script = f"alias g=git; alias get=false; eval {shlex.quote(command)}"
+        return _run("zsh", script, cwd)
+
+    @pytest.mark.parametrize("command", [
+        "g(){ echo \"got $1\"; }\ng 'a b'",
+        "mkdir -p d; cd d; g () { echo \"got $1\"; }; g 'a b'",
+        "function get { echo \"got $1\"; }; get 'a b'",
+    ])
+    def test_definition_runs_after_the_fix(self, tmp_path: Path, command: str) -> None:
+        assert self._eval(command, tmp_path).stdout != "got a b\n"
+        proc = self._eval(_guarded(command), tmp_path)
+        assert proc.stderr == ""
+        assert proc.stdout == "got a b\n"
+        assert proc.returncode == 0
+
+    def test_exit_status_and_glob_fix_survive(self, tmp_path: Path) -> None:
+        proc = self._eval(_guarded("g(){ ls *.none; }; g; exit 7"), tmp_path)
+        assert "no matches found" not in proc.stderr
+        assert proc.returncode == 7
+
+    def test_wrapped_command_runs_in_bash(self, tmp_path: Path) -> None:
+        proc = _run("bash", _guarded("g(){ echo ok; }; g"), tmp_path)
+        assert proc.stdout == "ok\n"
+        assert proc.stderr == ""
