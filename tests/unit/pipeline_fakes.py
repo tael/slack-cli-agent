@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 from slack_cli_agent.engine.base import Engine, EngineRequest, EngineResponse
 from slack_cli_agent.slack.transcript import TranscriptRead
+
+
+class _Transcribes(Protocol):
+    read_ok: bool
+
+    def thread_transcript(self, *args: Any, **kwargs: Any) -> str: ...
 
 
 class ReadViaTranscript:
@@ -13,8 +19,8 @@ class ReadViaTranscript:
 
     read_ok = True
 
-    def read_thread(self, *args: Any, **kwargs: Any) -> TranscriptRead:
-        body = self.thread_transcript(*args, **kwargs)  # type: ignore[attr-defined]
+    def read_thread(self: _Transcribes, *args: Any, **kwargs: Any) -> TranscriptRead:
+        body = self.thread_transcript(*args, **kwargs)
         return TranscriptRead(body=body, read_ok=self.read_ok)
 
 
