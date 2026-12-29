@@ -156,7 +156,7 @@ class PublishStage:
         # and a trailing tag the strip reads from the end.
         body = self._reply.recover_unposted_render(body, ctx, turn.request, turn.decision, turn.calls)
         body, image_ts = self._reply.post_generated_images(body, ctx, turn.start, turn.calls, turn.flat)
-        body = with_tab_check(body, self._transcript(turn), turn.start)
+        body = with_tab_check(body, lambda: self._transcript(turn), turn.start)
         footer_config = self._channels.get(ctx.channel)
 
         # One value feeds both the ETA line and the stored report_due_at.
