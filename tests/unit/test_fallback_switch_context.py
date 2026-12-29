@@ -6,10 +6,13 @@ that prompt alone leaves it without the earlier conversation.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from pipeline_builders import build_pipeline, make_ctx, ok_response
+import pytest
+from pipeline_builders import build_pipeline, fail_response, make_ctx, ok_response
 from pipeline_fakes import FakeTranscriptBuilder
 from pipeline_support import swap
 from test_engine import SETTINGS, claude_profile, codex_profile
@@ -140,3 +143,123 @@ class TestLegacyFallbackNamedRows:
             key, fallback.serving_name(), legacy_engines=legacy_session_names(fallback),
         )
         assert after.resume is False
+
+
+SECOND_MESSAGE = "second question"
+SECOND_REPLY = "second"
+THIRD_MESSAGE = "third question"
+
+
+class _Thread:
+    """A claude-primary pipeline whose turns can be driven one message at a time."""
+
+    def __init__(self, tmp_path: Path, responses: list[EngineResponse], primary: str = "claude") -> None:
+        self.runner = _RecordingRunner(responses)
+        engines = [
+            ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS),
+            CodexEngine(codex_profile(tmp_path), SETTINGS),
+        ]
+        if primary == "codex":
+            engines.reverse()
+        self.fallback = FallbackEngine(
+            engines[0], engines[1], EngineSwitcher(tmp_path / "engine_state.json"), self.runner,
+        )
+        self.pipeline, _parts = build_pipeline(responses=[], tmp_path=tmp_path)
+        self.transcript = _ThreadTranscript()
+        swap(self.pipeline, transcript=self.transcript)
+        swap(self.pipeline, engine=self.fallback, invoker=FallbackInvoker(self.fallback))
+
+    def say(self, ts: str, text: str) -> None:
+        self.transcript.lines.append((ts, text))
+        self.pipeline.handle(make_ctx(channel=CHANNEL, ts=ts, thread_ts=THREAD, text=text))
+
+    def switch(self) -> None:
+        self.fallback.switcher.begin_switch("limit")
+        self.fallback.switcher.approve()
+
+
+def _limit_response() -> EngineResponse:
+    # claude reads the first mark, codex the second.
+    return replace(fail_response("usage_limit"), raw={
+        "usage_limit": {"detail": "limit"}, "stderr": "workspace is out of credits",
+    })
+
+
+class TestLaterTurnsOnTheSecondary:
+    def test_second_secondary_turn_resumes_the_first_one(self, tmp_path: Path) -> None:
+        thread = _Thread(tmp_path, [
+            ok_response(body=FIRST_REPLY, session_id="claude-sess"),
+            ok_response(body=SECOND_REPLY, session_id="codex-sess"),
+            ok_response(body="third", session_id="codex-sess"),
+        ])
+        thread.say("1700000001.000100", FIRST_MESSAGE)
+        thread.switch()
+        thread.say("1700000001.000300", SECOND_MESSAGE)
+        thread.say("1700000001.000500", THIRD_MESSAGE)
+
+        engine, third = thread.runner.calls[-1]
+        assert engine == "codex"
+        assert third.resume is True
+        assert third.session_id == "codex-sess"
+        assert FIRST_MESSAGE not in third.prompt
+        assert THIRD_MESSAGE in third.prompt
+
+    def test_a_switch_inside_a_turn_carries_the_thread_and_is_resumed_next(self, tmp_path: Path) -> None:
+        thread = _Thread(tmp_path, [
+            ok_response(body=FIRST_REPLY, session_id="claude-sess"),
+            _limit_response(),
+            ok_response(body="OK", session_id="probe-sess"),
+            ok_response(body=SECOND_REPLY, session_id="codex-sess"),
+            ok_response(body="third", session_id="codex-sess"),
+        ])
+        thread.say("1700000001.000100", FIRST_MESSAGE)
+        thread.say("1700000001.000300", SECOND_MESSAGE)
+        engine, switching = thread.runner.calls[-1]
+        assert engine == "codex"
+        assert switching.resume is False
+        assert switching.session_id is None
+        assert FIRST_MESSAGE in switching.prompt
+
+        thread.say("1700000001.000500", THIRD_MESSAGE)
+
+        engine, third = thread.runner.calls[-1]
+        assert engine == "codex"
+        assert third.resume is True
+        assert third.session_id == "codex-sess"
+
+    def test_a_recovered_primary_gets_the_whole_thread(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        thread = _Thread(tmp_path, [
+            ok_response(body=FIRST_REPLY, session_id="claude-sess"),
+            ok_response(body=SECOND_REPLY, session_id="codex-sess"),
+            ok_response(body="third", session_id="claude-new"),
+        ])
+        thread.say("1700000001.000100", FIRST_MESSAGE)
+        thread.switch()
+        thread.say("1700000001.000300", SECOND_MESSAGE)
+        monkeypatch.setattr(thread.fallback.switcher, "probe_slot", lambda _now: nullcontext(True))
+        thread.say("1700000001.000500", THIRD_MESSAGE)
+
+        engine, third = thread.runner.calls[-1]
+        assert engine == "claude"
+        assert third.resume is False
+        assert third.session_id is None
+        assert FIRST_MESSAGE in third.prompt
+
+    def test_a_switch_to_claude_inside_a_turn_is_resumed_next(self, tmp_path: Path) -> None:
+        thread = _Thread(tmp_path, [
+            ok_response(body=FIRST_REPLY, session_id="codex-sess"),
+            _limit_response(),
+            ok_response(body="OK", session_id="probe-sess"),
+            ok_response(body=SECOND_REPLY, session_id="claude-sess"),
+            ok_response(body="third", session_id="claude-sess"),
+        ], primary="codex")
+        thread.say("1700000001.000100", FIRST_MESSAGE)
+        thread.say("1700000001.000300", SECOND_MESSAGE)
+        thread.say("1700000001.000500", THIRD_MESSAGE)
+
+        engine, third = thread.runner.calls[-1]
+        assert engine == "claude"
+        assert third.resume is True
+        assert third.session_id == "claude-sess"

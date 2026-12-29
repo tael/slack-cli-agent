@@ -835,6 +835,9 @@ class FallbackEngine(Engine):
         engines after one blip.
         """
         self._active = self.primary
+        if request.carry.engine == self.secondary.name:
+            # Another turn recovered the primary after this request was composed.
+            request = request.carry.restart(request)
         response = self.runner.run(self.primary, self._fit(self.primary, request))
         limit = self.primary.detect_usage_limit(response)
         if limit is not None:
@@ -925,19 +928,16 @@ class FallbackEngine(Engine):
     def _run_secondary(self, request: EngineRequest) -> EngineResponse:
         """Handles this turn on the approved fallback engine.
 
-        A different engine can't continue a session, so this opens a
-        new one. Model naming also differs per engine, so a channel's model
-        can't carry over; every requester gets the secondary's default model.
-        The owner is not raised to the secondary's owner model: the primary
-        picks one model for every requester, and raising only here would split
-        the grades again.
+        Only a session this engine issued is resumed. Model naming differs per
+        engine, so every requester gets the secondary's default model, the owner
+        too: the primary picks one model for everyone.
         """
         self._active = self.secondary
-        # Every other field is the same turn on either engine (boundary, tier,
-        # per-turn env, verify knowledge). Copying instead of rebuilding keeps
-        # fields added to EngineRequest later.
+        # Copying instead of rebuilding keeps fields added to EngineRequest later.
+        if not (request.resume and request.carry.engine == self.secondary.name):
+            request = dataclasses.replace(request.carry.restart(request), session_id=None, resume=False)
         fallback_request = dataclasses.replace(
-            request, session_id=None, resume=False, model=None, fallback_model="", timeout_sec=None,
+            request, model=None, fallback_model="", timeout_sec=None,
         )
         return self.runner.run(self.secondary, self._fit(self.secondary, fallback_request))
 
@@ -949,15 +949,13 @@ class FallbackEngine(Engine):
         and this turn can be handled immediately.
         """
         self._active = self.primary
+        if request.carry.engine == self.secondary.name:
+            request = request.carry.restart(request)
         response = self.runner.run(self.primary, self._fit(self.primary, request))
         if not response.ok and request.resume:
-            # A session recorded on this thread during the switch belongs to
-            # the secondary. Resuming that ID on the primary fails with "No
-            # conversation found", and reading that as "primary not recovered"
-            # keeps the bot on the secondary. So the resume is tried first, for
-            # the case where the session was the primary's, and a new session
-            # probes once more on failure.
-            fresh = dataclasses.replace(request, session_id=None, resume=False)
+            # The session may be unknown to the primary ("No conversation found").
+            # Reading that as "not recovered" keeps the bot on the secondary.
+            fresh = dataclasses.replace(request.carry.restart(request), session_id=None, resume=False)
             response = self.runner.run(self.primary, self._fit(self.primary, fresh))
         self.switcher.mark_probed(time.time())
         if response.ok and self.primary.detect_usage_limit(response) is None:

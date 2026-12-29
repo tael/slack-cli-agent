@@ -31,6 +31,7 @@ from .footprint import (
 )
 from .instruction_replay import InstructionLedger
 from .process_env import ProcessEnvMixin
+from .session_carry import SessionCarry
 from .tool_selection import ToolAccess, ToolSelection
 from .usage import USAGE_FIELDS as USAGE_FIELDS
 from .usage import Usage as Usage
@@ -133,15 +134,14 @@ class EngineRequest:
     #: Empty means the caller worked none out.
     turn_tier: str = ""
     #: Rewrites what the caller wrote for one engine's guarantees when another
-    #: engine ends up running the request: FallbackEngine switching inside a
-    #: turn, or a recovery probe on the primary. Opaque like request_id: the
-    #: engine layer only calls it with the running engine's capabilities and
-    #: never reads what it changes. Without it a tier note composed for the
-    #: secondary's read-only sandbox reached the primary, or the reverse.
-    #: None means nothing in the request depends on the engine.
+    #: engine runs the request (a switch inside a turn, a recovery probe).
+    #: The engine layer passes the running capabilities and never reads what
+    #: changes. Without it one engine's tier note reaches the other. None: no-op.
     retarget: Callable[[EngineRequest, EngineCapabilities], EngineRequest] | None = field(
         default=None, compare=False, repr=False,
     )
+    #: The engine holding `session_id`, and how to start over on another one.
+    carry: SessionCarry = field(default_factory=SessionCarry)
     #: Opaque per-turn context an MCP server's turn_env may draw an env var from
     #: (McpServerSpec.turn_env `channel` key). Opaque the same way request_id is:
     #: this layer never reads the values, only forwards them to the server

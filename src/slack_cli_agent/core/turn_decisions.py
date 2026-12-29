@@ -36,6 +36,14 @@ def legacy_session_names(engine: object) -> tuple[str, ...]:
     return ()
 
 
+def switched_to_secondary(engine: object, session_engine: str, answering: str) -> bool:
+    """Whether the fallback engine answered a request composed for another engine's session."""
+    return (
+        isinstance(engine, FallbackEngine)
+        and answering == engine.secondary.name and session_engine not in ("", answering)
+    )
+
+
 INTERACTIVE_FINGERPRINT_SUFFIX = "|interactive"
 
 
