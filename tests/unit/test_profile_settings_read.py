@@ -14,6 +14,7 @@ import pytest
 
 from slack_cli_agent.cli import SlackCliAgent
 from slack_cli_agent.config.paths import StatePaths
+from slack_cli_agent.config.profile_edit import WRITABLE_SETTINGS
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.config.settings_view import READABLE_SETTINGS
 from slack_cli_agent.core.timezones import KST
@@ -164,15 +165,41 @@ class TestAppliedState:
 
 
 class TestStillRestricted:
-    @pytest.mark.parametrize("name", sorted(READABLE_SETTINGS))
-    def test_set_is_rejected(self, tmp_path: Path, name: str) -> None:
+    def test_only_the_chat_fast_path_is_writable(self) -> None:
+        assert {"settings.chat_fast_path"} == WRITABLE_SETTINGS
+
+    @pytest.mark.parametrize("key", [
+        *sorted(f"settings.{name}" for name in RuntimeSettings.__dataclass_fields__ if name != "chat_fast_path"),
+        "settings", "settings.chat_fast_path.extra", "settings.CHAT_FAST_PATH", "settings. chat_fast_path",
+    ])
+    def test_set_is_rejected(self, tmp_path: Path, key: str) -> None:
         path = _profile(tmp_path, {})
         before = path.read_text(encoding="utf-8")
 
-        code, out = _run(tmp_path, "set", f"settings.{name}", "true")
+        code, out = _run(tmp_path, "set", key, "true")
 
         assert code == 2
         assert "거부된 키" in out
+        assert path.read_text(encoding="utf-8") == before
+
+    def test_set_changes_only_the_chat_fast_path(self, tmp_path: Path) -> None:
+        path = _profile(tmp_path, {"intake_ack_after_sec": 7.25})
+        expected = json.loads(path.read_text(encoding="utf-8"))
+        expected["settings"]["chat_fast_path"] = True
+
+        code, _ = _run(tmp_path, "set", "settings.chat_fast_path", "true")
+
+        assert code == 0
+        assert json.loads(path.read_text(encoding="utf-8")) == expected
+
+    @pytest.mark.parametrize("value", ["1", '"true"', "null", '{"inner": true}'])
+    def test_chat_fast_path_takes_only_a_boolean(self, tmp_path: Path, value: str) -> None:
+        path = _profile(tmp_path, {})
+        before = path.read_text(encoding="utf-8")
+
+        code, _ = _run(tmp_path, "set", "settings.chat_fast_path", value)
+
+        assert code == 1
         assert path.read_text(encoding="utf-8") == before
 
     def test_there_is_no_unset_action(self, tmp_path: Path) -> None:

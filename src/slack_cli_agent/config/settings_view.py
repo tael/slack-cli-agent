@@ -1,4 +1,4 @@
-"""Runtime settings `profile get` may read, never write.
+"""Runtime settings `profile get` may read. `profile set` writes only profile_edit.WRITABLE_SETTINGS.
 
 Only behaviour and performance toggles belong here: no secret, permission,
 path, id or command string. A value is printed only when it has the listed

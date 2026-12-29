@@ -37,6 +37,9 @@ ESCALATION_PARTS = (
 #: Whole-segment match, case-insensitive. Codex isolation is decided by the owner.
 WRITE_DENIED_SEGMENTS = ("sandbox", "network")
 
+#: Exact boolean `settings.` keys that `set` may write; every other one stays refused.
+WRITABLE_SETTINGS = frozenset({"settings.chat_fast_path"})
+
 _ENGINES = ("primary_engine", "fallback_engine")
 
 #: Process-env switches that `get` may read (never `set`). Name -> reader of the effective state.
@@ -87,6 +90,8 @@ def _allowed_shape(segments: Sequence[str]) -> bool:
 def check_key(dotted: str, *, write: bool = False) -> list[str]:
     """Segments of an editable key; raises KeyRejected otherwise."""
     segments = split_key(dotted)
+    if write and dotted in WRITABLE_SETTINGS:
+        return segments
     if any(_denied_segment(seg) for seg in segments) or not _allowed_shape(segments):
         raise KeyRejected(dotted)
     if write and any(seg.strip().lower() in WRITE_DENIED_SEGMENTS for seg in segments):
@@ -205,6 +210,8 @@ def set_value(
 ) -> EditResult:
     segments = check_key(dotted, write=True)
     value = parse_value(raw_value)
+    if dotted in WRITABLE_SETTINGS and not isinstance(value, bool):
+        raise ConfigError(f"{dotted} 에는 true 나 false 만 쓸 수 있다")
     nested = _nested_denied_key(value)
     if nested:
         raise KeyRejected(nested)
