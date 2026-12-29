@@ -87,3 +87,15 @@ def test_grep_i_is_not_a_bypass() -> None:
                 tool_calls=(_edit("/x/ssh/config"),
                             _bash("ssh agentuser@example.local true; grep -i 192.0.2.183 /x/known_hosts")))
     assert fix_unverified(turn) is None
+
+
+def test_another_system_refusing_a_request_is_not_a_fix_claim() -> None:
+    for line in ("설정을 바꾼 뒤 저장해, 서버가 충돌로 막음", '요청을 다시 보내자 사이트가 "한도 초과"라며 차단함'):
+        turn = Turn(answer=f"점검 결과 FAIL.\n- {line}", tool_calls=(_edit("/x/check.py"),))
+        assert fix_unverified(turn) is None, line
+
+
+def test_blocking_something_named_is_still_a_fix_claim() -> None:
+    for line in ("같은 오류가 다시 나는 것을 막았음", "새 훅으로 막음", "서버가 충돌로 막음. 이 문제는 해결함"):
+        turn = Turn(answer=line, tool_calls=(_edit("/x/check.py"),))
+        assert (fix_unverified(turn) or "").startswith("no_recheck"), line

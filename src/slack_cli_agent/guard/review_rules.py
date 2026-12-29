@@ -154,6 +154,12 @@ FIX_CLAIM_RE = re.compile(
     r"|(?:막았|차단했|차단함|막음)"
 )
 
+#: A claim verb that also describes what some other system refused.
+FIX_BLOCK_VERB_RE = re.compile(r"(?:막|차단)")
+
+#: A subject with no object after it, up to the verb: the subject did the blocking.
+FIX_OTHER_ACTOR_RE = re.compile(r"[가-힣A-Za-z0-9)\]`](?:이|가)\s(?![^.\n]*(?:을|를)\s)[^.\n]*$")
+
 FIX_NEGATED_RE = re.compile(r"(?:막혀|막지|해결되지|해결 ?안|해결하지)\s?(?:있지 ?않|못|않|안)")
 
 BASH_WRITE_RE = re.compile(

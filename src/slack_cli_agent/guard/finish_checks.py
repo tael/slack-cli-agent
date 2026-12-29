@@ -462,10 +462,23 @@ def _write_target(call: ToolCall) -> str | None:
     return None
 
 
+def _fix_claim(answer: str) -> re.Match[str] | None:
+    """The first phrase that claims this turn's work fixed or prevented something."""
+    for claim in rules.FIX_CLAIM_RE.finditer(answer):
+        if rules.FIX_NEGATED_RE.search(answer[max(0, claim.start() - 12): claim.end() + 12]):
+            continue
+        if rules.FIX_BLOCK_VERB_RE.match(claim.group(0)):
+            line = answer[answer.rfind("\n", 0, claim.start()) + 1: claim.start()]
+            if rules.FIX_OTHER_ACTOR_RE.search(_QUOTED.sub("", line)):
+                continue
+        return claim
+    return None
+
+
 def fix_unverified(turn: Turn) -> str | None:
     answer = "\n".join(ln for ln in turn.answer.splitlines() if not _TAG_LINE.match(ln))
-    claim = rules.FIX_CLAIM_RE.search(answer)
-    if not claim or rules.FIX_NEGATED_RE.search(answer[max(0, claim.start() - 12): claim.end() + 12]):
+    claim = _fix_claim(answer)
+    if not claim:
         return None
     calls = turn.tool_calls
     writes = [(i, t) for i, c in enumerate(calls) if (t := _write_target(c)) is not None]
