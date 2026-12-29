@@ -173,6 +173,10 @@ class TestPrompt:
         text = FlowSection(main_direct=True).render(_ctx("owner"))
         assert "전경에서 기다리지 않는다" in text and "백그라운드 명령 블록" in text
 
+    def test_on_the_text_keeps_file_content_out_of_the_command_line(self) -> None:
+        text = FlowSection(main_direct=True).render(_ctx("owner"))
+        assert "heredoc 에 담지 않고 Write 로" in text
+
     @pytest.mark.parametrize("tier", ["operator_full", "operator"])
     def test_other_senders_read_the_same_text(self, tier: str) -> None:
         ctx = _ctx(tier)
