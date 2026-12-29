@@ -15,14 +15,14 @@ from ..storage.repository import SqliteRepository
 _TABLE = (
     "CREATE TABLE IF NOT EXISTS catchup_pending ("
     " channel TEXT PRIMARY KEY, first_failure REAL NOT NULL, tries INTEGER NOT NULL,"
-    " last_check REAL NOT NULL DEFAULT 0)"
+    " last_check REAL NOT NULL DEFAULT 0, since REAL NOT NULL DEFAULT 0)"
 )
 
 
 class PendingChannelStore(Protocol):
-    def load(self) -> dict[str, tuple[float, int, float]]: ...
+    def load(self) -> dict[str, tuple[float, int, float, float]]: ...
 
-    def save(self, channel: str, first_failure: float, tries: int, last_check: float) -> None: ...
+    def save(self, channel: str, first_failure: float, tries: int, last_check: float, since: float = 0.0) -> None: ...
 
     def remove(self, channel: str) -> None: ...
 
@@ -32,10 +32,10 @@ class PendingChannelStore(Protocol):
 class MemoryPendingChannelStore:
     """Keeps nothing across processes."""
 
-    def load(self) -> dict[str, tuple[float, int, float]]:
+    def load(self) -> dict[str, tuple[float, int, float, float]]:
         return {}
 
-    def save(self, channel: str, first_failure: float, tries: int, last_check: float) -> None:
+    def save(self, channel: str, first_failure: float, tries: int, last_check: float, since: float = 0.0) -> None:
         pass
 
     def remove(self, channel: str) -> None:
@@ -52,17 +52,23 @@ class SqlitePendingChannelStore(SqliteRepository):
         columns = {str(r["name"]) for r in self._fetch_all("PRAGMA table_info(catchup_pending)")}
         if "last_check" not in columns:
             self._execute("ALTER TABLE catchup_pending ADD COLUMN last_check REAL NOT NULL DEFAULT 0")
+        if "since" not in columns:
+            self._execute("ALTER TABLE catchup_pending ADD COLUMN since REAL NOT NULL DEFAULT 0")
 
-    def load(self) -> dict[str, tuple[float, int, float]]:
-        rows = self._fetch_all("SELECT channel, first_failure, tries, last_check FROM catchup_pending")
-        return {str(r["channel"]): (float(r["first_failure"]), int(r["tries"]), float(r["last_check"])) for r in rows}
+    def load(self) -> dict[str, tuple[float, int, float, float]]:
+        rows = self._fetch_all("SELECT channel, first_failure, tries, last_check, since FROM catchup_pending")
+        return {
+            str(r["channel"]): (float(r["first_failure"]), int(r["tries"]), float(r["last_check"]), float(r["since"]))
+            for r in rows
+        }
 
-    def save(self, channel: str, first_failure: float, tries: int, last_check: float) -> None:
+    def save(self, channel: str, first_failure: float, tries: int, last_check: float, since: float = 0.0) -> None:
         self._execute(
-            "INSERT INTO catchup_pending (channel, first_failure, tries, last_check) VALUES (?, ?, ?, ?) "
+            "INSERT INTO catchup_pending (channel, first_failure, tries, last_check, since) "
+            "VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(channel) DO UPDATE SET first_failure = excluded.first_failure, "
-            "tries = excluded.tries, last_check = excluded.last_check",
-            (channel, first_failure, tries, last_check),
+            "tries = excluded.tries, last_check = excluded.last_check, since = excluded.since",
+            (channel, first_failure, tries, last_check, since),
         )
 
     def remove(self, channel: str) -> None:

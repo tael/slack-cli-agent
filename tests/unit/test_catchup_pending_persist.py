@@ -127,7 +127,7 @@ def test_interval_counts_from_last_check_and_survives_restart(tmp_path: Path) ->
     assert _service(history, db, 1209.0).retry_pending() == []
     restarted = _service(history, db, 1210.0)
     restarted.retry_pending()
-    assert restarted._pending["C1"][1:] == (4, 1210.0)
+    assert restarted._pending["C1"][1:3] == (4, 1210.0)
 
 
 def test_existing_table_without_last_check_column_is_upgraded(tmp_path: Path) -> None:
@@ -137,4 +137,29 @@ def test_existing_table_without_last_check_column_is_upgraded(tmp_path: Path) ->
     )
     db.connect().execute("INSERT INTO catchup_pending VALUES ('C1', 1000.0, 2)")
 
-    assert SqlitePendingChannelStore(db).load() == {"C1": (1000.0, 2, 0.0)}
+    assert SqlitePendingChannelStore(db).load() == {"C1": (1000.0, 2, 0.0, 0.0)}
+
+
+def test_retry_after_restart_reads_from_the_original_start(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    history = FakeHistoryReader(history={"C1": None})
+    _service(history, db, 100000.0).sweep(["C1"], window=10800)
+    history.history["C1"] = [{"ts": "91000.0", "user": "U1", "text": "<@U_BOT> 질문"}]
+
+    statuses = _service(history, db, 100031.0).retry_pending()
+
+    assert [m.ts for s in statuses for m in s.missed] == ["91000.0"]
+    assert SqlitePendingChannelStore(db).load() == {}
+
+
+def test_repeated_failures_keep_the_earliest_start_within_the_cap(tmp_path: Path) -> None:
+    db = Database(tmp_path / "state.db")
+    history = FakeHistoryReader(history={"C1": None})
+    service = _service(history, db, 100000.0)
+    service.sweep(["C1"], window=10800)
+    service.sweep(["C1"], window=3600)
+
+    assert SqlitePendingChannelStore(db).load()["C1"][3] == 100000.0 - 10800
+
+    long_gap = _service(history, db, 100000.0 + 40 * 86400)
+    assert long_gap._retry_window(100000.0 + 40 * 86400, 100000.0 - 10800) == RuntimeSettings().catchup_max_window_sec
