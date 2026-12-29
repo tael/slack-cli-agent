@@ -16,6 +16,7 @@ from slack_cli_agent.observability.progress import (
     ToolLabelMapper,
     channel_progress_enabled,
 )
+from slack_cli_agent.observability.progress_hook import record
 
 
 class TestToolLabelMapper:
@@ -277,16 +278,54 @@ class TestProgressDisplayOnByDefault:
         assert channel_progress_enabled(ChannelConfig(channel_id="C1", progress=False)) is False
 
 
-class TestBashProgram:
-    def test_a_known_program_names_the_step_and_the_rest_stays_hidden(self, tmp_path: Path) -> None:
-        import json as _json
+def _hook_label(log: Path, tool: str, tool_input: dict[str, str]) -> str:
+    """The line the card shows for one call, through the hook's log file."""
+    record(log, json.dumps({"tool_name": tool, "tool_input": tool_input}))
+    return ProgressLogReader().read_new_labels(log)[0]
 
-        from slack_cli_agent.observability.progress import ProgressLogReader
-        from slack_cli_agent.observability.progress_hook import record
 
+class TestCallLabel:
+    @pytest.mark.parametrize(
+        ("tool", "value", "label"),
+        [
+            ("Skill", "youtube", "youtube 스킬 읽는 중"),
+            ("Skill", "plugin:seoul-meetup", "seoul-meetup 스킬 읽는 중"),
+            ("Read", "/x/skills/installed/browser/SKILL.md", "browser 스킬 읽는 중"),
+            ("Read", "/srv/private/eta.py", "eta.py 읽는 중"),
+            ("Edit", "/srv/private/eta.py", "eta.py 수정 중"),
+            ("WebFetch", "https://docs.slack.dev:8443/a?key=s3cret", "docs.slack.dev 확인 중"),
+            ("Bash", "yt-dlp --dump-json 'https://youtu.be/x?si=s3cret'", "영상 자막·정보 가져오는 중"),
+            ("Bash", "bash ~/skills/video-absorb/scripts/subs.sh URL", "영상 자막·정보 가져오는 중"),
+            ("Bash", "cd /r && gh pr view 1198 --json state", "PR #1198 확인 중"),
+            ("Bash", "gh pr checks -R o/r 1198", "PR #1198 확인 중"),
+            ("Bash", "gh pr list --limit 20", "PR 확인 중"),
+            ("Bash", "KEY=s3cret gh issue view 1187", "이슈 #1187 조회 중"),
+            ("Bash", "uv run --no-sync pytest -q tests/unit", "테스트 실행 중"),
+            ("Bash", "timeout 60 python3 -m pytest", "테스트 실행 중"),
+            ("Bash", "sed -n 1,60p /r/src/eta.py | head -5", "eta.py 읽는 중"),
+            ("Bash", "cat > /r/a.md <<'EOF'\ngh pr view 1\nEOF", "a.md 작성 중"),
+            ("Bash", "curl -s -H 'X-Key: s3cret' 'https://api.example.com/v1?k=s3cret'", "api.example.com 확인 중"),
+            ("Bash", "curl -e https://ref.example.com http://192.168.0.9:8080/s3cret", "내부 서버 확인 중"),
+            ("Bash", "git push origin main", "git push 실행 중"),
+            ("Bash", "./deploy.sh --key s3cret", "명령 실행 중"),
+            ("Bash", "echo 'unclosed", "명령 실행 중"),
+        ],
+    )
+    def test_the_card_names_the_target_without_its_arguments(
+        self, tmp_path: Path, tool: str, value: str, label: str,
+    ) -> None:
+        key = {"Skill": "skill", "WebFetch": "url", "Bash": "command"}.get(tool, "file_path")
         log = tmp_path / "p.jsonl"
-        record(log, _json.dumps({"tool_name": "Bash", "tool_input": {"command": "TOKEN=abc git push origin"}}))
-        record(log, _json.dumps({"tool_name": "Bash", "tool_input": {"command": "./deploy.sh --key s3cret"}}))
-        text = log.read_text(encoding="utf-8")
-        assert "abc" not in text and "s3cret" not in text and "deploy" not in text
-        assert ProgressLogReader().read_new_labels(log) == ["git 실행 중", "명령 실행 중"]
+        assert _hook_label(log, tool, {key: value}) == label
+        written = log.read_text(encoding="utf-8")
+        assert "s3cret" not in written and "/srv" not in written and "deploy" not in written
+
+    @pytest.mark.parametrize(
+        "name", ["api-secret.txt", "my-password.md", "a1b2c3d4e5f6a7b8c9d0e1f2.txt", "010-0000-0000.txt"],
+    )
+    def test_a_sensitive_file_name_keeps_the_fixed_label(self, tmp_path: Path, name: str) -> None:
+        assert _hook_label(tmp_path / "p", "Read", {"file_path": f"/x/{name}"}) == "파일 읽는 중"
+
+    def test_a_long_name_is_shortened_and_keeps_its_extension(self, tmp_path: Path) -> None:
+        label = _hook_label(tmp_path / "p", "Read", {"file_path": "/x/" + "long-name-" * 9 + "end.py"})
+        assert len(label) <= 40 and label.endswith("end.py 읽는 중")
