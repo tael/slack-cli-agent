@@ -242,6 +242,10 @@ class SqliteJobQueue(SqliteRepository):
         Thread selection matches `claim_next`: the thread whose oldest queued
         job has waited longest and which has nothing running, so cross-thread
         fairness is unchanged — only within-thread backlog is collapsed.
+
+        A job carrying files is never buried: the representative reads only its
+        own attachments, so the files would be marked done unread. It stays
+        queued and runs on a later claim.
         """
         now = self._now()
         with self._transaction() as conn:
@@ -280,6 +284,8 @@ class SqliteJobQueue(SqliteRepository):
             )
             buried: list[RequestContext] = []
             for row in rows[:-1]:
+                if RequestContext.from_json(row["payload"]).files:
+                    continue
                 conn.execute(
                     "UPDATE jobs SET status = ?, finished_at = ?, failure = ? WHERE id = ?",
                     (JobStatus.COMPLETED.value, now, ABSORBED_FAILURE, row["id"]),

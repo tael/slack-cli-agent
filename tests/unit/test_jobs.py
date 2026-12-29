@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -227,6 +227,22 @@ class TestClaimRepresentative:
         assert [b.ts for b in buried] == ["1.0", "1.1"]
         assert queue.counts() == {"RUNNING": 1, "COMPLETED": 2}
         assert queue.claim_next("w2") is None
+
+    def test_a_job_with_files_is_not_buried_and_runs_after_the_representative(
+        self, queue: SqliteJobQueue
+    ) -> None:
+        queue.enqueue(replace(ctx("1.0", "T1"), files=({"name": "memo.m4a"},)))
+        queue.enqueue(ctx("1.1", "T1"))
+
+        job, buried = queue.claim_next_representative("w1")
+
+        assert job is not None and job.context.ts == "1.1"
+        assert buried == []
+        assert queue.counts() == {"RUNNING": 1, "QUEUED": 1}
+        queue.complete(job.id, True, lease=job.lease)
+        nxt, _ = queue.claim_next_representative("w1")
+        assert nxt is not None and nxt.context.ts == "1.0"
+        assert nxt.context.files
 
     def test_nothing_to_bury_when_there_is_only_one(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.0", "T1"))
