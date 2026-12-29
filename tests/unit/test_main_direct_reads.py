@@ -15,6 +15,7 @@ from slack_cli_agent.config.agent_definition import AgentDefinition
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.pipeline_deps import PlanOptions, ProfileFacts
 from slack_cli_agent.core.pipeline_flow import TurnFlow
+from slack_cli_agent.engine.environment import CURL_HOME_DIR
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import hookkit, main_direct
 from slack_cli_agent.guard.pretool import agent_cap, dispatch, main_direct_guard
@@ -160,6 +161,17 @@ class TestPrompt:
     def test_on_the_text_states_the_time_cap_and_splits_long_writes(self) -> None:
         text = FlowSection(main_direct=True).render(_ctx("owner"))
         assert f"{agent_cap.DEEP_CAPS.elapsed_sec}초" in text and "나눠" in text
+
+    def test_on_the_text_gives_a_remote_download_the_limits_of_the_bundled_curl_config(self) -> None:
+        text = FlowSection(main_direct=True).render(_ctx("owner"))
+        limits = (CURL_HOME_DIR / ".curlrc").read_text().splitlines()
+        assert limits
+        for limit in limits:
+            assert "--" + limit.replace(" = ", " ") in text
+
+    def test_on_the_text_sends_a_command_of_unknown_length_to_the_background_block(self) -> None:
+        text = FlowSection(main_direct=True).render(_ctx("owner"))
+        assert "전경에서 기다리지 않는다" in text and "백그라운드 명령 블록" in text
 
     @pytest.mark.parametrize("tier", ["operator_full", "operator"])
     def test_other_senders_read_the_same_text(self, tier: str) -> None:
