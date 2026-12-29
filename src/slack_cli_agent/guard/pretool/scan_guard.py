@@ -222,13 +222,65 @@ FIND_ACTIONS = {
     "-fls", "-fprint0", "-printf", "-delete",
 }
 WRAPPERS = ("sudo", "xargs", "sh", "bash", "zsh", "-c")
+_REDIRECT_OP = re.compile(r"&>>?|<<<|<<-?|<>|<&|>>|>&|>\||[<>]")
+
+
+def _word_end(text: str, start: int) -> int:
+    """End of the shell word at ``start``: the next unquoted blank or redirection."""
+    quote = ""
+    i = start
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c.isspace() or _REDIRECT_OP.match(text, i):
+            break
+        i += 1
+    return min(i, len(text))
+
+
+def split_redirections(segment: str) -> tuple[str, list[str]]:
+    """``segment`` without its redirections, and each redirection as written,
+    so quoting and expansions in the target survive a rewrite."""
+    kept: list[str] = []
+    redirections: list[str] = []
+    copied = i = 0
+    while i < len(segment):
+        if segment[i].isspace():
+            i += 1
+            continue
+        operator = _REDIRECT_OP.match(segment, i)
+        if not operator:
+            end = _word_end(segment, i)
+            # Digits glued to an operator are its file descriptor.
+            if not (segment[i:end].isdigit() and segment[end:end + 1] in ("<", ">")):
+                i = end
+                continue
+            operator = _REDIRECT_OP.match(segment, end)
+            assert operator
+        target = operator.end()
+        while target < len(segment) and segment[target] in " \t":
+            target += 1
+        end = _word_end(segment, target)
+        kept.append(segment[copied:i])
+        redirections.append(segment[i:end].strip())
+        copied = i = end
+    kept.append(segment[copied:])
+    return " ".join(kept), redirections
 
 
 def rewrite_find(seg: str, cwd: str | None) -> tuple[str, list[str]] | tuple[str, str] | None:
     """(new command, excluded roots) if find was rewritten, ("DENY", reason)
     if it must be denied outright, None if this segment isn't a risky find."""
+    command, redirections = split_redirections(seg)
     try:
-        toks = shlex.split(seg, posix=True)
+        toks = shlex.split(command, posix=True)
     except ValueError:
         return None
     i = 0
@@ -263,9 +315,8 @@ def rewrite_find(seg: str, cwd: str | None) -> tuple[str, list[str]] | tuple[str
     expr = toks[j:]
     tail: list[str] = []
     opened = sum(1 for t in toks[:i] if t in ("(", "{"))
-    while expr and (re.match(r"^\d?>{1,2}|^<", expr[-1]) or (opened and expr[-1] in (")", "}"))):
-        if expr[-1] in (")", "}"):
-            opened -= 1
+    while expr and opened and expr[-1] in (")", "}"):
+        opened -= 1
         tail.insert(0, expr.pop())
     resolved = []
     hit = False
@@ -307,7 +358,7 @@ def rewrite_find(seg: str, cwd: str | None) -> tuple[str, list[str]] | tuple[str
     if not has_action:
         body += ["-print"]
     find_call = shlex.join([prog, *pre, *resolved, *prune, *body])
-    new = " ".join([*prefix, find_call, *tail])
+    new = " ".join([*prefix, find_call, *tail, *redirections])
     return (new, excl)
 
 

@@ -263,3 +263,42 @@ def test_exempt_paths_set_in_the_hook_env_pass_a_scan_of_that_root(tmp_path) -> 
     other = f"{scan_guard.HOME}/Library/Mobile Documents/com~apple~CloudDocs"
     denied, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"find '{other}' -name '*.md'"), env=env)
     assert denied is not None
+
+
+@pytest.mark.parametrize(
+    "redirection",
+    [
+        "> /dev/null",
+        "2> /dev/null",
+        ">> /tmp/out.log",
+        "&> /tmp/out.log",
+        "2>/dev/null",
+        "2>&1",
+        '> "/tmp/two words.log"',
+        '> "$HOME/out.log"',
+        "> /tmp/out.log 2> /tmp/err.log",
+        "< /dev/null",
+    ],
+)
+def test_rewrite_find_keeps_redirection_as_shell_syntax(redirection: str) -> None:
+    result = scan_guard.rewrite_find(f"find / -name x {redirection}", "/tmp")
+    assert result is not None
+    new_command = result[0]
+    assert isinstance(new_command, str)
+    assert _PRUNED in new_command
+    assert new_command.endswith(f"-print {redirection}")
+
+
+@pytest.mark.parametrize("segment", ["find / > /tmp/out.log", "find > /tmp/out.log / -name x"])
+def test_rewrite_find_redirection_is_not_a_find_argument(segment: str) -> None:
+    result = scan_guard.rewrite_find(segment, "/tmp")
+    assert result is not None
+    new_command = str(result[0])
+    assert new_command.endswith("-print > /tmp/out.log")
+    assert "'>'" not in new_command
+
+
+def test_rewrite_find_quoted_angle_bracket_stays_an_argument() -> None:
+    result = scan_guard.rewrite_find("find / -name '>'", "/tmp")
+    assert result is not None
+    assert str(result[0]).endswith("-name '>' ')' -print")
