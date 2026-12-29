@@ -109,6 +109,28 @@ def _call(state: Path, tool: str = "Bash", **tool_input: Any) -> hookkit.Call:
 LOG_FIELDS = {"time", "session", "guard", "tool", "decision", "reason"}
 
 
+class TestReasonMasking:
+    TOKEN = "xoxb-" + "0123456789-abcdefgh"
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            hookkit.GuardResult(deny=f"거부 {TOKEN}"),
+            hookkit.GuardResult(context=f"보정 {TOKEN}", updated_input={"command": "ls"}),
+            hookkit.GuardResult(context=f"안내 {TOKEN}"),
+        ],
+        ids=["deny", "rewrite", "context"],
+    )
+    def test_logged_reason_has_no_token(self, tmp_path: Path, result: hookkit.GuardResult) -> None:
+        hookkit.run_guards([_guard("g", result, [])], _call(tmp_path, command="ls"))
+        assert self.TOKEN not in (tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8")
+
+    def test_token_across_the_length_limit_leaves_no_fragment(self, tmp_path: Path) -> None:
+        reason = "가" * (hookkit.LOG_REASON_CHARS - 8) + self.TOKEN
+        hookkit.run_guards([_guard("g", hookkit.GuardResult(deny=reason), [])], _call(tmp_path, command="ls"))
+        assert "xoxb-" not in _log_lines(tmp_path)[0]["reason"]
+
+
 class TestRunGuards:
     def test_bash_only_guard_does_not_run_on_other_tools(self, tmp_path: Path) -> None:
         seen: list[str] = []
