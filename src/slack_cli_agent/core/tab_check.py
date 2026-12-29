@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -106,15 +106,21 @@ def checks(transcript: Path, since: float) -> Iterator[TabCheck]:
                         yield TabCheck(BOT, at)
 
 
-def with_tab_check(answer: str, transcript: Path | None, since: float) -> str:
-    """`answer` with the turn's last check of the tab it names, or with a line that says there was none."""
+def with_tab_check(answer: str, transcript: Callable[[], Path | None], since: float) -> str:
+    """`answer` with the turn's last check of the tab it names, or with a line that says there was none.
+
+    `transcript` is called only for an answer that names a tab.
+    """
     sentence = left_open(answer)
-    if not sentence or transcript is None:
+    if not sentence:
         return answer
     try:
-        made = [c for c in checks(transcript, since) if c.kind == ASIDE or not names_aside(sentence)]
+        path = transcript()
+        if path is None:
+            return answer
+        made = [c for c in checks(path, since) if c.kind == ASIDE or not names_aside(sentence)]
     except OSError as exc:
-        log.debug("탭 확인 기록 읽기 실패 : %s", exc)
+        log.warning("탭 확인 기록 읽기 실패 : %s", exc)
         return answer
     if made:
         last = made[-1]

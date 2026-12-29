@@ -39,13 +39,18 @@ def _transcript(root: Path, command: str, result: str, after: float = 5) -> Path
 def test_the_answer_ends_with_the_check_of_its_tab(
     tmp_path: Path, command: str, result: str, after: float, answer: str, note: str,
 ) -> None:
-    posted = with_tab_check(answer, _transcript(tmp_path, command, result, after), BEGIN)
+    path = _transcript(tmp_path, command, result, after)
+    posted = with_tab_check(answer, lambda: path, BEGIN)
     assert posted.startswith(answer)
     assert "탭 확인 : " in posted and note in posted
 
 
 def test_other_answers_and_engines_without_a_transcript_are_left_alone(tmp_path: Path) -> None:
-    path = _transcript(tmp_path, "ls", "")
-    assert with_tab_check("로그인 화면을 고쳤음", path, BEGIN) == "로그인 화면을 고쳤음"
-    assert with_tab_check(ASK, None, BEGIN) == ASK
-    assert with_tab_check(ASK, tmp_path / "none.jsonl", BEGIN) == ASK
+    def gone() -> Path:
+        raise OSError("gone")
+
+    # The first answer names no tab, so the lookup that raises is never made for it.
+    assert with_tab_check("로그인 화면을 고쳤음", gone, BEGIN) == "로그인 화면을 고쳤음"
+    assert with_tab_check(ASK, gone, BEGIN) == ASK
+    assert with_tab_check(ASK, lambda: None, BEGIN) == ASK
+    assert with_tab_check(ASK, lambda: tmp_path / "none.jsonl", BEGIN) == ASK
