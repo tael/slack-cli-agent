@@ -181,7 +181,7 @@ class CatchupService:
         self._started_at = started_at if started_at is not None else now()
         self._pending_store = pending_store or MemoryPendingChannelStore()
         # channel -> (first-failure time, attempt count, last-check time)
-        self._pending: dict[str, tuple[float, int, float]] = self._pending_store.load()
+        self._pending: dict[str, tuple[float, int, float, float]] = self._pending_store.load()
         self._kind = MessageKind()
         # The default treats nobody as a bot, which keeps the older behavior
         # for a caller that doesn't wire it.
@@ -436,7 +436,7 @@ class CatchupService:
                 unchecked.append(channel)
 
         if unchecked:
-            self._queue_retry(unchecked)
+            self._queue_retry(unchecked, window)
         else:
             self._pending.clear()
             self._pending_store.clear()
@@ -502,14 +502,14 @@ class CatchupService:
         """Re-checks channels whose last catch-up attempt couldn't confirm history."""
         now = self._now()
         due = [
-            (ch, first, tries)
-            for ch, (first, tries, last) in self._pending.items()
+            (ch, first, tries, since)
+            for ch, (first, tries, last, since) in self._pending.items()
             if now - last >= CATCHUP_RETRY_BACKOFF[min(tries - 1, len(CATCHUP_RETRY_BACKOFF) - 1)]
         ]
 
         statuses: list[RetryStatus] = []
-        for ch, first, _tries in due:
-            scanned = self._scan_isolated(ch, self._settings.catchup_window_sec)
+        for ch, first, _tries, since in due:
+            scanned = self._scan_isolated(ch, self._retry_window(now, since))
             if scanned is None:
                 self._drop_pending(ch)
                 continue
@@ -552,12 +552,22 @@ class CatchupService:
 
         return statuses
 
-    def _queue_retry(self, channels: list[str]) -> None:
+    def _retry_window(self, now: float, since: float) -> float:
+        floor = self._settings.catchup_window_sec
+        if since <= 0:
+            return floor
+        return min(max(floor, now - since), self._settings.catchup_max_window_sec)
+
+    def _queue_retry(self, channels: list[str], window: float | None = None) -> None:
         now = self._now()
         for ch in channels:
-            first, tries, _last = self._pending.get(ch, (now, 0, now))
-            self._pending[ch] = (first, tries + 1, now)
-            self._pending_store.save(ch, first, tries + 1, now)
+            first, tries, _last, since = self._pending.get(ch, (now, 0, now, 0.0))
+            if window is not None:
+                # Keeps the earliest start so a later, shorter failure cannot narrow it.
+                start = now - window
+                since = start if since <= 0 else min(since, start)
+            self._pending[ch] = (first, tries + 1, now, since)
+            self._pending_store.save(ch, first, tries + 1, now, since)
 
     def _drop_pending(self, channel: str) -> None:
         self._pending.pop(channel, None)
