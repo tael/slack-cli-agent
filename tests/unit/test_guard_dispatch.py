@@ -16,7 +16,7 @@ import pytest
 
 from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard import hookkit
-from slack_cli_agent.guard.pretool import dispatch
+from slack_cli_agent.guard.pretool import dispatch, scan_guard
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 SYSTEM_PYTHON = Path("/usr/bin/python3")
@@ -26,14 +26,14 @@ EXPECTED_ORDER = [
     "turn_budget", "agent_cap", "restart_guard", "profile_edit_guard", "payment_secret_guard", "credential_read_guard",
     "install_guard", "scan_guard",
     "sleep_poll_guard",
-    "wide_grep_guard", "wrapper_bypass_guard", "glob_nomatch_guard",
+    "wide_grep_guard", "wrapper_bypass_guard",
     "grep_syntax_guard", "commit_bypass_guard", "serial_read_guard", "vault_write_guard",
     "agent_schema_guard", "brief_guard",
     "plan_steps",
-    "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
+    "repeat_guard", "browser_route_guard", "vendor_path_guard", "glob_nomatch_guard", "fetch_blocked_domain_guard",
     "fetch_repeat_guard", "worker_wait_cap", "circuit_guard",
 ]
-BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[7:13])
+BASH_ONLY = {"restart_guard", "glob_nomatch_guard"} | set(EXPECTED_ORDER[7:12])
 
 RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "launchctl kickstart -k gui/501/x"}}
 
@@ -212,6 +212,34 @@ class TestRunGuards:
         assert out is not None
         assert out["hookSpecificOutput"]["updatedInput"] == {"command": "바뀜", "timeout": 3}
 
+    def test_a_later_rewrite_of_the_same_key_is_applied_on_the_earlier_one(self, tmp_path: Path) -> None:
+        def add(word: str) -> hookkit.Guard:
+            def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+                command = f"{call.tool_input['command']} {word}"
+                return hookkit.GuardResult(context=word, updated_input={**call.tool_input, "command": command})
+
+            return hookkit.Guard(word, check)
+
+        out = hookkit.run_guards([add("하나"), add("둘")], _call(tmp_path, command="원래"))
+        assert out is not None
+        assert out["hookSpecificOutput"]["updatedInput"] == {"command": "원래 하나 둘"}
+        assert out["hookSpecificOutput"]["additionalContext"] == "하나\n\n둘"
+
+    def test_a_later_rewrite_that_no_longer_applies_leaves_no_context(self, tmp_path: Path) -> None:
+        def quote(call: hookkit.Call) -> hookkit.GuardResult | None:
+            if call.tool_input["command"] != "원래":
+                return None
+            return hookkit.GuardResult(context="보정", updated_input={"command": "원래 보정"})
+
+        guards = [
+            _guard("scan", hookkit.GuardResult(context="뺐다", updated_input={"command": "바뀜"}), []),
+            hookkit.Guard("quote", quote),
+        ]
+        out = hookkit.run_guards(guards, _call(tmp_path, command="원래"))
+        assert out is not None
+        assert out["hookSpecificOutput"]["updatedInput"] == {"command": "바뀜"}
+        assert out["hookSpecificOutput"]["additionalContext"] == "뺐다"
+
     def test_a_later_guard_sees_the_original_input(self, tmp_path: Path) -> None:
         inputs: list[Any] = []
 
@@ -249,6 +277,36 @@ class TestDispatchGuards:
         assert out is not None
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("vendor_path_guard", "deny")]
+
+@pytest.mark.parametrize(
+    ("command", "kept"),
+    [
+        (f"find {scan_guard.HOME} -type f; echo *.txt", ["-prune", "setopt nonomatch"]),
+        (
+            f"find {scan_guard.HOME} -type f; f() {{ echo; }}; f",
+            ["-prune", "unalias f"],
+        ),
+    ],
+    ids=["glob", "function"],
+)
+def test_two_command_rewrites_are_both_in_the_final_command(tmp_path: Path, command: str, kept: list[str]) -> None:
+    out = hookkit.run_guards(dispatch.guards(), _call(tmp_path, command=command))
+    assert out is not None
+    hook = out["hookSpecificOutput"]
+    for part in kept:
+        assert part in hook["updatedInput"]["command"]
+    assert "자동으로 뺐다" in hook["additionalContext"]
+
+
+def test_the_command_wrapper_runs_after_the_vendor_grep_rewrite(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "node_modules" / "x").mkdir(parents=True)
+    command = f"f() {{ echo; }}; grep -r needle {repo}"
+    out = hookkit.run_guards(dispatch.guards(), _call(tmp_path, command=command))
+    assert out is not None
+    rewritten = out["hookSpecificOutput"]["updatedInput"]["command"]
+    assert "unalias f" in rewritten and "--exclude-dir" in rewritten
+
 
 def _run(python: str, payload: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(

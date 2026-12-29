@@ -52,7 +52,7 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 `guard/pretool/dispatch.py` 가 훅 입력을 한 번 읽고 가드를 같은 프로세스에서 `dispatch.ORDER` 순서로 돌린다.
 도구 호출마다 가드 수만큼 파이썬 프로세스를 띄우던 것을 하나로 줄였다.
 
-    Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard, glob_nomatch_guard
+    Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard, glob_nomatch_guard(command 를 고치는 가드 뒤)
     모든 도구   credential_read_guard, grep_syntax_guard, commit_bypass_guard, serial_read_guard, delegation_guard, plan_steps(승인 관문),
                 repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard, fetch_repeat_guard, circuit_guard
 
@@ -63,6 +63,9 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 - 거부 사유 끝에 `[가드: <이름>]` 을 붙인다. 가드는 자기 거부를 사유 첫머리 표식으로 알아보므로 앞에 붙이지 않는다
 - 앞 가드가 낸 맥락은 뒤 가드가 거부해도 거부 응답의 `additionalContext` 로 함께 낸다
 - scan_guard 의 find 재작성(`updatedInput`)과 그 안내는 뒤 가드가 거부하면 버린다. 뒤 가드는 재작성 전 입력을 본다
+- 두 가드가 같은 필드를 고치면, 뒤 가드를 앞선 결과에 한 번 더 돌려 두 재작성을 모두 남긴다. 거부 판정은 원본
+  입력의 것이다. 다시 돌려 고칠 것이 없으면 뒤 안내도 뺀다. glob_nomatch_guard 는 명령 전체를 eval 로 감쌀 수 있어
+  command 를 고치는 다른 가드 뒤에 둔다
 - 예외를 낸 가드, 불러오지 못한 가드는 기록하고 건너뛴다. 예전 가드마다의 "실패해도 도구를 막지 않는다" 와 같다
 - 기록은 `$SCA_STATE_DIR/pretool-guards.jsonl` 한 파일이다. 거부(`deny`), 맥락 주입(`context`), 재작성(`rewrite`),
   가드 예외(`error`)마다 `time, session, guard, tool, decision, reason` 한 줄을 쓴다. turn_budget, scan_guard,

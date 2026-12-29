@@ -49,8 +49,6 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),
     ("wide_grep_guard", _PRETOOL + "wide_grep_guard", True),
     ("wrapper_bypass_guard", _PRETOOL + "wrapper_bypass_guard", True),
-    # Rewrite only: the prefix never denies, so it sits after every Bash guard that judges the input as written.
-    ("glob_nomatch_guard", _PRETOOL + "glob_nomatch_guard", True),
     # Grep only in effect: a pattern or glob ripgrep cannot compile is rewritten or denied before the search.
     ("grep_syntax_guard", _PRETOOL + "grep_syntax_guard", False),
     # Not Bash only: the apply-request marker can be written with Write too.
@@ -64,6 +62,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("repeat_guard", _PRETOOL + "repeat_guard", False),
     ("browser_route_guard", _PRETOOL + "browser_route_guard", False),
     ("vendor_path_guard", _PRETOOL + "vendor_path_guard", False),
+    # Rewrite only. It can wrap the whole command in eval, so it follows every guard that edits the command.
+    ("glob_nomatch_guard", _PRETOOL + "glob_nomatch_guard", True),
     ("fetch_blocked_domain_guard", _PRETOOL + "fetch_blocked_domain_guard", False),
     ("fetch_repeat_guard", _PRETOOL + "fetch_repeat_guard", False),
     # Reads the worker's own transcript, so it runs last. A read-only worker past its wait cap is told to return.
