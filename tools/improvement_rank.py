@@ -11,6 +11,7 @@ The ledger (<state dir>/improvement-ledger.jsonl) keeps every filed, merged and 
 the next run does not propose it again. With --file-issue each run also records how closed issues
 ended and the before/after counts of merged fixes, and files a revert issue for a fix that made its
 cause worse.
+A working rule over its daily limit is filed at once, whatever its rank (improvement_promote.py).
 The repository is public: issues carry only cause codes, counts and seconds, never log text.
 """
 
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from guard_fire_tally import parse_time, read_jsonl
+from improvement_promote import Breach, breaches, matches, promotable, promotion_body
 from improvement_signals import (
     Event,
     caveat_events,
@@ -39,6 +41,7 @@ from improvement_signals import (
     label_corrections,
     transcript_events,
 )
+from issue_closure import CLOSING_RULE
 
 from slack_cli_agent.core.timezones import KST
 
@@ -190,7 +193,7 @@ def held(cause: str, ledger: Iterable[Mapping[str, Any]], now: float) -> str:
 
 def effect(cause: str, merged_at: float, events: Iterable[Event], now: float) -> dict[str, dict[str, int] | None]:
     """Counts in equal windows before and after a merge; None until the window after it has passed."""
-    times = [e.at for e in events if e.cause == cause]
+    times = [e.at for e in events if matches(cause, e.cause)]
     return {
         name: {
             "before": sum(merged_at - span < t <= merged_at for t in times),
@@ -208,7 +211,8 @@ def pick(ranked: Iterable[Candidate], ledger: Sequence[Mapping[str, Any]], now: 
 def filed_today(ledger: Iterable[Mapping[str, Any]], now: float) -> bool:
     today = datetime.fromtimestamp(now, KST).date()
     return any(
-        r.get("status") == "filed" and datetime.fromtimestamp(float(r["at"]), KST).date() == today for r in ledger)
+        r.get("status") == "filed" and r.get("trigger") != "threshold"
+        and datetime.fromtimestamp(float(r["at"]), KST).date() == today for r in ledger)
 
 
 def signal_since(ledger: Iterable[Mapping[str, Any]], now: float) -> float:
@@ -257,7 +261,7 @@ def issue_body(top: Candidate, rejected: Sequence[str] = ()) -> str:
         "## 성공 기준 (DoD)",
         "- [ ] 원인을 기록으로 확인하고 결함·오탐·정상 동작 중 하나로 판정해 댓글에 남김",
         "- [ ] 결함이나 오탐이면 재현 시험이 수정 전 실패하고 수정 후 통과하며, 막아야 할 호출은 계속 거부됨",
-        "- [ ] 정상 동작이면 고치지 않은 이유를 댓글에 남기고 종결",
+        f"- [ ] {CLOSING_RULE}",
         "",
         "## 예상 범위",
         "이 원인의 최소 수정. 금지 규칙 추가보다 불필요한 거부와 대기 제거를 먼저 검토한다.",
@@ -270,6 +274,19 @@ def issue_body(top: Candidate, rejected: Sequence[str] = ()) -> str:
         *history,
         "등록: 개선 후보 순위(매일 자동 실행)",
     ])
+
+
+def promote(state: Path, found: Iterable[Breach], now: float, labels: str, run: Callable[..., str]) -> None:
+    """Files every rule over its limit that no open issue or recent fix covers, whatever its rank."""
+    for breach in promotable(found, read_ledger(state), now):
+        ledger = read_ledger(state)
+        number = open_or_create(
+            f"개선 후보: {breach.cause}", promotion_body(breach, not_adopted(ledger)), labels, run)
+        append_ledger(state, {
+            "cause": breach.cause, "status": "filed", "at": now, "issue": int(number), "trigger": "threshold",
+            "broken": breach.broken, "subject": breach.subject, "recent_loss": 0,
+            "hypothesis": f"`{breach.cause}` 의 24시간 위반 {breach.seen} 이 준다"})
+        print(f"promoted #{number} {breach.cause} {breach.seen}")
 
 
 def gh(*args: str) -> str:
@@ -471,6 +488,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ledger = read_ledger(args.state_dir)
     ranked = rank(events, trip, now)
     print(render(ranked, ledger, events, trip, now, args.top))
+    over = breaches(args.state_dir, args.projects_dir, ledger, now)
+    for breach in over:
+        print(f"over limit: {breach.cause} {breach.seen}")
+    if args.file_issue:
+        promote(args.state_dir, over, now, args.labels, gh)
+        ledger = read_ledger(args.state_dir)
     if args.file_issue and not filed_today(ledger, now):
         top = pick(ranked, ledger, now)
         if top is None:

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import issue_claim
+import issue_closure
 import issue_followup as followup
 import issue_host
 import issue_linger
@@ -725,8 +726,9 @@ class Manager:
         """GitHub state decides; the claude output only tells a limit or login failure apart."""
         state, labels = issue_claim.read_issue(self.ports.gh, number)
         if state != "open":
-            log.info("이슈 #%s 종결", number)
-            self._release(number, "")
+            reason = issue_closure.reopen(self.ports.gh, number)
+            log.info("이슈 #%s %s", number, f"다시 엶: {reason}" if reason else "종결")
+            self._release(number, NEXT_RETRY if reason else "")
         elif BLOCKED in labels:
             self._release(number, NEXT_BLOCKED)
         elif run.end == "lost" and WIP_LABEL in labels:
