@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,15 @@ MINIMAL = {
 
 def write(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture
+def umask_022() -> Iterator[None]:
+    old = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(old)
 
 
 class TestProfileEditorNames:
@@ -171,6 +182,30 @@ class TestProfileEditorSave:
             editor.save("example", {**MINIMAL, "display_name": "이름2"})
 
         assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.usefixtures("umask_022")
+class TestProfileEditorFileMode:
+    @pytest.mark.parametrize("mode", [0o600, 0o660, 0o644])
+    def test_saving_keeps_the_mode_of_the_existing_profile(self, tmp_path: Path, mode: int) -> None:
+        path = tmp_path / "example.json"
+        write(path, MINIMAL)
+        path.chmod(mode)
+        data = {**MINIMAL, "display_name": "새 이름"}
+
+        assert ProfileEditor([tmp_path]).save("example", data) == []
+
+        assert stat.S_IMODE(path.stat().st_mode) == mode
+        assert json.loads(path.read_text(encoding="utf-8")) == data
+
+    def test_new_profile_is_owner_only(self, tmp_path: Path) -> None:
+        data = {**MINIMAL, "name": "new"}
+
+        assert ProfileEditor([tmp_path]).save("new", data) == []
+
+        path = tmp_path / "new.json"
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert json.loads(path.read_text(encoding="utf-8")) == data
 
 
 class TestChannelEditor:
