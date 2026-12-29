@@ -99,3 +99,16 @@ def test_blocking_something_named_is_still_a_fix_claim() -> None:
     for line in ("같은 오류가 다시 나는 것을 막았음", "새 훅으로 막음", "서버가 충돌로 막음. 이 문제는 해결함"):
         turn = Turn(answer=line, tool_calls=(_edit("/x/check.py"),))
         assert (fix_unverified(turn) or "").startswith("no_recheck"), line
+
+
+def test_failed_recheck_does_not_verify_the_fix() -> None:
+    failed = ToolCall(name="Bash", input={"command": "uv run pytest -q"}, result="Exit code 1", failed=True)
+    turn = Turn(answer="파서 오류를 해결함.", user_prompt="고쳐", tool_calls=(_edit("/x/src/a.py"), failed))
+    assert (fix_unverified(turn) or "").startswith("recheck_failed")
+
+
+def test_successful_recheck_after_failed_one_passes() -> None:
+    failed = ToolCall(name="Bash", input={"command": "uv run pytest -q"}, result="Exit code 1", failed=True)
+    turn = Turn(answer="파서 오류를 해결함.", user_prompt="고쳐",
+                tool_calls=(_edit("/x/src/a.py"), failed, _bash("uv run pytest -q")))
+    assert fix_unverified(turn) is None

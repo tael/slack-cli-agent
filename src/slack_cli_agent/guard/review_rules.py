@@ -485,6 +485,7 @@ CAUSAL_CHAIN_GUIDANCE = (
 FIX_UNVERIFIED_REASONS = {
     "doc_only": "고친 것이 지침·지식·메모리 파일뿐이다. 지침은 실행을 막는 장치가 아니다",
     "no_recheck": "마지막 수정 뒤에 다시 실행한 확인 호출이 없다",
+    "recheck_failed": "마지막 수정 뒤에 다시 실행한 확인 호출이 모두 실패했다",
     "target_miss": "요청에 적힌 실패 대상 {target} 을 수정 뒤 호출에 넣어 재현하지 않았다",
     "target_bypass": "실패 대상 {target} 을 우회 옵션(-F, -i, -S, -o IdentityFile)을 붙여서만 "
                      "다시 돌렸다. 원래 형태는 여전히 실패할 수 있다",
