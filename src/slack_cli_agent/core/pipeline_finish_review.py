@@ -68,6 +68,7 @@ class FinishReview:
         def rework(prompt: str) -> str | None:
             rerun = self._invoker.invoke(replace(
                 turn.request, prompt=prompt, resume=True, session_id=session, interactive_session=False,
+                carry=replace(turn.request.carry, engine=response.engine),
             ))
             reruns.append(rerun)
             body = (rerun.body or "").strip()

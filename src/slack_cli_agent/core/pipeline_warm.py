@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -77,33 +78,61 @@ class WarmStage:
         system_prompt, budget_report, header, knowledge = self._composition.system_prompt(
             turn, resumed=turn.decision.resume,
         )
+        composed = "" if prompt is None else with_request_header(header, prompt)
         return replace(
-            request, prompt="" if prompt is None else with_request_header(header, prompt),
+            request, prompt=composed, carry=replace(request.carry, rebuild=self._rebuilder(turn, composed)),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge, engine_env=self.engine_env(turn),
             retarget=tier_note_retarget(turn.principal, tier, delegation, self._main_direct_reads),
         )
 
-    def finish(self, turn: _Turn) -> _Turn:
-        ctx, decision = turn.ctx, turn.decision
-        # The rest of `start` (the spawn), so a slow one is not read as slow retrieval.
-        turn.stages.mark("warm_start")
-        meta_mode = meta_turn_for(ctx, decision)
-        if meta_mode != "block":
-            turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts.find(
-                TurnView.of(turn), turn.key, decision,
+    def _rebuilder(self, turn: _Turn, composed: str) -> Callable[[EngineRequest], EngineRequest]:
+        """The `carry.rebuild` of the composed request. A rerun replaces the prompt and
+        keeps the other fields, and rebuilding would drop what it asks."""
+        def rebuild(request: EngineRequest) -> EngineRequest:
+            if request.prompt != composed:
+                return request
+            fresh = replace(turn, decision=replace(
+                turn.decision, resume=False, rebuild_full=True, after_ts=None,
+            ))
+            system_prompt, budget_report, header, knowledge = self._composition.system_prompt(
+                fresh, resumed=False,
             )
-        turn.stages.mark("retrieval")
+            prompt = self._user_prompt(fresh)
+            turn.history_read_ok = fresh.history_read_ok
+            return replace(
+                request, session_id=None, resume=False,
+                prompt=with_request_header(header, prompt),
+                system_prompt=system_prompt, budget_report=budget_report,
+                review_knowledge=knowledge, engine_env=self.engine_env(fresh),
+            )
+
+        return rebuild
+
+    def _user_prompt(self, turn: _Turn) -> str:
+        ctx, decision = turn.ctx, turn.decision
         prompt, turn.history_read_ok = self._prompt.build_read(ctx, turn.scope, decision)
-        turn.stages.mark("build_prompt")
         if decision.reset_reason == THRESHOLD_RESET_REASON:
             # The new session re-read the thread from the start (UserPrompt.build rebuilt
             # the whole transcript).
             prompt = f"{THRESHOLD_RESET_NOTE}\n\n{prompt}"
         elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
             prompt = f"{SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
-        if meta_mode in ("warn", "block"):
+        if meta_turn_for(ctx, decision) in ("warn", "block"):
             prompt = f"{META_TURN_NOTE}\n\n{prompt}"
+        return prompt
+
+    def finish(self, turn: _Turn) -> _Turn:
+        ctx, decision = turn.ctx, turn.decision
+        # The rest of `start` (the spawn), so a slow one is not read as slow retrieval.
+        turn.stages.mark("warm_start")
+        if meta_turn_for(ctx, decision) != "block":
+            turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts.find(
+                TurnView.of(turn), turn.key, decision,
+            )
+        turn.stages.mark("retrieval")
+        prompt = self._user_prompt(turn)
+        turn.stages.mark("build_prompt")
         turn.request = self._compose_request(turn, prompt)
         turn.stages.mark("compose")
         return turn

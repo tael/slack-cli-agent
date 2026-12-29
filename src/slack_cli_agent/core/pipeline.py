@@ -20,6 +20,7 @@ from ..config.channel import channel_slug as slug_for
 from ..engine.base import (
     EngineRequest,
 )
+from ..engine.session_carry import SessionCarry
 from ..engine.tool_selection import ToolSelection
 from ..engine.turn_cancel import turn_stopped
 from ..prompt.sections import (
@@ -88,6 +89,7 @@ from .turn_decisions import (
     is_owner_dm_turn,
     legacy_session_names,
     session_fingerprint,
+    switched_to_secondary,
     turn_runs_interactive,
     turn_token_warning,
 )
@@ -295,6 +297,18 @@ class RequestPipeline:
             return self._outcomes.silent(turn)
         return self._publish.publish(turn, draft)
 
+    def _session_fingerprint(self, view: TurnView) -> str:
+        """The fingerprint a session opened by this turn on the serving engine carries."""
+        engine = self._engine
+        fingerprint = (
+            self._composition.fingerprint(view)
+            if not isinstance(engine, OpeningInstructionsEngine) or engine.resumes_with_opening_instructions()
+            else ""
+        )
+        return session_fingerprint(
+            fingerprint, turn_runs_interactive(self._engine, view.principal, view.ctx.channel),
+        )
+
     def _prepare(self, ctx: RequestContext) -> _Turn:
         """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
@@ -334,15 +348,9 @@ class RequestPipeline:
         # too: a resumed session keeps its opening prompt file and tool schema.
         # Only on an engine that keeps the opening instructions (claude); codex
         # and gemini re-send this turn's on resume, so comparing costs cache.
-        engine = self._engine
-        fingerprint = (
-            self._composition.fingerprint(
-                TurnView(ctx, principal, channel_mode, channel_slug, rich, chat_level, tier, delegation)
-            )
-            if not isinstance(engine, OpeningInstructionsEngine) or engine.resumes_with_opening_instructions()
-            else ""
+        fingerprint = self._session_fingerprint(
+            TurnView(ctx, principal, channel_mode, channel_slug, rich, chat_level, tier, delegation)
         )
-        fingerprint = session_fingerprint(fingerprint, turn_runs_interactive(self._engine, principal, ctx.channel))
         # Keyed by the answering engine, so a switch opens a session with the whole thread.
         engine_name = self._engine.serving_name()
         decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
@@ -382,6 +390,7 @@ class RequestPipeline:
             system_prompt="",
             session_id=decision.session_id,
             resume=decision.resume,
+            carry=SessionCarry(engine_name),
             model=model,
             effort=effort,
             fallback_model=route.fallback_model,
@@ -504,6 +513,7 @@ class RequestPipeline:
         system_prompt, budget_report, header, knowledge = self._composition.system_prompt(turn, resumed=False)
         turn.request = replace(
             turn.request, session_id=turn.decision.session_id, resume=False, timeout_sec=timeout_sec,
+            carry=SessionCarry(self._engine.serving_name()),
             prompt=with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge, engine_env=self._warm.engine_env(turn),
@@ -515,10 +525,22 @@ class RequestPipeline:
         response = turn.response
         # Only adopt the engine's session ID after success — resuming from a
         # failed run's session ID would break the next request too.
+        engine = response.engine or self._engine.serving_name()
+        # A switch inside this turn answered on another engine: the record moves to it.
+        moved = switched_to_secondary(self._engine, turn.request.carry.engine, engine)
+        expected = turn.decision.session_id
+        if moved and response.ok and response.session_id:
+            expected = self._sessions.reset(
+                key, engine=engine, tier=turn.tier,
+                fingerprint=self._session_fingerprint(TurnView.of(turn)),
+            ).session_id
+            # The new session has seen only this turn's excerpts.
+            self._excerpts.restart(key, turn.excerpt_paths)
         if response.session_id and self._sessions.adopt_engine_session(
-            key, turn.decision.session_id, response.engine or self._engine.serving_name(), response.session_id
+            key, expected, engine, response.session_id
         ):
             turn.decision = replace(turn.decision, session_id=response.session_id)
+            turn.request = replace(turn.request, carry=replace(turn.request.carry, engine=engine))
 
         if turn.history_read_ok:
             self._sessions.touch(key, ctx.ts)

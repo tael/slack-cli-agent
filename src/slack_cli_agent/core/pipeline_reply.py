@@ -141,10 +141,9 @@ class ReplyShared:
 
 
 def resumable(engine: Engine, response: EngineResponse) -> bool:
-    # A fallback turn ran on the secondary, which opens a fresh session on
-    # every call and drops the per-turn env (FallbackEngine._run_secondary).
-    # A rerun there would get "post the same source" with no source in its
-    # context and no POST_CHANNEL, so it is not attempted.
+    # Rewrite reruns are limited to the primary: a fallback turn's session may
+    # be unrecorded, and a rerun would then get "post the same source" with no
+    # source in its context.
     if not isinstance(engine, FallbackPair):
         return True
     return bool(response.engine) and response.engine != engine.secondary.name
