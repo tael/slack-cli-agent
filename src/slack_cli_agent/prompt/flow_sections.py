@@ -21,6 +21,13 @@ FLOW_MAIN_ONLY_LINES = (
 )
 
 
+#: Flags that repeat the bundled engine/curl/.curlrc, which reaches only the bot's own host.
+REMOTE_CURL_FLAGS = "--connect-timeout 10 --speed-limit 1 --speed-time 10 --retry 3"
+REMOTE_CURL_RULE = (
+    "ssh 로 들어간 원격 장비나 컨테이너 안의 curl 은 전송이 멈춰도 스스로 끊지 않는다. "
+    f"거기서 파일을 받을 때는 `{REMOTE_CURL_FLAGS}` 를 붙인다"
+)
+
 #: Step 3 lines of a single-loop turn (guard/main_direct), followed by the
 #: worker list of flow_delegation_note.md.
 FLOW_MAIN_DIRECT_LINES = (
@@ -32,6 +39,9 @@ FLOW_MAIN_DIRECT_LINES = (
     "작업자는 오래 걸리거나 읽을 것이 많은 일에만 부른다\n"
     "- 쓰기가 든 Bash 는 같은 응답에 작업자와 함께 내도 동시에 돌지 않고 앞 호출이 끝나야 시작한다. "
     "작업자와 함께 돌릴 오래 걸리는 명령은 작업자에게 맡겨 다른 작업자와 함께 띄운다\n"
+    "- 큰 파일 다운로드나 VM·이미지 생성처럼 3분을 넘길 수 있고 끝나는 때를 모르는 명령은 전경에서 기다리지 않는다. "
+    "요청에 백그라운드 명령 블록이 있으면 그 블록으로 돌리고 WATCH 로 결과를 확인한다\n"
+    f"- {REMOTE_CURL_RULE}\n"
     f"- 도구 호출은 늦어도 요청을 받고 {agent_cap.DEEP_CAPS.elapsed_sec}초가 지나면 거부되고, "
     "그때까지 작성한 호출 내용은 버려진다. 파일 여러 개를 새로 쓰는 일은 몇 개씩 나눠 호출해 앞부분부터 저장한다\n"
     "- 답 본문은 항목별 핵심만 적고 전체 1,000자 이내로 쓴다. 요청한 항목은 빠뜨리지 않는다. "
