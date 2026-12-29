@@ -27,6 +27,8 @@ class Client:
         self.calls.append(kwargs)
         if self._errors:
             code = self._errors.pop(0)
+            if not code:
+                return {"ok": True, "ts": "5.0"}
             raise SlackApiError(code, {"ok": False, "error": code})
         return {"ok": True, "ts": "5.0"}
 
@@ -68,3 +70,14 @@ def test_rejected_blocks_retry_as_plain_text() -> None:
 def test_other_failure_raises_slack_error() -> None:
     with pytest.raises(SlackError):
         _publisher(Client(["ratelimited"])).post_blocks("C1", "", "폴백", BLOCKS)
+
+
+def test_receipt_plain_fallback_cut_midway_is_partial() -> None:
+    from slack_cli_agent.core.errors import PartialPostError
+
+    client = Client(["invalid_blocks", "", "internal_error"])
+    body = "\n\n".join(f"문단 {i} " + "가" * 900 for i in range(12))
+    with pytest.raises(PartialPostError) as info:
+        _publisher(client).post_receipt("C1", "1.0", body, rich=True)
+    assert info.value.sent == 1
+    assert len(client.calls) == 4
