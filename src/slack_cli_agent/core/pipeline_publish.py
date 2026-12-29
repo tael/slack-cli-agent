@@ -6,6 +6,7 @@ import contextvars
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from ..auth.principal import TrustLevel
@@ -18,6 +19,7 @@ from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
 from .pipeline_ports import ElapsedFooterPublisher, StatsFooterPublisher
 from .ports import HandleOutcome
 from .source_state import changed_since_boot
+from .tab_check import with_tab_check
 from .turn_state import _AnswerFields, _Delivery, _Draft
 
 if TYPE_CHECKING:
@@ -67,6 +69,8 @@ class PublishShared:
     auto_resume: AutoResume
     recorder: TurnRecorder
     after_post: AfterPost
+    # (engine, session id, cwd the engine ran in) -> session transcript path.
+    transcript_file: Callable[[str, str, Path | None], Path | None] | None = None
 
 
 class PublishStage:
@@ -89,6 +93,7 @@ class PublishStage:
         self._auto_resume = shared.auto_resume
         self._recorder = shared.recorder
         self._after_post = shared.after_post
+        self._transcript_file = shared.transcript_file
 
     def begin(self) -> None:
         """No answer is up yet for the request this thread now handles."""
@@ -151,6 +156,7 @@ class PublishStage:
         # and a trailing tag the strip reads from the end.
         body = self._reply.recover_unposted_render(body, ctx, turn.request, turn.decision, turn.calls)
         body, image_ts = self._reply.post_generated_images(body, ctx, turn.start, turn.calls, turn.flat)
+        body = with_tab_check(body, self._transcript(turn), turn.start)
         footer_config = self._channels.get(ctx.channel)
 
         # One value feeds both the ETA line and the stored report_due_at.
@@ -226,6 +232,12 @@ class PublishStage:
                 post_failed=True, failure=f"게시 실패 : {delivery.error}",
             )
         return HandleOutcome(ok=True, posted_ts=delivery.ts, watching=watching, resumed=resumed)
+
+    def _transcript(self, turn: _Turn) -> Path | None:
+        session_id = turn.response.session_id or turn.decision.session_id
+        if self._transcript_file is None or not session_id:
+            return None
+        return self._transcript_file(turn.response.engine, session_id, turn.workdir)
 
     def failed(self, turn: _Turn) -> HandleOutcome:
         ctx, response = turn.ctx, turn.response

@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 from ..config.channel import ChannelConfig
 from ..config.settings import RuntimeSettings
-from .eta import EtaHistory, EtaProgress, eta_text, format_elapsed_line
+from .eta import Eta, EtaHistory, EtaProgress, eta_now, format_elapsed_line
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +104,9 @@ TOOL_LABELS: Sequence[tuple[str, str]] = (
     ("manage_task", "할 일 정리 중"),
     ("generate_image", "그림 만드는 중"),
 )
+
+#: The finish time shown up to here is the one a long request is judged by.
+EARLY_SEC = 120
 
 
 class ToolLabelMapper:
@@ -265,17 +268,21 @@ class ProgressTracker:
         self._reader.reset()
         return START_TEXT
 
-    def eta_line(self) -> str:
-        """The expected-duration line for now, "" before start()."""
+    def eta(self) -> Eta | None:
+        """The expected finish for now, None before start()."""
         if self._started_at is None:
-            return ""
+            return None
         reader = self._reader
-        return eta_text(
+        return eta_now(
             started_at=self._started_at, now=self._now(), workflow_id=self._workflow_id,
             history=self._eta_history,
             # The running step is not finished, so n-1 are done.
             progress=EtaProgress(reader.step_total, max(reader.step_index - 1, 0), reader.tool_calls),
         )
+
+    def since_start(self, at: float | None = None) -> float:
+        """Seconds from start() to `at`, or to now."""
+        return (self._now() if at is None else at) - (self._started_at or 0.0)
 
     def elapsed_line(self) -> str:
         if self._started_at is None:
@@ -369,6 +376,29 @@ def set_sink_eta(sink: object, text: str, *, final: bool = False) -> None:
         set_eta(text, final=final)
 
 
+class EtaCard:
+    """The finish times a request's posted card showed, in seconds from the request start.
+
+    Kept for the audit row: tools/turn_conduct.py compares them with the real duration.
+    """
+
+    def __init__(self) -> None:
+        self._first_sec: float | None = None
+        self._early_finish_sec: float | None = None
+
+    def note(self, at_sec: float, finish_sec: float) -> None:
+        if self._first_sec is None:
+            self._first_sec = at_sec
+        if at_sec <= EARLY_SEC or self._early_finish_sec is None:
+            self._early_finish_sec = finish_sec
+
+    def audit_fields(self) -> dict[str, Any]:
+        if self._first_sec is None or self._early_finish_sec is None:
+            return {}
+        return {"eta_card": {
+            "first_sec": round(self._first_sec, 1), "early_finish_sec": round(self._early_finish_sec, 1)}}
+
+
 class ProgressSession:
     """Polls the log on a timer and pushes new step lines to a sink.
 
@@ -384,8 +414,10 @@ class ProgressSession:
         sink: ProgressSink,
         log_path: Path,
         tick_sec: float,
+        eta_card: EtaCard | None = None,
     ) -> None:
         self._tracker = tracker
+        self._eta_card = eta_card
         self._sink = sink
         self._log_path = log_path
         self._tick_sec = tick_sec
@@ -458,10 +490,14 @@ class ProgressSession:
             self._emit(self._publish_eta)
 
     def _publish_eta(self) -> None:
-        line = self._tracker.eta_line()
-        if line and line != self._eta_shown:
-            self._eta_shown = line
-            set_sink_eta(self._sink, line)
+        eta = self._tracker.eta()
+        if eta is None:
+            return
+        if eta.text != self._eta_shown:
+            self._eta_shown = eta.text
+            set_sink_eta(self._sink, eta.text)
+        if self._eta_card is not None and getattr(self._sink, "eta_posted", False):
+            self._eta_card.note(self._tracker.since_start(), self._tracker.since_start(eta.finish))
 
     def _send(self, labels: Sequence[str]) -> None:
         self._emit(lambda: self._sink.append(labels))
@@ -542,9 +578,10 @@ class ProgressCoordinator:
 
     def turn_session(
         self, ctx: _Addressed, log_path: Path, failed: Callable[[], bool], workflow_id: str = "",
+        eta_card: EtaCard | None = None,
     ) -> AbstractContextManager[None]:
         """session() for a request context, ended as failed when failed() says so."""
-        return self._session((ctx.channel, ctx.thread_ts, ctx.user), log_path, failed, workflow_id)
+        return self._session((ctx.channel, ctx.thread_ts, ctx.user), log_path, failed, workflow_id, eta_card)
 
     def session(
         self, channel: str, thread_ts: str, user: str, log_path: Path | None,
@@ -556,7 +593,7 @@ class ProgressCoordinator:
     @contextmanager
     def _session(
         self, address: tuple[str, str, str], log_path: Path | None,
-        failed: Callable[[], bool] | None, workflow_id: str,
+        failed: Callable[[], bool] | None, workflow_id: str, eta_card: EtaCard | None = None,
     ) -> Generator[None]:
         """Runs progress display for the duration of the block.
 
@@ -583,6 +620,7 @@ class ProgressCoordinator:
             ),
             sink, log_path,
             self._settings.progress_tick_sec,
+            eta_card,
         )
         session.start()
         returned = False

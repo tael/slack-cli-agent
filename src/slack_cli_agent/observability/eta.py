@@ -28,6 +28,12 @@ LOW_FACTOR = 0.7
 HIGH_FACTOR = 1.5
 #: Past this ratio between the two ends (the heuristic's own is about 2.1) a single "~N" would hide the spread.
 RANGE_RATIO = 2.2
+#: Total over elapsed time once a request outlasted nearly every past one.
+OVERRUN_FACTOR = 1.5
+#: A finish time closer than this would be over before anyone reads it.
+MIN_REMAINING_SEC = 15
+#: From here on a request is compared only with the past ones that ran at least as long.
+SETTLED_SEC = 60
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,8 @@ class HistoryStats:
     median: float
     p75: float
     count: int
+    #: Every past duration, ascending: what the rest of a long request is judged from.
+    durations: tuple[float, ...] = ()
 
 
 def _percentile(sorted_values: Sequence[float], fraction: float) -> float:
@@ -97,7 +105,7 @@ def _read_stats(path: Path) -> dict[str, HistoryStats]:
     stats: dict[str, HistoryStats] = {}
     for workflow, values in samples.items():
         values.sort()
-        stats[workflow] = HistoryStats(_percentile(values, 0.5), _percentile(values, 0.75), len(values))
+        stats[workflow] = HistoryStats(_percentile(values, 0.5), _percentile(values, 0.75), len(values), tuple(values))
     return stats
 
 
@@ -135,6 +143,18 @@ def format_elapsed_line(seconds: float) -> str:
     return f"소요 {format_elapsed(seconds)}"
 
 
+def expected_total(stats: HistoryStats | None, elapsed: float) -> float:
+    """How long a request that already ran `elapsed` seconds is likely to take in all.
+
+    The median of the past requests that ran at least this long. Without
+    enough of them it is OVERRUN_FACTOR times the elapsed time.
+    """
+    longer = [d for d in stats.durations if d > elapsed] if stats is not None else []
+    if len(longer) >= MIN_SAMPLES:
+        return max(_percentile(longer, 0.5), elapsed + MIN_REMAINING_SEC)
+    return max(elapsed * OVERRUN_FACTOR, elapsed + MIN_REMAINING_SEC)
+
+
 def _clock(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime("%H:%M")
 
@@ -162,19 +182,26 @@ class EtaProgress:
     tool_calls: int = 0
 
 
-def eta_text(
+@dataclass(frozen=True)
+class Eta:
+    text: str
+    #: Expected finish as an epoch time.
+    finish: float
+
+
+def eta_now(
     *,
     started_at: float,
     now: float,
     workflow_id: str = "",
     history: EtaHistory | None = None,
     progress: EtaProgress | None = None,
-) -> str:
-    """The card's ETA line for a request started at `started_at`.
+) -> Eta:
+    """The card's ETA line for a request started at `started_at`. It always names a finish time.
 
     Once the elapsed time passes the estimate, the remaining steps are
-    re-estimated from the measured pace per finished step. Without both a
-    finished step and a known total, the line says it is recalculating.
+    re-estimated from the measured pace per finished step, or without both a
+    finished step and a known total, from the past requests that ran this long.
     """
     elapsed = max(now - started_at, 0.0)
     progress = progress or EtaProgress()
@@ -187,11 +214,16 @@ def eta_text(
         if step_done > 0 and step_total > step_done:
             remaining_steps = step_total - step_done
             remaining = remaining_steps * elapsed / step_done
-            return (
+            finish = now + remaining
+            return Eta(
                 f"예상 초과 · 남은 {remaining_steps}단계 기준 ~{format_duration(remaining)}"
-                f" · 완료 예정 {_clock(now + remaining)}"
-            )
-        return "예상 초과 · 재산정 중"
+                f" · 완료 예정 {_clock(finish)}", finish)
+        total = expected_total(stats, elapsed)
+        finish = started_at + total
+        return Eta(f"예상 초과 · 총 ~{format_duration(total)} · 완료 예정 {_clock(finish)}", finish)
     low, high = estimate_range(stats, step_total, progress.tool_calls)
-    finish = started_at + max((low + high) / 2, elapsed + 15)
-    return f"예상 {_span(low, high)} · 완료 예정 {_clock(finish)}"
+    if stats is not None and stats.durations and elapsed >= SETTLED_SEC:
+        # Short requests are over by now, so the plain median no longer describes this one.
+        low = high = expected_total(stats, elapsed)
+    finish = started_at + max((low + high) / 2, elapsed + MIN_REMAINING_SEC)
+    return Eta(f"예상 {_span(low, high)} · 완료 예정 {_clock(finish)}", finish)

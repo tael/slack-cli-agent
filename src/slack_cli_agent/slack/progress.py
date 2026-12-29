@@ -169,6 +169,11 @@ class SlackTaskCardProgressSink:
         # First line of the card's details: expected duration, then the elapsed time.
         self._eta = ""
 
+    @property
+    def eta_posted(self) -> bool:
+        """Whether Slack took a card that shows the current ETA line."""
+        return self._ts is not None and self._shown == self._fingerprint(self._title, "in_progress")
+
     def set_eta(self, text: str, *, final: bool = False) -> None:
         """Sets the ETA line. Redraws a posted card unless close() is about to."""
         self._eta = text
@@ -380,6 +385,10 @@ class FallbackProgressSink:
     def fail(self) -> None:
         fail_sink(self._sink)
 
+    @property
+    def eta_posted(self) -> bool:
+        return bool(getattr(self._sink, "eta_posted", False))
+
     def set_eta(self, text: str, *, final: bool = False) -> None:
         self._eta = text
         set_sink_eta(self._sink, text, final=final)
@@ -440,6 +449,10 @@ class DeferredCardSink:
     def fail(self) -> None:
         if self._opened:
             fail_sink(self._card)
+
+    @property
+    def eta_posted(self) -> bool:
+        return self._opened and bool(getattr(self._card, "eta_posted", False))
 
     def set_eta(self, text: str, *, final: bool = False) -> None:
         # An unposted card only stores the line, so it is in the first post.

@@ -11,6 +11,7 @@ from ..config.channel import ChannelConfig
 from ..engine.base import EngineRequest, EngineResponse
 from ..engine.tool_selection import ToolSelection
 from ..guard.mentions import Recipient
+from ..observability.progress import EtaCard
 from ..observability.request_timing import RequestTiming
 from ..observability.stage_marks import StageMarks
 from ..session.manager import SessionDecision
@@ -64,6 +65,7 @@ class _Turn:
     auto_resume_audit: dict[str, Any] = field(default_factory=dict)
     # Audit fields of a turn answered without the engine session (pipeline_greeting).
     fast_path: dict[str, Any] = field(default_factory=dict)
+    eta_card: EtaCard = field(default_factory=EtaCard)
     # The run_id of the attempt before a session reset, kept so its
     # background work stays watched after the retry mints a new name.
     earlier_run_id: str = ""

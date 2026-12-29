@@ -187,7 +187,7 @@ class RequestPipeline:
         self._publish = PublishStage(core, facts, delivery, seams.now, PublishShared(
             reply=self._reply, watch_follow_up=self._watch_follow_up, inspector=self._inspector, origin=self._origin,
             ack=self._ack, auto_resume=self._auto_resume, recorder=self._recorder,
-            after_post=self._after_post,
+            after_post=self._after_post, transcript_file=plan.transcript_file,
         ))
         self._greeting = GreetingStage(core, policy.greeting, facts.default_workdir, seams, GreetingShared(
             basis=self._basis, outcomes=self._outcomes, reply=self._reply, publisher=self._publish,
@@ -262,6 +262,7 @@ class RequestPipeline:
         return self._progress.turn_session(
             turn.ctx, turn.progress_log, lambda: shows_failure(turn),
             self._recorder.route_fields(turn.ctx, turn.decision.resume).get("route_workflow_id") or "",
+            turn.eta_card,
         )
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
