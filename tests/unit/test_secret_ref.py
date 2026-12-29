@@ -7,6 +7,7 @@ console reads and re-saves.
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,16 @@ class TestNotationParsing:
     def test_missing_file_also_fails(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigError):
             resolve_mapping({"T": f"${{file:{tmp_path / '없음'}}}"}, where="서버 a")
+
+    def test_undecodable_file_fails_without_its_content(self, tmp_path: Path) -> None:
+        path = tmp_path / "gh"
+        path.write_text("DUMMY-SECRET-123", encoding="utf-16")
+        with pytest.raises(ConfigError) as exc:
+            resolve_mapping({"T": f"${{file:{path}}}"}, where="서버 a")
+        assert "UTF-8" in str(exc.value)
+        rendered = "".join(traceback.format_exception(exc.value))
+        assert "UnicodeDecodeError" not in rendered
+        assert "xff" not in rendered
 
     def test_treats_empty_value_same_as_not_found(self, tmp_path: Path) -> None:
         path = tmp_path / "gh"

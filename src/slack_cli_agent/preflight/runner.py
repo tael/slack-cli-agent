@@ -46,6 +46,9 @@ class PreflightRunner:
         try:
             return check.run(ctx)
         except Exception as exc:
-            # Type included: a bare str(exc) is empty for several builtins.
-            log.exception("점검 %s 가 예상 밖 예외로 끝났다", check.name)
-            return CheckResult(ok=False, detail=f"점검이 예상 밖 예외로 끝났다 : {exc!r}")
+            # Exception arguments and chained causes can hold what the check was
+            # reading, so a stand-in carries only the type and the stack.
+            kind = type(exc).__name__
+            redacted = RuntimeError(f"{kind} (인자 생략)").with_traceback(exc.__traceback__)
+            log.error("점검 %s 가 예상 밖 예외로 끝났다", check.name, exc_info=redacted)
+            return CheckResult(ok=False, detail=f"점검이 예상 밖 예외로 끝났다 : {kind}")
