@@ -9,6 +9,7 @@ sys.path when run straight from a checkout.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -172,13 +173,49 @@ def _repeat_notice(call: Call, guard: str, reason: str) -> str:
     return repeat_deny.with_repeat_notice(reason, prior)
 
 
+def _changed(new: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in new.items() if value != old.get(key)}
+
+
+def _judge(guard: Guard, call: Call) -> GuardResult | None:
+    try:
+        return guard.check(call)
+    except Exception as exc:  # noqa: BLE001 - a broken guard must not block the tool
+        _log(call, guard.name, "error", f"{type(exc).__name__}: {exc}")
+        return None
+
+
+def _layered(
+    guard: Guard, call: Call, result: GuardResult, updated: dict[str, Any] | None,
+) -> tuple[GuardResult, dict[str, Any]] | None:
+    """``result`` and the input with its rewrite laid over ``updated``, the one
+    earlier guards made. A field both changed is rewritten again from the
+    earlier value; None when the guard then has nothing to rewrite."""
+    assert result.updated_input is not None
+    if updated is None:
+        return result, dict(result.updated_input)
+    # Later guards judge the input as the model wrote it, so only the fields
+    # a later rewrite changed are laid over the earlier ones.
+    changed = _changed(result.updated_input, call.tool_input)
+    if any(updated.get(key) != call.tool_input.get(key) for key in changed):
+        rewritten = copy.copy(call)
+        rewritten.data = {**call.data, "tool_input": updated}
+        again = _judge(guard, rewritten)
+        if again is None or again.updated_input is None:
+            return None
+        result, changed = again, _changed(again.updated_input, updated)
+    return result, {**updated, **changed}
+
+
 def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
     """Run ``guards`` in order and return the PreToolUse reply, or None.
 
     The first deny wins and later guards do not run. Context injected by an
     earlier guard rides on that deny: a guard may inject once
     per request, so dropping it would lose it for the whole request. A
-    rewrite's input and its context are dropped on a deny. A guard that
+    rewrite's input and its context are dropped on a deny. A rewrite of a
+    field an earlier guard changed is made again from the changed input, so
+    both stay; its verdict is still the one on the original input. A guard that
     raises is logged and skipped, so its error never blocks the tool.
     """
     contexts: list[str] = []
@@ -187,11 +224,7 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
     for guard in guards:
         if guard.bash_only and call.tool_name != "Bash":
             continue
-        try:
-            result = guard.check(call)
-        except Exception as exc:  # noqa: BLE001 - a broken guard must not block the tool
-            _log(call, guard.name, "error", f"{type(exc).__name__}: {exc}")
-            continue
+        result = _judge(guard, call)
         if result is None:
             continue
         if result.deny:
@@ -206,17 +239,12 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
                 out["additionalContext"] = "\n\n".join(contexts)
             return {"hookSpecificOutput": out}
         if result.updated_input is not None:
-            # Later guards judge the input as the model wrote it, so only the
-            # fields a later rewrite changed are laid over the earlier ones.
-            if updated is None:
-                updated = dict(result.updated_input)
-            else:
-                updated.update(
-                    {key: value for key, value in result.updated_input.items() if value != call.tool_input.get(key)},
-                )
-            if result.context:
-                rewrite_contexts.append(result.context)
-            _log(call, guard.name, "rewrite", result.context, result)
+            layered = _layered(guard, call, result, updated)
+            if layered is not None:
+                result, updated = layered
+                if result.context:
+                    rewrite_contexts.append(result.context)
+                _log(call, guard.name, "rewrite", result.context, result)
             continue
         if result.context:
             contexts.append(result.context)
