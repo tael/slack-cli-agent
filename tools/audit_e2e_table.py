@@ -42,7 +42,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "stage_sec",
         (
-            "turn_basis", "session_resolve", "mcp_select", "request_build", "retrieval", "build_prompt",
+            "turn_basis", "session_resolve", "mcp_select", "request_build", "warm_start", "retrieval", "build_prompt",
             "compose", "launch_prep", "engine", "finish_review", "settle_session", "silence_rerun",
             "postprocess", "post_prep", "origin_check", "tool_post_merge", "post", "pre_record",
         ),
