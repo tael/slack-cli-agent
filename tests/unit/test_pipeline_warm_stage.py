@@ -10,6 +10,7 @@ import pytest
 
 from slack_cli_agent.core.pipeline_warm import WarmStage
 from slack_cli_agent.engine.warm import WARM_TURNS
+from slack_cli_agent.observability.stage_marks import StageMarks
 
 
 @dataclass
@@ -63,7 +64,7 @@ def _clean_notes() -> None:
 
 
 def _turn() -> Any:
-    return SimpleNamespace(request=_Req(prompt="x"))
+    return SimpleNamespace(request=_Req(prompt="x"), stages=StageMarks(lambda: 1.0))
 
 
 def test_a_warmable_engine_is_started_with_the_prompt_left_empty() -> None:
@@ -74,6 +75,7 @@ def test_a_warmable_engine_is_started_with_the_prompt_left_empty() -> None:
     stage.start(turn)
 
     assert [r.prompt for r in invoker.warmed] == [""]
+    assert "warm_compose" in turn.stages.as_audit_dict()
 
 
 def test_an_engine_that_cannot_warm_is_left_alone() -> None:

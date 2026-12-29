@@ -59,6 +59,7 @@ class WarmStage:
                 WARM_TURNS.note_miss(turn.request.request_id, warm_block_reason(self._engine, turn.request))
                 return
             turn.request = self._compose_request(turn)
+            turn.stages.mark("warm_compose")
             self._invoker.warm_up(turn.request)
         except Exception:
             WARM_TURNS.note_miss(turn.request.request_id, MISS_START_FAILED)
@@ -85,7 +86,7 @@ class WarmStage:
 
     def finish(self, turn: _Turn) -> _Turn:
         ctx, decision = turn.ctx, turn.decision
-        # Covers `start`, so a slow system prompt or spawn is not read as slow retrieval.
+        # The rest of `start` (the spawn), so a slow one is not read as slow retrieval.
         turn.stages.mark("warm_start")
         meta_mode = meta_turn_for(ctx, decision)
         if meta_mode != "block":
