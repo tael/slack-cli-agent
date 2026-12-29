@@ -77,6 +77,7 @@ from .signal_ledger import exit_cause
 from .stream import StreamedProcess, run_streaming, timeout_raw
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
+from .turn_cancel import turn_stopped
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 from .turn_id import with_default_turn_id
 from .warm import MISS_ENGINE_SWITCHED, claim_warm, engine_can_warm, warm_block_reason, warm_executor, with_warm_outcome
@@ -837,26 +838,23 @@ class FallbackEngine(Engine):
         response = self.runner.run(self.primary, self._fit(self.primary, request))
         limit = self.primary.detect_usage_limit(response)
         if limit is not None:
-            # A usage limit does not wait for approval: once the secondary
-            # answers the probe it is approved at once and this very turn is
-            # answered on it. The notice goes out only if the secondary is
-            # silent too.
-            state = self._begin_switch(request, EngineSwitcher.USAGE_LIMIT, limit.detail,
-                                       auto_approve=True)
-            if state.get("approval") == "approved":
-                return self._run_secondary(request)
-            return self._announce_switch(response)
+            return self._hand_over(request, response, EngineSwitcher.USAGE_LIMIT, limit.detail)
         auth_failure = self.primary.detect_auth_failure(response)
         if auth_failure is not None:
-            # An expired login is answered on the secondary at once, like a
-            # limit. Left pending, every request ends in the notice even while
-            # the secondary answers the probe. The owner DM asks for the login.
-            state = self._begin_switch(request, EngineSwitcher.AUTH_FAILURE, auth_failure,
-                                       auto_approve=True)
-            if state.get("approval") == "approved":
-                return self._run_secondary(request)
-            return self._announce_switch(response)
+            return self._hand_over(request, response, EngineSwitcher.AUTH_FAILURE, auth_failure)
         return response
+
+    def _hand_over(self, request: EngineRequest, response: EngineResponse, reason: str, detail: str) -> EngineResponse:
+        """Answers this turn on the secondary once it passes the probe, without waiting for approval.
+
+        Left pending, every request would end in the notice even while the secondary answers.
+        """
+        state = self._begin_switch(request, reason, detail)
+        if state is None:
+            return response
+        if state.get("approval") == "approved":
+            return self._run_secondary(request)
+        return self._announce_switch(response)
 
     def _announce_switch(self, response: EngineResponse) -> EngineResponse:
         """Produces a human-facing reply for the request that started the switch too.
@@ -876,15 +874,17 @@ class FallbackEngine(Engine):
             failure_reason=self.switcher.reason(),
         )
 
-    def _begin_switch(self, request: EngineRequest, reason: str, detail: str,
-                      auto_approve: bool = False) -> Mapping[str, Any]:
+    def _begin_switch(self, request: EngineRequest, reason: str, detail: str) -> Mapping[str, Any] | None:
+        """None when the user stopped this turn, which kills the probe and says nothing about the secondary."""
         probe_ok, probe_detail = self._probe_secondary(request)
+        if turn_stopped():
+            return None
         state = self.switcher.begin_switch(
             detail, engine_name=self.secondary.name, reason=reason,
             probe_ok=probe_ok, probe_detail=probe_detail,
             # Approving a secondary that failed the probe would end every
             # request in the secondary's failure.
-            auto_approve=auto_approve and probe_ok,
+            auto_approve=probe_ok,
         )
         self._notify_switch(state, reason, detail, probe_ok, probe_detail)
         return state
