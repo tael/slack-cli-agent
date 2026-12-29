@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import re
 import shutil
+from pathlib import Path
 from typing import Any
 
 import pytest
 from hook_support import run_hook
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import grep_syntax_guard as guard
 
 pytestmark = pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep is not installed")
@@ -69,6 +71,20 @@ class TestSyntaxErrorBecomesLiteral:
         out = _out(_grep(pattern="foo("))
         assert out is not None
         assert re.search(out["updatedInput"]["pattern"], "call foo( now")
+
+
+class TestGuardLog:
+    TOKEN = "xoxb-" + "0123456789-abcdefgh"
+
+    def test_rewrite_applies_and_no_log_field_holds_the_token(self, tmp_path: Path) -> None:
+        pattern = f"{self.TOKEN}("
+        call = hookkit.Call(_grep(pattern=pattern), {hookkit.STATE_DIR_ENV: str(tmp_path)})
+        reply = hookkit.run_guards([hookkit.Guard(guard.NAME, guard.check)], call)
+        assert reply is not None
+        assert reply["hookSpecificOutput"]["updatedInput"]["pattern"] == guard.escape_literal(pattern)
+        log = (tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8")
+        assert '"rule_id": "literal_fallback"' in log
+        assert self.TOKEN not in log
 
 
 class TestNeedsPcre:

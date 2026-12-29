@@ -144,7 +144,7 @@ def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult
         "guard": guard,
         "tool": call.tool_name,
         "decision": decision,
-        "reason": reason[:LOG_REASON_CHARS],
+        "reason": mask_secrets(reason)[:LOG_REASON_CHARS],
     }
     turn = call.env.get(repeat_deny.TURN_ENV, "").strip()
     if turn:
