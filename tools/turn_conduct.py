@@ -28,9 +28,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from aside_tab import SHOWN
 from guard_fire_tally import parse_time, read_jsonl
 
+from slack_cli_agent.core.tab_check import (
+    ASIDE,
+    BOT,
+    SHOWN,
+    left_open,
+    names_aside,
+    result_text,
+    runs_bot_browser,
+    shown_page,
+)
 from slack_cli_agent.core.timezones import KST
 
 DAY = 86400
@@ -61,15 +70,6 @@ _FAILED = re.compile(r"차단|막[혀힘]|거부|(?:확인|조회|접속)(?:은|
 _TRIED = re.compile(
     r"\b40[34]\b[^\n]*,[^\n]*(?:\b40[34]\b|없음)"
     r"|시도|다른 (?:경로|출처|검색어)|(?:검색|공고 원문|캐시)(?:으로|로|에서)?도")
-#: Quoted words are someone else's, and a line about a tab the reader opened asks for a reload.
-_QUOTED = re.compile(r"[\"“「][^\"”」\n]*[\"”」]|`[^`\n]*`|^\s*(?:>|&gt;).*", re.MULTILINE)
-_LEFT_OPEN = re.compile(r"(?:열어|띄워) ?(?:둔|뒀|두었|놓은|놨|놓았)|열려 ?있(?:고|음|으니|어|습니다)")
-_BROWSER = re.compile(r"탭|창|화면|브라우저|어사이드|플레이라이트|크롬|Aside", re.IGNORECASE)
-_ASKED_ACT = re.compile(r"로그인|입력|누르|눌러|클릭|승인|인증|결제|등록|선택")
-_ASIDE = re.compile(r"어사이드|\bAside\b", re.IGNORECASE)
-_SHOWN = re.compile(rf"^{SHOWN} \{{", re.MULTILINE)
-#: The bot's own browser keeps its tabs, so reading the page or sharing it by link is the check there.
-_BOT_BROWSER = re.compile(r"(?:\$B|browser\.mjs\"?) (?:handover|snapshot|screenshot|status)\b")
 _ACTIVITY_HEADING = re.compile(r"^\W*(?:처리한|수행한|진행한|한) (?:일|작업|내용)")
 _HEADING = re.compile(r"^(?:#{1,4} |\*\*[^*\n]+\*\*\s*$).*", re.MULTILINE)
 _NOTICE = re.compile(r"^\s*\[FROM: sca-bridge\]")
@@ -122,7 +122,7 @@ def steps(path: Path) -> list[Step]:
                     given = block.get("input") or {}
                     text = str(given.get("command") or given.get("prompt") or "")
                     worker = str(given.get("subagent_type") or "")
-                    if _BOT_BROWSER.search(text) or "aside_tab" in text or worker:
+                    if runs_bot_browser(text) or "aside_tab" in text or worker:
                         calls[str(block.get("id"))] = len(found)
                     found.append(Step(at, str(block.get("name")), text, worker))
     return found
@@ -138,20 +138,10 @@ def note_check(line: str, found: list[Step], calls: Mapping[str, int]) -> None:
         at = calls.get(str(block.get("tool_use_id")))
         if at is None or block.get("is_error"):
             continue
-        given = block.get("content")
-        text = given if isinstance(given, str) else "\n".join(str(part.get("text") or "") for part in given or ())
-        if _SHOWN.search(text):
-            found[at] = replace(found[at], checked="aside")
-        elif _BOT_BROWSER.search(found[at].text):
-            found[at] = replace(found[at], checked="bot")
-
-
-def left_open(answer: str) -> str:
-    """The first sentence that sends the reader to a tab the bot left open."""
-    for sentence in re.split(r"\n|(?<=[.!?])\s+", _QUOTED.sub("", answer)):
-        if all(p.search(sentence) for p in (_LEFT_OPEN, _BROWSER, _ASKED_ACT)) and "새로고침" not in sentence:
-            return sentence
-    return ""
+        if shown_page(result_text(block)) is not None:
+            found[at] = replace(found[at], checked=ASIDE)
+        elif runs_bot_browser(found[at].text):
+            found[at] = replace(found[at], checked=BOT)
 
 
 def unverified_handover(answer: str, session: Sequence[Step], begin: float, end: float) -> bool | None:
@@ -159,7 +149,7 @@ def unverified_handover(answer: str, session: Sequence[Step], begin: float, end:
     if not (sentence := left_open(answer)):
         return None
     checks = {step.checked for step in session if begin <= step.at <= end}
-    return "aside" not in checks and ("bot" not in checks or bool(_ASIDE.search(sentence)))
+    return ASIDE not in checks and (BOT not in checks or names_aside(sentence))
 
 
 def gives_eta(text: str) -> bool:
