@@ -3,6 +3,11 @@ name = "slack-cli-agent"
 dynamic = ["version"]
 description = "로컬 CLI 에이전트를 슬랙에 연결하는 범용 어댑터"
 requires-python = ">=3.11"
+classifiers = [
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+]
 dependencies = [
     "claude-agent-sdk>=0.2.200,<0.3",
     "slack-sdk>=3.27,<4",

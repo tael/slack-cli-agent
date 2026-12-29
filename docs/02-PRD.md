@@ -49,6 +49,7 @@
 ### 운영 환경
 
 macOS 상시 기동을 기준으로 한다(launchd). Linux systemd 는 이후 과제로 둔다.
+지원 OS 는 macOS 와 Linux 다. 네이티브 Windows 는 지원하지 않는다(README "지원 OS").
 공인 IP 와 인바운드 포트는 필요하지 않다 — Socket Mode 를 쓴다.
 
 ---
