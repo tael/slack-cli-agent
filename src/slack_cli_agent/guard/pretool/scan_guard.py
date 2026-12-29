@@ -135,6 +135,93 @@ def _absolute(arg: str, cwd: str | None) -> str:
     return os.path.normpath(os.path.join(cwd, arg))
 
 
+# Options that consume the next word, per search tool. An option missing here
+# costs at most a false denial; a flag listed by mistake would hide a scan root.
+_GREP_SHORT_VALUES = "ABCDdefm"
+_GREP_LONG_VALUES = frozenset((
+    "--after-context", "--before-context", "--devices", "--directories", "--exclude",
+    "--exclude-dir", "--exclude-from", "--file", "--include", "--max-count", "--regexp",
+))
+_RG_SHORT_VALUES = "ABCEMTdefgjmrt"
+_RG_LONG_VALUES = frozenset((
+    "--after-context", "--before-context", "--color", "--colors", "--context", "--encoding",
+    "--engine", "--file", "--glob", "--iglob", "--ignore-file", "--max-columns", "--max-count",
+    "--max-depth", "--max-filesize", "--regexp", "--replace", "--sort", "--sortr", "--threads",
+    "--type", "--type-add", "--type-clear", "--type-not",
+))
+_SEARCH_VALUES = {
+    "grep": (_GREP_SHORT_VALUES, _GREP_LONG_VALUES),
+    "egrep": (_GREP_SHORT_VALUES, _GREP_LONG_VALUES),
+    "rg": (_RG_SHORT_VALUES, _RG_LONG_VALUES),
+}
+_PATTERN_OPTIONS = ("-e", "--regexp")
+# With any of these the first positional argument is a path, not the pattern.
+_NO_POSITIONAL_PATTERN = (*_PATTERN_OPTIONS, "-f", "--file", "--files", "--type-list")
+
+
+def _search_option(arg: str, short_values: str, long_values: frozenset[str]) -> tuple[str, bool]:
+    """(option name, whether its value is the next word). For a short cluster
+    the name is the letter that takes a value, if any."""
+    if arg.startswith("--"):
+        name, has_value, _ = arg.partition("=")
+        # getopt_long accepts any unambiguous abbreviation.
+        if len(name) > len("--re") and "--regexp".startswith(name):
+            name = "--regexp"
+        return name, not has_value and name in long_values
+    for position, letter in enumerate(arg[1:], start=1):
+        if letter in short_values:
+            return f"-{letter}", position == len(arg) - 1
+    return arg, False
+
+
+def _search_args(prog: str, args: list[str]) -> tuple[set[int], list[str]]:
+    """(indexes of ``args`` that hold a pattern, path arguments) of a grep or
+    rg call."""
+    short_values, long_values = _SEARCH_VALUES[prog]
+    patterns: set[int] = set()
+    positional: list[int] = []
+    positional_pattern = True
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--":
+            positional.extend(range(index + 1, len(args)))
+            break
+        if not arg.startswith("-") or arg == "-":
+            positional.append(index)
+            index += 1
+            continue
+        name, takes_next = _search_option(arg, short_values, long_values)
+        if name in _NO_POSITIONAL_PATTERN:
+            positional_pattern = False
+        index += takes_next
+        if name in _PATTERN_OPTIONS:
+            patterns.add(index)
+        index += 1
+    if positional_pattern and positional:
+        patterns.add(positional.pop(0))
+    return patterns, [args[i] for i in positional]
+
+
+def _opened_protected_path(prog: str, args: list[str], patterns: set[int]) -> str | None:
+    """The protected path a command opens directly, recursive or not."""
+    if prog in STRING_ONLY:
+        return None
+    previous = ""
+    for index, arg in enumerate(args):
+        skip = previous in (
+            "-path", "-ipath", "-wholename", "-not", "!", "--exclude-dir",
+            "--exclude", "-g", "--glob", "--ignore",
+        )
+        previous = arg
+        if skip or index in patterns or arg.startswith(("--exclude", "--glob=!", "-g!")):
+            continue
+        for piece in re.split(r"[=:]", arg):
+            if piece.startswith(("/", "~", "$HOME", "${HOME}")) and protected(piece):
+                return norm(piece)
+    return None
+
+
 def check_segment(seg: str, cwd: str | None = None) -> str | None:
     toks = hookkit.words(seg)
     i = 0
@@ -150,27 +237,19 @@ def check_segment(seg: str, cwd: str | None = None) -> str | None:
             i += 1
     if i >= len(toks):
         return None
+    prog = os.path.basename(toks[i])
+    args = toks[i + 1:]
+    patterns: set[int] = set()
+    scan_args = args
+    if prog in _SEARCH_VALUES:
+        patterns, scan_args = _search_args(prog, args)
     # Even a non-recursive command (ls, cat, stat, cp, sqlite3, ...) can pop
     # a dialog if it opens a protected path directly.
-    prev_tok = ""
-    string_only = os.path.basename(toks[i]) in STRING_ONLY
-    for t in toks[i + 1:]:
-        if string_only:
-            break
-        skip = prev_tok in (
-            "-path", "-ipath", "-wholename", "-not", "!", "--exclude-dir",
-            "--exclude", "-g", "--glob", "--ignore",
-        )
-        prev_tok = t
-        if skip or t.startswith(("--exclude", "--glob=!", "-g!")):
-            continue
-        for piece in re.split(r"[=:]", t):
-            if piece.startswith(("/", "~", "$HOME", "${HOME}")) and protected(piece):
-                return f"{os.path.basename(toks[i])} 가 보호 경로({norm(piece)})를 직접 연다"
-    prog = os.path.basename(toks[i])
+    opened = _opened_protected_path(prog, args, patterns)
+    if opened:
+        return f"{prog} 가 보호 경로({opened})를 직접 연다"
     if prog not in SCANNERS:
         return None
-    args = toks[i + 1:]
     joined = " ".join(args)
     recursive = True
     if prog in ("grep", "egrep"):
@@ -189,7 +268,7 @@ def check_segment(seg: str, cwd: str | None = None) -> str | None:
     if m:
         maxdepth = int(m.group(1))
     prev = ""
-    for a in args:
+    for a in scan_args:
         if prev in (
             "-path", "-ipath", "-wholename", "-name", "-iname", "-regex",
             "--exclude-dir", "--exclude", "-g", "--glob", "-E", "--ignore",
