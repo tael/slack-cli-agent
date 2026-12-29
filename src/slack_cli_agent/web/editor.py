@@ -9,7 +9,7 @@ from pathlib import Path
 from ..config.channel import ChannelConfig, ChannelRegistry
 from ..config.profile import Profile, validate_profile_name
 from ..core.errors import ConfigError
-from ..storage.atomic_file import write_text_atomic
+from ..storage.atomic_file import mode_of, write_text_exact_mode
 
 
 class ProfileEditor:
@@ -43,7 +43,7 @@ class ProfileEditor:
         if path is None:
             path = self._search_dirs[0] / f"{name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(path, json.dumps(dict(data), ensure_ascii=False, indent=2), mode=0o666)
+        write_text_exact_mode(path, json.dumps(dict(data), ensure_ascii=False, indent=2), mode_of(path))
         return []
 
     def _find(self, name: str) -> Path | None:

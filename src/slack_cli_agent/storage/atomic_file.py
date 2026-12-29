@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import os
 import secrets
+import stat
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -37,6 +38,21 @@ def write_text_atomic(
         with contextlib.suppress(OSError):
             os.unlink(staging)
         raise
+
+
+def mode_of(path: Path) -> int:
+    """Permission bits of `path`, or owner-only when there is none."""
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        return 0o600
+
+
+def write_text_exact_mode(path: Path, text: str, mode: int) -> None:
+    """Like write_text_atomic, but the target ends up with exactly `mode`."""
+    write_text_atomic(path, text, mode=mode)
+    # The umask trims the staging mode, so set the exact bits afterwards.
+    os.chmod(path, mode)
 
 
 @contextlib.contextmanager

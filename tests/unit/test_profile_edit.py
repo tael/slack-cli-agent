@@ -14,7 +14,6 @@ import pytest
 from slack_cli_agent.cli import SlackCliAgent
 from slack_cli_agent.config.profile_edit import (
     KeyRejected,
-    _mode_of,
     check_key,
     get_value,
     set_value,
@@ -22,6 +21,7 @@ from slack_cli_agent.config.profile_edit import (
 )
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.reliability.restart import OWNER_TURN_ENV
+from slack_cli_agent.storage.atomic_file import mode_of
 
 _EXAMPLE = Path(__file__).resolve().parents[2] / "profiles" / "example.example.json"
 _NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=KST)
@@ -158,7 +158,7 @@ class TestFileMode:
         assert stat.S_IMODE(_file(profile_dir).stat().st_mode) != 0o666
 
     def test_missing_original_falls_back_to_0600(self, tmp_path: Path) -> None:
-        assert _mode_of(tmp_path / "absent.json") == 0o600
+        assert mode_of(tmp_path / "absent.json") == 0o600
 
 
 class TestSetAndGet:

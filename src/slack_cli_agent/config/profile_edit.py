@@ -9,9 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import os
 import re
-import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,7 +19,7 @@ from typing import Any
 from ..core.errors import ConfigError
 from ..core.secrets import redact
 from ..core.timezones import KST
-from ..storage.atomic_file import file_lock, write_text_atomic
+from ..storage.atomic_file import file_lock, mode_of, write_text_exact_mode
 from . import gemini_worker
 from .profile import Profile, validate_profile_name
 
@@ -179,22 +177,9 @@ def _backup_path(path: Path, now: datetime) -> Path:
     return candidate
 
 
-def _mode_of(path: Path) -> int:
-    try:
-        return stat.S_IMODE(path.stat().st_mode)
-    except OSError:
-        return 0o600
-
-
-def _write_keeping_mode(path: Path, text: str, mode: int) -> None:
-    # The umask trims the staging mode, so set the exact bits afterwards.
-    write_text_atomic(path, text, mode=mode)
-    os.chmod(path, mode)
-
-
 def _backup(path: Path, now: datetime) -> Path:
     target = _backup_path(path, now)
-    _write_keeping_mode(target, path.read_text(encoding="utf-8"), _mode_of(path))
+    write_text_exact_mode(target, path.read_text(encoding="utf-8"), mode_of(path))
     return target
 
 
@@ -226,9 +211,9 @@ def set_value(
             raise ConfigError("프로필 검증에 실패해 쓰지 않았다 : " + " / ".join(problems))
         if dry_run:
             return EditResult(dotted, before, value, None, False)
-        mode = _mode_of(path)
+        mode = mode_of(path)
         backup = _backup(path, stamp)
-        _write_keeping_mode(path, _dump(updated), mode)
+        write_text_exact_mode(path, _dump(updated), mode)
     log.info("프로필 %s 의 %s 변경 : %r -> %r (백업 %s)", path.name, dotted, before, value, backup.name)
     return EditResult(dotted, before, value, backup, True)
 
@@ -263,9 +248,9 @@ def restore(path: Path, name: str, *, now: datetime | None = None) -> EditResult
         problems = _problems(restored)
         if problems:
             raise ConfigError("백업 내용의 검증에 실패해 복원하지 않았다 : " + " / ".join(problems))
-        mode = _mode_of(path)
+        mode = mode_of(path)
         backup = _backup(path, stamp)
-        _write_keeping_mode(path, text, mode)
+        write_text_exact_mode(path, text, mode)
     log.info("프로필 %s 을 %s 로 복원 (직전 상태 백업 %s)", path.name, name, backup.name)
     return EditResult(name, _MISSING, _MISSING, backup, True)
 
