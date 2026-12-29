@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import glob_nomatch_guard as guard
 
 
@@ -43,3 +44,23 @@ class TestZshBehavior:
         assert proc.returncode == 0
         assert proc.stdout.strip() == "ok"
         assert proc.stderr == ""
+
+
+class TestCommandInVariable:
+    COMMAND = 'B="printf [%s]"; X="p q"; $B a "$X"'
+
+    def _rewritten(self) -> str:
+        result = guard.check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": self.COMMAND}}))
+        assert result is not None and result.updated_input is not None
+        return str(result.updated_input["command"])
+
+    @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh is not installed")
+    def test_zsh_fails_before_the_fix(self, tmp_path: Path) -> None:
+        assert _run("zsh", self.COMMAND, tmp_path).returncode == 127
+
+    @pytest.mark.parametrize("shell", ["zsh", "bash"])
+    def test_runs_after_the_fix_and_keeps_quoted_words(self, shell: str, tmp_path: Path) -> None:
+        if shutil.which(shell) is None:
+            pytest.skip(f"{shell} is not installed")
+        proc = _run(shell, self._rewritten(), tmp_path)
+        assert (proc.returncode, proc.stdout) == (0, "[a][p q]")

@@ -1,4 +1,4 @@
-"""PreToolUse glob_nomatch_guard: an unmatched glob reaches the command instead of aborting zsh."""
+"""PreToolUse glob_nomatch_guard: an unmatched glob and a command kept in a variable run in zsh."""
 
 from __future__ import annotations
 
@@ -58,3 +58,31 @@ class TestDetection:
         result, _ = run_hook(guard.HOOK_SCRIPT, payload)
         assert result is not None
         assert result["hookSpecificOutput"]["updatedInput"]["timeout"] == 5000
+
+
+class TestCommandInVariable:
+    @pytest.mark.parametrize("command", [
+        'B="python3 -I x.py"; $B search a; $B search b',
+        'cd /tmp && S="ssh -o BatchMode=yes host"\n$S uptime',
+        "R='node x.mjs'; for h in a b; do ${R} open $h; done",
+        'V="bash run.sh --vm"; printf x | $V cat; timeout 120 $V ls',
+        'P="ssh host"; [ "$($P cat f)" = x ]',
+    ])
+    def test_multiword_variable_run_as_program_is_rewritten(self, command: str) -> None:
+        assert _rewritten(command) == guard.SPLIT_PREFIX + command
+
+    @pytest.mark.parametrize("command", [
+        'F="my file.txt"; cat $F',
+        'B="python3"; $B x.py',
+        'B="a b"; "$B" run',
+        '$B run',
+        'B="echo a"; ${=B} b',
+        'setopt sh_word_split; B="echo a"; $B b',
+        "cat > run.sh <<'EOF'\nB=\"echo a\"\n$B b\nEOF",
+    ])
+    def test_other_variables_are_untouched(self, command: str) -> None:
+        assert _rewritten(command) is None
+
+    def test_both_fixes_apply_together(self) -> None:
+        command = 'B="ls -d"; $B *.none'
+        assert _rewritten(command) == guard.PREFIX + guard.SPLIT_PREFIX + command
