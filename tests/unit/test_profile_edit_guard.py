@@ -129,6 +129,15 @@ def test_bypass_forms_denied_on_non_owner_turn(command: str) -> None:
     assert result.deny.startswith(profile_edit_guard.MARKER)
 
 
+def test_marker_tamper_denial_names_the_clause_to_drop() -> None:
+    result = _decide("env -i HOME=$HOME sh -c 'node -v; python smoke.py'", _OTHER)
+    assert result is not None
+    assert result.rule_id == "marker_tamper"
+    assert "`env -i`" in result.deny
+    assert "빼고 다시 실행" in result.deny
+    assert "다시 부르지 마라" not in result.deny
+
+
 @pytest.mark.parametrize("command", _BYPASS_BASH)
 def test_bypass_forms_pass_on_owner_turn(command: str) -> None:
     assert _decide(command, _OWNER) is None

@@ -85,6 +85,8 @@ class WarmStage:
 
     def finish(self, turn: _Turn) -> _Turn:
         ctx, decision = turn.ctx, turn.decision
+        # Covers `start`, so a slow system prompt or spawn is not read as slow retrieval.
+        turn.stages.mark("warm_start")
         meta_mode = meta_turn_for(ctx, decision)
         if meta_mode != "block":
             turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts.find(

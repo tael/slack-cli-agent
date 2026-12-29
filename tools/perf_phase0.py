@@ -49,7 +49,7 @@ SLOS = (
 #: bin -> (audit group, keys) sources. A bin is missing when any of its groups is.
 BINS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "Pre-fetch": (
-        ("stage_sec", ("turn_basis", "session_resolve", "mcp_select", "request_build", "retrieval")),
+        ("stage_sec", ("turn_basis", "session_resolve", "mcp_select", "request_build", "warm_start", "retrieval")),
     ),
     "Prompt/Boot": (
         ("stage_sec", ("build_prompt", "compose", "launch_prep")),

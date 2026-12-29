@@ -489,7 +489,7 @@ class Test_pipeline_stage_sec:
         names = [name for name in stages if name != "total_sec"]
         assert names == [
             "turn_basis", "session_resolve", "mcp_select",
-            "request_build", "retrieval", "build_prompt", "compose", "launch_prep",
+            "request_build", "warm_start", "retrieval", "build_prompt", "compose", "launch_prep",
             "engine", "finish_review", "settle_session", "postprocess", "post_prep", "origin_check",
             "post", "pre_record",
         ]
