@@ -166,7 +166,7 @@ READING_TOOLS = frozenset({"cp", "scp", "rsync", "tar", "zip", "ditto"})
 GLOB_CHARS = "*?[{"
 
 #: How many child directories get their own children read.
-MAX_SUBDIRS = 30
+MAX_SUBDIRS = 1000
 
 #: How many grandchild directories are listed when a third level is read.
 MAX_DEEP_DIRS = 100
