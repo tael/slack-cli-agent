@@ -6,8 +6,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from slack_cli_agent.config.paths import claude_project_slug
 from slack_cli_agent.core.markers import ELAPSED_MODEL_LINE
-from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 from slack_cli_agent.engine.usage import Usage
 from slack_cli_agent.slack.publisher import MessagePublisher
 

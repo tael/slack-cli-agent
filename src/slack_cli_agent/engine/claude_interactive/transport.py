@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.config.paths import claude_project_slug
 from slack_cli_agent.core.audit_execution_path import (
     TAIL_COMPLETION_WAIT,
     TAIL_EXIT_WAIT,
@@ -78,7 +79,6 @@ from slack_cli_agent.storage.stop_outcome import STOP_OUTCOME_ENV
 
 log = logging.getLogger(__name__)
 
-PATH_SLUG = re.compile(r"[^A-Za-z0-9]")
 # Measured prompt, whitespace stripped: "Doyouwanttocreatem5-probe.txt?1.Yes2.Yes,and...3.Notabtoamend...esctocancel".
 PERMISSION_OPTIONS = re.compile(r"\d\.no")
 PERMISSION_YES = "1.yes"
@@ -113,14 +113,9 @@ BackendFactory = Callable[[list[str], Mapping[str, str], str], PtyBackend]
 FallbackRunner = Callable[..., StreamedProcess]
 
 
-def project_slug(cwd: str) -> str:
-    """Directory name Claude Code uses under ~/.claude/projects (every non-alphanumeric becomes -)."""
-    return PATH_SLUG.sub("-", cwd)
-
-
 def transcript_path_for(env: Mapping[str, str], cwd: str, session_id: str) -> Path:
     config = env.get("CLAUDE_CONFIG_DIR") or str(Path(env.get("HOME", str(Path.home()))) / ".claude")
-    return Path(config) / "projects" / project_slug(cwd) / f"{session_id}.jsonl"
+    return Path(config) / "projects" / claude_project_slug(cwd) / f"{session_id}.jsonl"
 
 
 def tag_fallback(stdout: str) -> str:

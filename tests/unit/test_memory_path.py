@@ -8,16 +8,20 @@ write location, per-workdir engine paths are symlinks to it, and the prompt
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.config.paths import StatePaths
+from slack_cli_agent.config.agent_definition import AgentDefinition
+from slack_cli_agent.config.paths import StatePaths, claude_project_slug
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
-from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.engine.claude_interactive.transport import transcript_path_for
+from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 from slack_cli_agent.prompt.sections import CompositionContext, MemoryPathSection
 
 
@@ -136,11 +140,46 @@ class TestClaudeMemoryLink:
 
         assert link.resolve() == (tmp_path / "state" / "memory").resolve()
 
-    def test_transcript_and_memory_share_one_slug_rule(self, tmp_path):
-        workdir = tmp_path / "work.dir"
-        reader = ClaudeTranscriptReader(workdir, home=tmp_path / "home")
-        transcript = reader.transcript_path("11111111-1111-1111-1111-111111111111")
-        assert transcript.parent.name == claude_project_slug(workdir)
+    def test_a_workdir_with_an_underscore_uses_the_cli_folder_everywhere(self, tmp_path):
+        home = tmp_path / "home"
+        workdir = tmp_path / "ba_bot.work"
+        workdir.mkdir()
+        folder = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(workdir))
+        folder.mkdir(parents=True)
+        row = {
+            "type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "답"}]},
+        }
+        (folder / "s1.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+        engine = _engine(tmp_path, home)
+        profile = replace(engine.profile, work_root=workdir)
+        probe = AgentDefinition(name="probe", description="d", prompt="<<SESSION_LOG_DIR>>")
+        slot = profile._with_slots_filled(probe).prompt
+
+        engine.prepare(_request(workdir))
+
+        assert transcript_path_for({"HOME": str(home)}, str(workdir), "s1") == folder / "s1.jsonl"
+        assert len(ClaudeTranscriptReader(workdir, home=home).read("s1")) == 1
+        assert (folder / "memory").resolve() == (tmp_path / "state" / "memory").resolve()
+        assert slot == f"~/.claude/projects/{folder.name}"
+
+    def test_a_link_under_the_former_folder_name_does_not_block_the_new_one(self, tmp_path):
+        home = tmp_path / "home"
+        workdir = tmp_path / "ba_bot"
+        workdir.mkdir()
+        memory = tmp_path / "state" / "memory"
+        memory.mkdir(parents=True)
+        (memory / "MEMORY.md").write_text("- 색인\n", encoding="utf-8")
+        former = home / ".claude" / "projects" / str(workdir).replace("/", "-") / "memory"
+        former.parent.mkdir(parents=True)
+        former.symlink_to(memory, target_is_directory=True)
+        folder = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(workdir))
+        (folder / "memory").mkdir(parents=True)
+
+        _engine(tmp_path, home).prepare(_request(workdir))
+
+        assert (folder / "memory").is_symlink()
+        assert (folder / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "- 색인\n"
 
 
 class TestMemoryPathSection:

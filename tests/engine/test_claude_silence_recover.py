@@ -183,13 +183,14 @@ def test_dict_output_alone_does_not_change_parse_silence() -> None:
 
 def test_transcript_path_falls_back_to_realpath(tmp_path):
     # The CLI builds the slug from the symlink-resolved real path.
+    from slack_cli_agent.config.paths import claude_project_slug
     from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
     real = tmp_path / "real"
     real.mkdir()
     link = tmp_path / "link"
     link.symlink_to(real)
     home = tmp_path / "home"
-    slug = str(real.resolve()).replace("/", "-").replace(".", "-")
+    slug = claude_project_slug(real.resolve())
     target = home / ".claude" / "projects" / slug / "s1.jsonl"
     target.parent.mkdir(parents=True)
     target.write_text("{}\n")

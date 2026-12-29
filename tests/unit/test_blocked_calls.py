@@ -4,7 +4,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.config.paths import claude_project_slug
+from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 
 
 def _line(ts: float, role: str, content) -> str:
