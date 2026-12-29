@@ -62,6 +62,20 @@ def test_cautions_of_every_kind_count_together(tmp_path: Path) -> None:
     assert tool.matches(tool.CAVEATS, "answer_caveat/policy") and not tool.matches(tool.CAVEATS, CAUSE)
 
 
+def test_a_sentence_of_two_kinds_counts_once(tmp_path: Path) -> None:
+    both = "회사에서 지급한 노트북이면 회사 보안 정책상 금지될 수 있으니 확인 필요"
+    said = (both, "동의 : 볼 수 있는 범위")
+    rows = [{"kind": "request", "channel": "C1", "thread_ts": str(n), "message_ts": str(n), "at": NOW - HOUR,
+             "posted": True, "question": "설치해줘", "answer": text} for n, text in enumerate(said)]
+    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert tool.breaches(tmp_path, tmp_path / "p", [], NOW) == []
+    third = {**rows[1], "thread_ts": "2", "message_ts": "2"}
+    with (tmp_path / "audit.jsonl").open("a", encoding="utf-8") as audit:
+        audit.write(json.dumps(third) + "\n")
+    [breach] = tool.breaches(tmp_path, tmp_path / "p", [], NOW)
+    assert (breach.broken, breach.detail) == (3, "consent 2건, ownership 1건")
+
+
 def test_a_rule_over_its_limit_is_filed_once_and_leaves_the_daily_slot_free(tmp_path: Path) -> None:
     created: list[str] = []
 

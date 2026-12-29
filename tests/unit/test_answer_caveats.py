@@ -41,6 +41,27 @@ def test_a_grounded_or_asked_for_caution_is_not_a_finding(answer: str, question:
     assert tool.caveats(answer, question) == []
 
 
+@pytest.mark.parametrize("answer", [
+    "- 예시 : 사내 규정 문답은 RAG, 상담 문의를 정해진 라벨로 분류하는 일은 파인튜닝",
+    "사내 규정 검색과 고객 문의 분류는 서로 다른 과제임",
+    "약관 검색 봇은 고객 문의 유형을 먼저 모은다",
+])
+def test_an_inquiry_named_as_a_thing_is_not_advice(answer: str) -> None:
+    assert tool.caveats(answer, "차이를 알려줘") == []
+
+
+@pytest.mark.parametrize("answer", [
+    "사내 정책은 담당 부서에 문의",
+    "사내 정책은 담당 부서에 문의.",
+    "회사 규정은 인사팀에 문의하세요",
+    "보안 정책상 담당자 문의 필요",
+    "사내 규정은 담당 부서 문의를 권장함",
+    "회사 정책이 있으니 문의 후 설치",
+])
+def test_advice_to_ask_about_a_policy_is_a_finding(answer: str) -> None:
+    assert [code for code, _ in tool.caveats(answer, "설치해줘")] == ["policy"]
+
+
 def test_redaction_advice_for_a_photo_is_a_finding() -> None:
     assert [code for code, _ in tool.caveats("제품 키나 계정 정보는 가리고 촬영", "필요한 걸 말해")] == ["redaction"]
 

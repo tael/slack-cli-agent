@@ -1,7 +1,7 @@
 """Which working rules broke often enough in the last day to be filed without waiting for their rank.
 
 A rule is over its limit when at least MIN_SUBJECT turns could have broken it, MIN_BROKEN did and that is
-MIN_RATE of them. Unfounded cautions have no denominator, so MIN_CAVEATS in a day is the limit.
+MIN_RATE of them. Unfounded cautions have no denominator, so MIN_CAVEATS sentences in a day is the limit.
 improvement_rank.py prints and files them.
 """
 
@@ -75,7 +75,9 @@ def breaches(state: Path, projects: Path, ledger: Sequence[Mapping[str, Any]], n
         if over_limit(broken, len(subject)):
             found.append(Breach(f"{rule}/turn", broken, len(subject)))
     since = counted_from(CAVEATS, ledger, now)
-    kinds = Counter(f.code for f in posted_findings(state, since) if f.at <= now)
+    # A sentence caught by several kinds is one caution, listed under the first kind.
+    sentences = {(f.key, f.sentence): f.code for f in reversed(posted_findings(state, since)) if f.at <= now}
+    kinds = Counter(sentences.values())
     if kinds.total() >= MIN_CAVEATS:
         found.append(Breach(
             CAVEATS, kinds.total(), 0, ", ".join(f"{kind} {count}건" for kind, count in kinds.most_common())))

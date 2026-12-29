@@ -31,9 +31,11 @@ from slack_cli_agent.guard.hookkit import append_jsonl
 LOG = "answer-caveats.jsonl"
 DAY = 86400
 
+#: "inquiry" is advice where it ends the sentence or an asking verb follows; elsewhere it names a thing.
+_ASK = r"문의(?=\W*$|(?:를|는|가)? ?(?:하|해(?!결|석|당)|바|드리|드려|권|추천|필요|요망|좋|안전|후(?!속)|뒤))"
 _HEDGE = (
     r"(?:수 있(?:으니|음|어|습니다)|확인(?:이|도)? ?필요|확인해|"
-    r"검토(?:가|도)? ?필요|문의|주의)"
+    r"검토(?:가|도)? ?필요|" + _ASK + r"|주의)"
 )
 
 
