@@ -54,3 +54,6 @@ def _from_file(path: str) -> str:
         return Path(path).expanduser().read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+    except UnicodeDecodeError:
+        # The decode error holds the raw bytes of the file, so it is not chained.
+        raise ConfigError(f"자격 파일이 UTF-8 이 아니다 : {path}") from None

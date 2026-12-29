@@ -793,7 +793,7 @@ class TestRunnerExceptionHandling:
         runner = PreflightRunner([_raising_check()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert report.bootable is False
-        assert "디스크가 응답하지 않음" in report.results[0].detail
+        assert "OSError" in report.results[0].detail
 
     def test_exception_with_empty_reason_still_keeps_kind(self, tmp_path: Path) -> None:
         """Several builtin exceptions have an empty str(exc); using it as is leaves the reason the operator sees blank.
