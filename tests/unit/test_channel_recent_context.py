@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from identity_support import fake_identity
 from pipeline_builders import build_pipeline, make_ctx, ok_response
+from pipeline_fakes import ReadViaTranscript
 from pipeline_support import swap
 from slack_sdk.errors import SlackApiError
 
@@ -128,7 +129,7 @@ class TestBlock:
         assert channel_context.COUNTERS["empty"] == 1
 
 
-class RecordingTranscript:
+class RecordingTranscript(ReadViaTranscript):
     def __init__(self, inner: Any, recent: str = "RECENT", fail: bool = False) -> None:
         self._inner, self._recent, self._fail = inner, recent, fail
         self.recent_calls: list[tuple[Any, ...]] = []

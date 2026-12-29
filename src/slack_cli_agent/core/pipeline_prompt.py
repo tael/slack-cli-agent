@@ -33,18 +33,23 @@ class UserPrompt:
         self._greeting_replies = greeting_replies
 
     def build(self, ctx: RequestContext, scope: str, decision: SessionDecision) -> str:
+        """The prompt text alone."""
+        return self.build_read(ctx, scope, decision)[0]
+
+    def build_read(self, ctx: RequestContext, scope: str, decision: SessionDecision) -> tuple[str, bool]:
+        """The prompt and whether its history read succeeded; the caller keeps last_seen_ts on a failure."""
         skip = decision.resume or scope == SessionScope.CHANNEL
         later = recent_for_turn_later(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
         if decision.resume:
-            transcript = self._transcript.thread_transcript(
+            read = self._transcript.read_thread(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope, after_ts=decision.after_ts,
                 # The session already holds its own replies (TranscriptBuilder.thread_transcript).
                 exclude_self=True,
             )
+            transcript = read.body
         else:
-            transcript = self._transcript.thread_transcript(
-                ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
-            )
+            read = self._transcript.read_thread(ctx.channel, ctx.thread_ts, ctx.ts, scope=scope)
+            transcript = read.body
             # The history above is length-capped; the ledger keeps the early steps.
             if scope == SessionScope.THREAD and (ledger := self._ledger_prefix(ctx)):
                 transcript = f"{ledger}\n\n{transcript}"
@@ -64,7 +69,8 @@ class UserPrompt:
         recent = later()
         # The head goes on inside with_history, from ts and user -- a caller
         # cannot hand over a bare body and leave the speaker unstated.
-        return self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))
+        prompt = self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))
+        return prompt, read.read_ok
 
     def _ledger_prefix(self, ctx: RequestContext) -> str:
         if self._thread_ledger is None:

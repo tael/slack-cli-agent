@@ -5,9 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 from slack_cli_agent.engine.base import Engine, EngineRequest, EngineResponse
+from slack_cli_agent.slack.transcript import TranscriptRead
 
 
-class FakeTranscriptBuilder:
+class ReadViaTranscript:
+    """read_thread answered from the class's own thread_transcript."""
+
+    read_ok = True
+
+    def read_thread(self, *args: Any, **kwargs: Any) -> TranscriptRead:
+        body = self.thread_transcript(*args, **kwargs)  # type: ignore[attr-defined]
+        return TranscriptRead(body=body, read_ok=self.read_ok)
+
+
+class FakeTranscriptBuilder(ReadViaTranscript):
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 

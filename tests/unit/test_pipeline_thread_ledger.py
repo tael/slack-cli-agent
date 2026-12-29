@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pipeline_builders import build_pipeline, make_ctx, ok_response
+from pipeline_fakes import ReadViaTranscript
 from pipeline_support import swap
 
 from slack_cli_agent.session.manager import SessionDecision
@@ -30,7 +31,7 @@ class FakeLedger:
         return self.rendered
 
 
-class HistoryTranscript:
+class HistoryTranscript(ReadViaTranscript):
     """Wraps the shared fake so the history is not empty."""
 
     def __init__(self, inner: Any) -> None:
