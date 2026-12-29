@@ -11,8 +11,11 @@ import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.channel_kind import is_direct_message_channel
@@ -547,16 +550,16 @@ class MessagePublisher:
                         thread_ts=thread_ts, error=str(exc), body=part[:2000],
                     )
                     whole = f"{part}\n\n> {note}" if note else part
-                    try:
-                        plain_ts = self._post_plain(kwargs, whole, parent_ts)
+                    plain_ts: list[str] = []
+                    retry_exc = self._try_plain(kwargs, whole, parent_ts, plain_ts)
+                    if plain_ts:
                         posted.extend(plain_ts)
-                        if parent_ts is None:
-                            parent_ts = plain_ts[0]
+                        parent_ts = parent_ts or plain_ts[0]
                         sent += 1
+                    if retry_exc is None:
                         idx += 1
                         continue
-                    except SLACK_CALL_ERRORS as retry_exc:  # fold the retry failure into the original
-                        exc = retry_exc
+                    exc = retry_exc  # fold the retry failure into the original
 
                 self._audit(
                     kind=IncidentKind.POST_FAILED.value, channel=channel, thread_ts=thread_ts,
@@ -595,11 +598,23 @@ class MessagePublisher:
         self._upload_csv(channel, parent_ts, csv_payloads)
         return PostReceipt(parent_ts=parent_ts or "", message_ts=tuple(posted), body=text)
 
-    def _post_plain(self, kwargs: dict[str, Any], whole: str, parent_ts: str | None) -> list[str]:
+    def _try_plain(
+        self, kwargs: dict[str, Any], whole: str, parent_ts: str | None, out: list[str]
+    ) -> SlackClientError | OSError | HTTPException | None:
+        """Runs `_post_plain`, returning its failure instead of raising it."""
+        try:
+            self._post_plain(kwargs, whole, parent_ts, out)
+        except SLACK_CALL_ERRORS as exc:
+            return exc
+        return None
+
+    def _post_plain(
+        self, kwargs: dict[str, Any], whole: str, parent_ts: str | None, out: list[str]
+    ) -> None:
         """Posts one rejected chunk as mrkdwn text, in as many messages as the
-        text limit needs. Returns the posted ts values."""
+        text limit needs. Appends each posted ts to `out`, so a caller still
+        sees them when a later message fails."""
         plain = {k: v for k, v in kwargs.items() if k != "blocks"}
-        out: list[str] = []
         for text in self._splitter.chunk(self._markdown.to_mrkdwn(whole), 3900):
             plain["text"] = text
             res = self._client.chat_postMessage(**plain)
@@ -607,7 +622,6 @@ class MessagePublisher:
             plain.pop("reply_broadcast", None)
             if not parent_ts:
                 plain["thread_ts"] = out[0]
-        return out
 
     def _upload_csv(
         self, channel: str, parent_ts: str | None, payloads: list[CsvFilePayload]
