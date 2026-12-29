@@ -190,6 +190,58 @@ def test_empty_argument_is_not_the_filesystem_root(command: str) -> None:
     assert scan_guard.check_segment(command) is None
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rg -n /Users src/a.py",
+        "rg -n -e /Users src/a.py",
+        "rg --regexp /Users src",
+        "rg -t py -A 3 /Users src",
+        "rg -e foo -e /Users src",
+        "rg -- /Users src",
+        "grep -rn /Users src",
+        "grep -rne /Users src",
+        "grep -r --include '*.py' /Users src",
+        "grep -rn src -e /Users",
+        "egrep -r /Users src",
+        f"rg '{CHROME}' src",
+        f"rg --regexp='{CHROME}' src",
+        f"grep -n '{CHROME}' src/a.py",
+    ],
+)
+def test_path_shaped_search_pattern_is_not_a_scan_root(command: str) -> None:
+    assert scan_guard.check_segment(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rg foo /Users",
+        "rg /Users /Users",
+        "rg -e foo /Users",
+        "rg -efoo /Users",
+        "rg /Users -e foo",
+        "rg --regexp=foo /Users",
+        "rg -f patterns.txt /Users",
+        "rg --files /Users",
+        "rg -tpy foo /Users",
+        "rg -- foo /Users",
+        "rg -r new old /Users",
+        "grep -rn foo /Users",
+        "grep -rn foo src /Users",
+        "grep -rne foo /Users",
+        "grep -r --regex=foo /Users",
+        "grep -r foo -E /Users",
+        "grep -r --exclude-dir .git foo /Users",
+        f"rg foo '{CHROME}'",
+        f"grep -c foo '{CHROME}'",
+        f"grep -f '{CHROME}' src/a.py",
+    ],
+)
+def test_risky_search_root_is_denied_wherever_the_pattern_is(command: str) -> None:
+    assert scan_guard.check_segment(command) is not None
+
+
 @pytest.mark.parametrize("prog", ["echo", "printf '%s\\n'", "basename", "dirname"])
 def test_text_only_command_may_name_a_protected_path(prog: str) -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"{prog} '{CHROME}'"))
