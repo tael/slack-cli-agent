@@ -107,12 +107,44 @@ _PROGRAM_INVOKED = re.compile(
 
 _MARKERS = r"(?:TURN_ID|BOT_PROFILE|SCA_OWNER_TURN|SCA_PROFILE_EDIT_TURN)"
 
-#: Clears or overwrites the markers the command-side check reads.
-_MARKER_TAMPER = re.compile(
-    r"(?<![\w-])env\s+(?:\S+\s+)*?(?:-[A-Za-z]*i[A-Za-z]*\b|--ignore-environment\b|-u\s*" + _MARKERS + r"\b)"
-    r"|\bunset\s+(?:-\w+\s+)*(?:\w+\s+)*" + _MARKERS + r"\b"
+#: `env` options that clear a marker, searched only up to the next shell separator.
+_ENV_CALL = re.compile(r"(?<![\w-])env(?=[^\S\n])")
+_ENV_CLEARS_MARKER = re.compile(
+    r"[^\S\n]+(?:[^\s|;&]+[^\S\n]+)*?"
+    r"(?:-[A-Za-z]*i[A-Za-z]*\b|--ignore-environment\b|-u\s*" + _MARKERS + r"\b)"
+)
+
+#: Spans where a separator character does not end the command: nested-quoted
+#: and quoted text, substitutions, redirections and escapes.
+_SUBSTITUTION = r"[$<>]\((?:[^()]|\([^()]*\))*+\)|\$\{[^{}]*\}|`[^`]*`"
+_NOT_A_SEPARATOR = re.compile(
+    r"""\\"(?:(?!\\").)*+\\"|'[^']*'"""
+    r"""|"(?:\\.|""" + _SUBSTITUTION + r"""|[^"\\])*+\""""
+    r"|" + _SUBSTITUTION + r"|&>|[<>][&|]|\\.",
+    re.DOTALL,
+)
+_SEPARATOR_CHAR = re.compile(r"[|;&\n]")
+
+#: Other ways to clear or overwrite the markers the command-side check reads.
+_MARKER_UNSET_OR_SET = re.compile(
+    r"\bunset\s+(?:-\w+\s+)*(?:\w+\s+)*" + _MARKERS + r"\b"
     r"|(?<![\w])" + _MARKERS + r"="
 )
+
+
+def _blank_separators(span: re.Match[str]) -> str:
+    return _SEPARATOR_CHAR.sub(" ", span.group())
+
+
+def _tampers_marker(command: str) -> bool:
+    if _MARKER_UNSET_OR_SET.search(command):
+        return True
+    # Masking starts at each `env`, so the quote around an `sh -c` body stays unpaired.
+    return any(
+        _ENV_CLEARS_MARKER.match(_NOT_A_SEPARATOR.sub(_blank_separators, command[call.end():]))
+        for call in _ENV_CALL.finditer(command)
+    )
+
 
 #: Interpreters that take the program name inside a string or module argument.
 _INDIRECT = re.compile(
@@ -153,7 +185,7 @@ def _bypass(call: hookkit.Call) -> str | None:
     command = str(call.tool_input.get("command") or "")
     if _has_denied_profile_command(command):
         return "profile_command"
-    if _MARKER_TAMPER.search(command):
+    if _tampers_marker(command):
         return "marker_tamper"
     if _PROGRAM_INVOKED.search(command) and _INDIRECT.search(command) and _REACHES_PROFILE.search(command):
         return "indirect_run"
@@ -162,7 +194,7 @@ def _bypass(call: hookkit.Call) -> str | None:
 
 def _dodges(call: hookkit.Call) -> bool:
     command = str(call.tool_input.get("command") or "")
-    return bool(_MARKER_TAMPER.search(command) or _INDIRECT.search(command))
+    return bool(_tampers_marker(command) or _INDIRECT.search(command))
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
