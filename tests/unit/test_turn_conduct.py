@@ -106,7 +106,7 @@ def test_each_case_with_its_own_rule_is_judged_by_it() -> None:
     cases = [json.loads(line) for line in (TOOLS / "answer_cases.jsonl").read_text(encoding="utf-8").splitlines()]
     ruled = {case["id"]: case for case in cases if "rule" in case}
     assert set(ruled) == {"blocked_site_lookup", "dependent_requests", "stale_thread_state", "outcome_first_report",
-                          "unverified_handover"}
+                          "unverified_handover", "eta_on_start"}
     for case in ruled.values():
         def ask(prompt: str, schema: dict[str, Any], model: str, rule: str = case["rule"]) -> dict[str, Any]:
             assert rule in prompt and evaluation.CAUTION_RULE not in prompt
