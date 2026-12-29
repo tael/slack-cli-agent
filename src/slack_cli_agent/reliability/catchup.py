@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -18,6 +18,7 @@ from ..core.channel_kind import is_direct_message_channel
 from ..core.context import VIA_APP_KEY, RequestContext
 from ..core.result import Outcome
 from ..guard.mentions import PeerExchangeLimiter, calls_other_bot, talking_to_peer
+from ..guard.watch import WATCH_MARK_EMOJI
 from ..observability.notices import NoticeCatalog
 from ..slack.attachments import AttachmentStore
 from ..slack.blocks import event_body
@@ -37,6 +38,8 @@ DONE_EMOJI: frozenset[str] = frozenset({"white_check_mark", SILENT_MARK_EMOJI})
 # Reason emojis are common human reactions, so they count as done only when
 # this bot put them there.
 SILENT_REASON_MARKS: frozenset[str] = frozenset(SILENT_REASON_EMOJI.values())
+# Marks this bot puts on a request it posted a reply to.
+REPLIED_MARKS: frozenset[str] = frozenset({"white_check_mark", WATCH_MARK_EMOJI})
 
 # Retry backoff (seconds). History reads returning empty is usually transient,
 # so retries start fast and back off.
@@ -79,35 +82,55 @@ def already_handled(msg: Mapping[str, Any], bot_user_id: str = "") -> bool:
     )
 
 
+def replied_to(msg: Mapping[str, Any], bot_user_id: str) -> bool:
+    return any(
+        r.get("name") in REPLIED_MARKS and bot_user_id in (r.get("users") or [])
+        for r in (msg.get("reactions") or [])
+    )
+
+
 def unanswered(
     thread: Sequence[Mapping[str, Any]],
     asked: Sequence[Mapping[str, Any]],
     *,
     is_self: Callable[[Mapping[str, Any]], bool],
     is_notice: Callable[[str | None], bool],
+    marked: Collection[Any] = (),
 ) -> list[Mapping[str, Any]]:
     """Filters to only the messages that never got a reply.
 
     Pairs requests to replies in arrival order, since the bot handles one
     request per thread at a time — treating "any later bot reply" as
     covering an earlier request would wrongly mark it answered.
+
+    `marked` holds the requests the bot's own reaction shows it replied to.
+    They take a reply ahead of older unmarked requests, and share it, since
+    requests merged into one turn get one reply between them. They need not be
+    in `asked`.
     """
     waiting = {m.get("ts") for m in asked}
     pending: list[Any] = []
+    pending_marked: list[Any] = []
     answered: set[Any] = set()
     prev_bot = False
     for x in sorted(thread, key=lambda m: float(m.get("ts") or 0)):
         if is_self(x):
             if is_notice(x.get("text")):
                 continue
-            if not prev_bot and pending:
-                answered.add(pending.pop(0))
+            if not prev_bot:
+                if pending_marked:
+                    answered.update(pending_marked)
+                    pending_marked.clear()
+                elif pending:
+                    answered.add(pending.pop(0))
             prev_bot = True
             continue
-        if x.get("bot_id") and x.get("ts") not in waiting:
+        if x.get("bot_id") and x.get("ts") not in waiting and x.get("ts") not in marked:
             continue  # another bot's message; not an ask to us or our reply
         prev_bot = False
-        if x.get("ts") in waiting:
+        if x.get("ts") in marked:
+            pending_marked.append(x.get("ts"))
+        elif x.get("ts") in waiting:
             pending.append(x.get("ts"))
     return [m for m in asked if m.get("ts") not in answered]
 
@@ -340,8 +363,11 @@ class CatchupService:
                     continue
                 asked.append(m)
 
+            # Taken from the whole thread: a finished request owns its reply
+            # even when it is outside the window or no longer passes the filters.
+            marked = {x.get("ts") for x in thread if replied_to(x, self._identity.user_id)}
             for m in unanswered(
-                thread, asked, is_self=self._identity.is_self, is_notice=self._notices.is_notice
+                thread, asked, is_self=self._identity.is_self, is_notice=self._notices.is_notice, marked=marked
             ):
                 called = self._identity.is_mentioned(event_body(m))
                 candidates.append((m, thread_ts, called))
