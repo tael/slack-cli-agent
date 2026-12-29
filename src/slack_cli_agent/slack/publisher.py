@@ -634,6 +634,7 @@ class MessagePublisher:
         It's recorded, and the raw csv is posted back inline as a fenced block
         so the data survives even when the upload API is down.
         """
+        failed: list[CsvFilePayload] = []
         for payload in payloads:
             kwargs: dict[str, Any] = {
                 "channel": channel,
@@ -651,16 +652,52 @@ class MessagePublisher:
                     kind=IncidentKind.CSV_UPLOAD_FAILED.value, channel=channel,
                     thread_ts=parent_ts or "", filename=payload.filename, error=str(exc),
                 )
-                recovered = payload.content.decode("utf-8-sig", errors="replace")
-                fallback = f"{payload.filename} (파일 업로드 실패, 본문으로 대신 올립니다):\n```\n{recovered}```"
+                failed.append(payload)
+        if not failed:
+            return
+        sent = 0
+        for payload in failed:
+            recovered = payload.content.decode("utf-8-sig", errors="replace")
+            header = f"{payload.filename} (파일 업로드 실패, 본문으로 대신 올립니다):\n"
+            for piece in self._fence_pieces(header, recovered):
                 try:
                     self._client.chat_postMessage(
                         channel=channel,
-                        text=fallback[:3900],
+                        text=piece,
                         **({"thread_ts": parent_ts} if parent_ts else {}),
                     )
-                except SLACK_CALL_ERRORS as repost_exc:  # nothing left to do but record it
+                except SLACK_CALL_ERRORS as repost_exc:  # a missing tail must be reported, not hidden
                     log.warning("CSV 본문 대체 게시도 실패 : %s", repost_exc)
+                    raise PartialPostError(
+                        f"CSV 대체 게시가 중간에 실패했다 : {payload.filename}", sent=sent
+                    ) from repost_exc
+                sent += 1
+
+    @staticmethod
+    def _fence_pieces(header: str, content: str, limit: int = 3900) -> list[str]:
+        """Splits csv text on line boundaries into fenced messages that each
+        fit `limit`; joining the fenced bodies restores `content`."""
+        room = limit - len(header) - 8
+        lines: list[str] = []
+        for line in content.splitlines(keepends=True):
+            while len(line) > room:
+                lines.append(line[:room])
+                line = line[room:]
+            lines.append(line)
+        pieces: list[str] = []
+        cur = ""
+        for line in lines:
+            if cur and len(cur) + len(line) > room:
+                pieces.append(cur)
+                cur = ""
+            cur += line
+        pieces.append(cur)
+        if not cur:
+            pieces = [""]
+        return [
+            f"{header if i == 0 else ''}```\n{body}```"
+            for i, body in enumerate(pieces)
+        ]
 
     @staticmethod
     def _resplit(part: str) -> list[str]:
