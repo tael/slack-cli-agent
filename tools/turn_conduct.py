@@ -2,7 +2,9 @@
 
     tools/turn_conduct.py --state-dir DIR [--days 30] [--by channel|week|requester]
 
-    missing_eta_on_start  a turn of LONG_SEC or more whose texts of the first START_SEC gave no finish time
+    missing_eta_on_start  a turn of LONG_SEC or more that showed no finish time in its first START_SEC,
+                          neither in a text nor on the posted progress card
+    eta_missed            the card's finish time at START_SEC was less than half of what a long turn took
     stale_start           repository work begun without looking at the remote state first
     activity_report       a long turn whose answer puts the list of things done first
     unverified_handover   an answer that sends the reader to a browser tab left open, with no check that it is open
@@ -164,6 +166,14 @@ def gives_eta(text: str) -> bool:
     return bool(_ETA.search(text))
 
 
+def card_eta(row: Mapping[str, Any]) -> tuple[float, float] | None:
+    """(when the posted card first showed a finish time, the finish it showed at START_SEC), from the turn start."""
+    card = row.get("eta_card")
+    if not isinstance(card, Mapping) or card.get("first_sec") is None or card.get("early_finish_sec") is None:
+        return None
+    return float(card["first_sec"]), float(card["early_finish_sec"])
+
+
 def starts_repo_work(step: Step) -> bool:
     if step.kind == "Agent":
         return step.worker == "coder"
@@ -206,11 +216,16 @@ def judge(row: Mapping[str, Any], session: Sequence[Step] | None) -> Turn:
         subject.add("activity_report")
         if leads_with_activity(str(row.get("answer") or "")):
             broken.add("activity_report")
+    card = card_eta(row)
+    if long and card:
+        subject.add("eta_missed")
+        if card[1] < elapsed / 2:
+            broken.add("eta_missed")
     if session is not None:
         if long and not resumed:
             subject.add("missing_eta_on_start")
             early = [s.text for s in session if s.kind == "text" and begin <= s.at <= begin + START_SEC]
-            if not any(map(gives_eta, early)):
+            if not any(map(gives_eta, early)) and not (card and card[0] <= START_SEC):
                 broken.add("missing_eta_on_start")
         answer = str(row.get("answer") or "")
         for code, verdict in (
@@ -245,7 +260,7 @@ def turns(state: Path, projects: Path, since: float = 0) -> list[Turn]:
     return sorted(found, key=lambda turn: turn.at)
 
 
-CODES = ("missing_eta_on_start", "stale_start", "activity_report", "unverified_handover", "handed_over")
+CODES = ("missing_eta_on_start", "eta_missed", "stale_start", "activity_report", "unverified_handover", "handed_over")
 
 
 def rate(found: Iterable[Turn], code: str) -> str:

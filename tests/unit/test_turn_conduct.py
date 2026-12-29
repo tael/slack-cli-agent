@@ -54,6 +54,19 @@ def test_a_long_turn_needs_a_finish_time_near_its_start(tmp_path: Path, said: li
     assert ("missing_eta_on_start/turn" in [e.cause for e in events]) is missing
 
 
+@pytest.mark.parametrize(("card", "broken"), [
+    ({"first_sec": 6.0, "early_finish_sec": 300.0}, set()),
+    ({"first_sec": 6.0, "early_finish_sec": 90.0}, {"eta_missed"}),
+    ({"first_sec": 200.0, "early_finish_sec": 300.0}, {"missing_eta_on_start"}),
+    ({}, {"missing_eta_on_start"}),
+])
+def test_a_finish_time_on_the_posted_card_counts_and_its_error_is_measured(
+    tmp_path: Path, card: dict[str, float], broken: set[str],
+) -> None:
+    _write(tmp_path, [(30, "text", "착수함")], eta_card=card)
+    assert tool.turns(tmp_path, tmp_path / "p")[0].broken == broken
+
+
 def test_a_short_turn_and_a_turn_without_transcript_are_not_counted(tmp_path: Path) -> None:
     _write(tmp_path, [(5, "text", "봄")], elapsed=60)
     assert "missing_eta_on_start" not in tool.turns(tmp_path, tmp_path / "p")[0].subject
