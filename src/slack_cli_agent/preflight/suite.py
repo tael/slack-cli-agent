@@ -49,6 +49,7 @@ from .integration_checks import (
 )
 from .isolation_checks import EngineIdentityCheck, McpEngineCredentialsCheck, OauthTokenFileCheck
 from .leftover_checks import AppleDoubleLeftoverCheck
+from .model_checks import CodexModelListedCheck
 from .runner import PreflightReport, PreflightRunner
 from .skill_ids import SkillIdCheck
 
@@ -85,6 +86,8 @@ class PreflightSuite:
             WorkdirCheck(extra_dirs=list(extra_workdirs or ())),
             EngineBinaryCheck(),
             EngineHomeCredentialCheck(),
+            # fatal=False: the cache is the CLI's own list and may lag a new model.
+            CodexModelListedCheck(),
             McpServerCheck(),
             McpOwnDirCheck(),
             # EngineSettingsCheck sets fatal per result: absent warns, broken stops boot.

@@ -620,7 +620,7 @@ class TestPreflightSuite:
         assert names == [
             "workdir",
             "engine_binary",
-            "engine_home_credentials",
+            "engine_home_credentials", "codex_model_listed",
             "mcp_server",
             "mcp_own_dir",
             "engine_settings",
@@ -720,7 +720,7 @@ class TestPreflightSuite:
         assert out.getvalue() == (
             "[통과] workdir : 좋음\n"
             "[실패] engine_binary : 나쁨\n"
-            "[경고] engine_home_credentials : 주의\n"
+            "[경고] engine_home_credentials : 주의\n[통과] codex_model_listed : 좋음\n"
             "[통과] mcp_server : 좋음\n"
             "[통과] mcp_own_dir : 좋음\n"
             "[통과] engine_settings : 좋음\n"
