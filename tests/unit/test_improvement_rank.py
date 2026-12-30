@@ -209,6 +209,22 @@ def test_skill_script_run_without_opening_the_skill_is_a_signal(tmp_path: Path) 
     assert [(e.cause, e.at) for e in events] == [("skill_unused/script_run", NOW - 90)]
 
 
+def test_script_spelled_out_in_the_session_prompt_is_not_a_signal(tmp_path: Path) -> None:
+    listed = "python3 /home/x/.bot/skills/installed/reader/scripts/read.py"
+    other = "python3 /home/x/.bot/skills/installed/reader/scripts/other.py"
+    _jsonl(tmp_path / "audit.jsonl", _request("s1", NOW - 100), _request("s2", NOW - 100))
+    (tmp_path / "system-prompts").mkdir()
+    (tmp_path / "system-prompts" / "s1.json").write_text(
+        json.dumps({"system_prompt": "자주 쓰는 명령: python3 skills/installed/reader/scripts/read.py"}),
+        encoding="utf-8")
+    projects = tmp_path / "projects"
+    _transcript(projects / "p" / "s1.jsonl", _call("t1", "Bash", NOW - 90, command=listed),
+                _call("t2", "Bash", NOW - 80, command=other))
+    _transcript(projects / "p" / "s2.jsonl", _call("t3", "Bash", NOW - 70, command=listed))
+    events, _ = tool.load_events(tmp_path, projects, NOW - DAY)
+    assert sorted(e.at for e in events) == [NOW - 80, NOW - 70]
+
+
 def test_wasted_tool_calls_in_transcripts_are_ranked_by_kind(tmp_path: Path) -> None:
     _jsonl(tmp_path / "audit.jsonl", _request("s1", NOW - 100), _request("old", NOW - 40 * DAY))
     projects = tmp_path / "projects"
