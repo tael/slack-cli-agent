@@ -165,7 +165,9 @@ def test_recursive_grep_over_many_subfolders_is_denied(template: str, crowded: P
 @pytest.mark.parametrize(("template", "extra"), [
     ("grep -rl x {root}/job1 {root}/job2", {}),
     ("grep -l x {root}/notes.md", {}),
-    ("find {root} -name '*.md'", {}),
+    ("find {root} -maxdepth 2 -name '*.md'", {}),
+    ("find {root}/job1 -name '*.md'", {}),
+    ("find {root} -name '*.md'", {"run_in_background": True}),
     ("grep -rl x {root}", {"run_in_background": True}),
 ])
 def test_searches_that_stay_allowed_over_many_subfolders(
@@ -174,3 +176,26 @@ def test_searches_that_stay_allowed_over_many_subfolders(
     payload, env = _bash(template.format(root=crowded), state_dir, **extra)
     result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
     assert result is None
+
+
+@pytest.mark.parametrize("template", [
+    "find {root} -name '*.md'",
+    "find {root} -maxdepth 4 -iname '*job*' -not -path '*/node_modules/*'",
+    "ls; for d in $(find {root} -maxdepth 3 -type d); do echo $d; done",
+    "find {root}/job1 {root} -type f -newer /etc/hosts 2>/dev/null | head",
+])
+def test_deep_find_over_many_subfolders_is_denied(template: str, crowded: Path, state_dir: Path) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is not None
+    assert str(crowded.resolve()) in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_find_over_crowded_temp_and_session_trees_passes(crowded: Path, state_dir: Path) -> None:
+    session = state_dir.parent / ".claude" / "projects" / "-Users-Shared-bot-work"
+    for index in range(wide_grep_guard.CROWDED_SUBDIRS + 1):
+        (session / f"session{index}").mkdir()
+    for root, temp_dir in ((session, state_dir / "tmp"), (crowded, crowded)):
+        payload, env = _bash(f"find {root} -name '*.jsonl'", state_dir)
+        result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env={**env, "TMPDIR": str(temp_dir)})
+        assert result is None

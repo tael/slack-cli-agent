@@ -23,6 +23,10 @@ Behaviour
 - A subdirectory (``<state>/logs``), a single file, quoted text and heredoc
   bodies written to a file pass, as does a top-level ``find`` in the
   session-record tree whose ``-name`` cannot match a transcript.
+- In the foreground, a recursive grep, or a ``find`` without ``-maxdepth`` 2
+  or less, over a directory with more than ``CROWDED_SUBDIRS`` children is
+  denied. ``find`` over home, temp and session-record trees is left to the
+  rules above.
 
 Never fails the tool call on its own error.
 """
@@ -30,6 +34,7 @@ Never fails the tool call on its own error.
 from __future__ import annotations
 
 import os
+import pwd
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -77,7 +82,7 @@ CROWDED_SUBDIRS = 100
 CROWDED_REASON = (
     "[전체 기록 grep 차단] {root} 는 하위 폴더가 {limit}개를 넘어 전체를 훑으면 Bash 제한 시간을 "
     "넘긴다. 먼저 `ls {root}` 로 이름을 보고 해당하는 하위 폴더만 검색한다. 전체를 꼭 "
-    "읽어야 하면 run_in_background 로 돌린다."
+    "읽어야 하면 run_in_background 로 돌린다. find 로 이름만 볼 때는 -maxdepth 2 이하면 된다."
 )
 
 
@@ -129,6 +134,26 @@ def _is_wide(path: str | None, roots: set[str], projects: str) -> bool:
     if real in roots:
         return True
     return os.path.dirname(real) == projects and os.path.isdir(real)
+
+
+def _find_left_alone(path: str, env: Mapping[str, str], projects: str) -> bool:
+    """Trees the crowded rule does not judge for ``find``: temp and
+    session-record trees hold few entries per folder, and home belongs to the
+    depth rule and scan_guard."""
+    real = os.path.realpath(path)
+    if real == projects or os.path.dirname(real) == projects:
+        return True
+    account_home = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    return real == account_home or real in system_roots(env)
+
+
+def _crowded_find_root(
+    words: Sequence[str], roots: Sequence[str | None], env: Mapping[str, str], projects: str, background: bool,
+) -> str | None:
+    """The root a foreground ``find`` without a shallow ``-maxdepth`` walks too long."""
+    if background or _find_depth_capped(words):
+        return None
+    return next((r for r in roots if r and not _find_left_alone(r, env, projects) and _is_crowded(r)), None)
 
 
 def glob_base(path: str) -> str | None:
@@ -438,6 +463,7 @@ def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
                     and not _find_depth_capped(words):
                 return REASON
             found_wide = found_wide or wide_find
+            crowded = crowded or _crowded_find_root(words, find_roots, env, projects, background)
             continue
         if head not in GREPS and head not in ALWAYS_RECURSIVE:
             continue
