@@ -35,6 +35,7 @@ from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
 from ...prompt.attachment_section import AttachmentSection
 from ...prompt.composer import PromptComposer, SystemPromptComposer
+from ...prompt.disk_section import DiskSpaceSection
 from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection, WorkOrderSection
 from ...prompt.index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from ...prompt.knowledge import KnowledgeLoader
@@ -116,6 +117,7 @@ class PromptWiring:
             # The tier note's reach follows the tools this message unlocked.
             TurnTierSection(app._settings.main_direct_reads),
             ContinuationSection(),
+            DiskSpaceSection(app._profile.work_root),
             WatchBackgroundSection(),
             AskerSection(peer_bot_ids=app._profile.controller_user_ids),
             PresentPeopleSection(),
