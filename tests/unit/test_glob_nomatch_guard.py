@@ -67,6 +67,8 @@ class TestCommandInVariable:
         "R='node x.mjs'; for h in a b; do ${R} open $h; done",
         'V="bash run.sh --vm"; printf x | $V cat; timeout 120 $V ls',
         'P="ssh host"; [ "$($P cat f)" = x ]',
+        'U="python3 -I x.py"; env -u SCA_X $U a.png',
+        'U="python3 -I x.py"; env -i A=1 timeout 40 $U a.png',
     ])
     def test_multiword_variable_run_as_program_is_rewritten(self, command: str) -> None:
         assert _rewritten(command) == guard.SPLIT_PREFIX + command
@@ -76,6 +78,7 @@ class TestCommandInVariable:
         'B="python3"; $B x.py',
         'B="a b"; "$B" run',
         '$B run',
+        'F="a b"; env -u SCA_X cat $F',
         'B="echo a"; ${=B} b',
         'setopt sh_word_split; B="echo a"; $B b',
         "cat > run.sh <<'EOF'\nB=\"echo a\"\n$B b\nEOF",

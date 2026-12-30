@@ -57,7 +57,8 @@ SPLIT_ALREADY_SET = re.compile(r"sh_?word_?split|\$\{=", re.IGNORECASE)
 MULTIWORD_ASSIGNMENT = re.compile(
     r"""(?:^|[\s;&|({])(?P<name>[A-Za-z_]\w*)=(?:"[^"\n]*[ ][^"\n]*"|'[^'\n]*[ ][^'\n]*')(?=[\s;&|)]|$)""")
 VARIABLE_AS_PROGRAM = re.compile(
-    r"""(?:^|[;&|({\n]|\b(?:do|then|else|if|while|until|time)\s|!\s)[ \t]*(?:timeout\s+\d+[smh]?\s+)?"""
+    r"""(?:^|[;&|({\n]|\b(?:do|then|else|if|while|until|time)\s|!\s)[ \t]*"""
+    r"""(?:timeout\s+\d+[smh]?\s+|env\s+(?:(?:-u\s+\w+|-i|\w+=[^\s;&|]*)\s+)*)*"""
     r"""\$(?:(?P<bare>[A-Za-z_]\w*)|\{(?P<braced>[A-Za-z_]\w*)\})(?=[\s;&|)]|$)""")
 FUNCTION_DEFINITION = re.compile(
     r"""(?:^|[;&|({\n]|\b(?:then|do|else)\s)[ \t]*"""
