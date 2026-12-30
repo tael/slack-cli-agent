@@ -77,5 +77,5 @@ def test_pr_and_issue_numbers_are_not_pids() -> None:
         seen.append(pids)
         return {}
 
-    process_snapshot_note("PR 1174 머지, PR #1195 반영, 이슈 #1186 종결, 이전 pid 9176 종료", ps)
+    process_snapshot_note("PR 1174 머지, PR #1195 반영, 이슈 #1186 종결, 이슈 1187·1189 종결, 이전 pid 9176 종료", ps)
     assert seen == [["9176"]]

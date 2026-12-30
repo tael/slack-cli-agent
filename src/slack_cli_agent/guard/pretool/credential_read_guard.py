@@ -70,7 +70,6 @@ _INTERPRETERS = re.compile(r"^(?:python[\d.]*|node|perl|ruby|php|lua|sh|bash|zsh
 
 #: rg options that take the next word, so a ``-g`` after them is their value.
 _RG_TAKES_VALUE = re.compile(r"-\w*[efrABCmMjtTdE]|--(?!files$|hidden$|no-)[\w-]+")
-_GLOB_SEPARATOR = re.compile(r"[\s,]+(?![^{}]*\})")
 _BRACES = re.compile(r"\{([^{}]*)\}")
 
 REASON = (
@@ -125,6 +124,19 @@ def _covers_state_dir(text: str, state_dir: str) -> bool:
         return False
     real = os.path.realpath(os.path.expanduser(_expand_state_var(text, state_dir)))
     return state_dir == real or state_dir.startswith(real.rstrip("/") + "/")
+
+
+def _split_globs(text: str) -> list[str]:
+    """Split a Grep ``glob`` value at the spaces and commas outside braces."""
+    globs = [""]
+    depth = 0
+    for char in text:
+        if depth == 0 and (char == "," or char.isspace()):
+            globs.append("")
+            continue
+        depth = max(depth + (char == "{") - (char == "}"), 0)
+        globs[-1] += char
+    return [g for g in globs if g]
 
 
 def _expand_braces(pattern: str) -> list[str]:
@@ -192,7 +204,7 @@ def _tool_rule(tool_name: str, tool_input: dict[str, object], state_dir: str) ->
     path = tool_input.get("path")
     if tool_name == "Grep" and isinstance(path, str) and _covers_state_dir(path, state_dir):
         pattern = tool_input.get("glob")
-        globs = [g for g in _GLOB_SEPARATOR.split(pattern) if g] if isinstance(pattern, str) else []
+        globs = _split_globs(pattern) if isinstance(pattern, str) else []
         if _globs_reach_secret(globs, path, state_dir):
             return "credential_dir_search"
     return None

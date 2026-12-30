@@ -27,10 +27,11 @@ _SLUG = re.compile(
 )
 #: ``#12``, and a number after a PR or issue word without the mark.
 #: Only the unmarked form can be a count, a version or a clock time.
+#: The group holds the whole list when more numbers follow, as in ``12·13``.
 NUMBER = re.compile(
     r"(?:(?<![&\d])#(?=\d+(?![0-9A-Za-z]))"
     r"|(?<![A-Za-z])(?:PR|pull request|issue|이슈)[ \t]+(?=\d+(?![0-9A-Za-z]|[.:]\d|[ \t]*[건개])))"
-    r"(\d{1,6})(?!\d)",
+    r"(\d{1,6}(?:·\d{1,6}(?![0-9A-Za-z]|[.:]\d|[ \t]*[건개]))*)(?!\d)",
     re.IGNORECASE,
 )
 # Branch and directory heads that look like an owner name.
@@ -83,8 +84,9 @@ def _refs(condition: str) -> list[tuple[str, str, str]]:
         repos[f"{owner}/{name}"] = None
     if len(repos) == 1:
         repo = next(iter(repos))
-        for number in NUMBER.findall(condition):
-            refs.setdefault((repo, number), "")
+        for joined in NUMBER.findall(condition):
+            for number in joined.split("·"):
+                refs.setdefault((repo, number), "")
     return [(repo, number, kind) for (repo, number), kind in refs.items()][:_MAX_REFS]
 
 
