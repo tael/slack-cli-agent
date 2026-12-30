@@ -167,7 +167,11 @@ class WatchWiring:
             own_pid_files=(app._profile.state_dir / "worker.pid", app._profile.state_dir / "ingress.pid"),
             registered_at=job.created_at,
         )
-        prompt += github_status_note(job.condition, job.trust)
+        # A delegate's watch is registered as GENERAL, so trust alone would drop
+        # the lookup its delegated turn could do itself.
+        prompt += github_status_note(
+            job.condition, job.trust, trusted_delegate=self._from_trusted_delegate(job),
+        )
         watch_tools = ToolSelection.from_names(
             app.tool_policy().tool_list_for(
                 principal, prompt=prompt, readonly=True, skills_enabled=False,
@@ -205,6 +209,12 @@ class WatchWiring:
             self.with_prompt(request, principal, config, prompt),
             CallOrigin.BACKGROUND,
         )
+
+    def _from_trusted_delegate(self, job: WatchJob) -> bool:
+        app = self._app
+        extra = job.extra or {}
+        trusted = trusted_delegate_checker(app._profile.trusted_delegate_bots, app._channels.get)
+        return trusted(job.channel, str(extra.get("user") or ""), str(extra.get("bot_id") or ""))
 
     def _check_model(self, principal: Principal, outcome: WatchOutcome) -> str:
         """The undecided check only looks and answers one tag, so it runs on
