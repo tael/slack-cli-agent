@@ -186,13 +186,20 @@ class TestRecursiveSearch:
             f"rg x {tmp_path}",
             f"find {tmp_path} -name '*.py'",
             f"ls -lR {tmp_path}",
-            f"du -sh {tmp_path}",
+            f"du -h -d 2 {tmp_path}",
             f"tree {tmp_path}",
             f"cd /tmp && ag x {tmp_path}",
         ):
             hit = recursive_hit(command)
             assert hit is not None, command
             assert hit[1] == str(tmp_path / "venv")
+
+    def test_du_summary_over_a_tree_holding_dependencies_passes(self, tmp_path: Path) -> None:
+        site = _dependency_tree(tmp_path)
+        (site / "nested" / "node_modules").mkdir(parents=True)
+        for command in (f"du -sh {tmp_path}", f"du -s -k {tmp_path}", f"du -sh {site}"):
+            assert recursive_hit(command) is None, command
+            assert deny_reason({"tool_name": "Bash", "tool_input": {"command": command}}) is None, command
 
     def test_also_checks_grandchild_dependency(self, tmp_path: Path) -> None:
         (tmp_path / "proj" / ".venv").mkdir(parents=True)

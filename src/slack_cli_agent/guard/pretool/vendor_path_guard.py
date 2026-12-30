@@ -644,7 +644,7 @@ def _recursive_segments(
             continue
         tool = os.path.basename(segment.words[0])
         args = list(segment.words[1:])
-        if not _is_recursive(tool, args):
+        if not _is_recursive(tool, args) or (tool == "du" and _summarizes(args)):
             continue
         is_grep = tool in GREP_TOOLS
         if _excludes_vendor(args) if is_grep else _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
