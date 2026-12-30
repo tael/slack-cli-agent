@@ -53,6 +53,9 @@ NAME = "agent_cap"
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[턴 상한]"
 
+#: Cap name of the time cap, as ``exceeded`` returns it.
+ELAPSED_CAP = "경과 시간"
+
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
 
@@ -168,18 +171,48 @@ def agent_calls_before(responses: Sequence[Response], tool_use_id: str | None) -
     return count
 
 
+def _stamp(record: Mapping[str, Any]) -> float | None:
+    stamp = record.get("timestamp")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except ValueError:
+        return None
+
+
 def request_started(records: Sequence[Mapping[str, Any]]) -> float | None:
     """The timestamp of the last human input."""
     for record in reversed(records):
         if record.get("type") == "user" and hookkit.is_human_input(record):
-            stamp = record.get("timestamp")
-            if not isinstance(stamp, str):
-                return None
-            try:
-                return datetime.fromisoformat(stamp).timestamp()
-            except ValueError:
-                return None
+            return _stamp(record)
     return None
+
+
+def _writing_started(records: Sequence[Mapping[str, Any]], tool_use_id: str | None) -> float | None:
+    """When the model began writing the call: the last prompt or tool result
+    on record before it. Hook feedback lines count here."""
+    began = None
+    for record in records:
+        if record.get("type") == "user":
+            began = _stamp(record)
+            continue
+        content = hookkit.message_content(record)
+        if tool_use_id and isinstance(content, list) and any(
+            isinstance(block, Mapping) and block.get("id") == tool_use_id for block in content
+        ):
+            break
+    return began
+
+
+def begun_in_time(call: hookkit.Call) -> bool:
+    """The model began writing ``call`` before the request's time cap."""
+    records = call.records()
+    started = request_started(request_records(records))
+    began = _writing_started(records, call.data.get("tool_use_id"))
+    if started is None or began is None:
+        return False
+    return began - started <= pick_caps(request_records(records)).elapsed_sec
 
 
 def pick_caps(records: Sequence[Mapping[str, Any]]) -> Caps:
@@ -201,7 +234,7 @@ def exceeded(
         return "작업자 호출", f"{calls}회 호출, 상한 {caps.calls}회", False
     started = request_started(records)
     if started is not None and now - started > caps.elapsed_sec:
-        return "경과 시간", f"{int(now - started)}초 경과, 상한 {caps.elapsed_sec}초", False
+        return ELAPSED_CAP, f"{int(now - started)}초 경과, 상한 {caps.elapsed_sec}초", False
     main = main_tokens(window)
     if main > caps.main_tokens:
         return "메인 토큰", f"{main}토큰 사용, 상한 {caps.main_tokens}", False

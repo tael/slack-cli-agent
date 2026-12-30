@@ -5,7 +5,8 @@ than Agent or Task is denied, except a Read of an
 image attached to the current request and, on a single-loop turn
 (guard/main_direct), the tools the turn's workers hold. A worker's own calls
 (hook input carries agent_id) and the nested verifier session
-are skipped. The main cannot simply be given ``--tools Agent``: Claude Code
+are skipped. Past the time cap, a file write the model began before it is
+still saved. The main cannot simply be given ``--tools Agent``: Claude Code
 then refuses to start workers with zero tools.
 
 Never fails the tool call -- every path ends in exit 0.
@@ -46,6 +47,8 @@ REASON = (
 )
 
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"})
+#: Calls that only save what the model already wrote and run nothing.
+SAVING_TOOLS = frozenset({"Write", "Edit"})
 #: JSON list of the image files saved for the current request; blank when it has none.
 ATTACHED_IMAGES_ENV = "SCA_ATTACHED_IMAGES"
 #: Passes the worker brief guards as written.
@@ -139,6 +142,10 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     capped = agent_cap.reached(call)
     if capped is not None:
         cap, detail, in_reserve, _ = capped
+        # Refusing a file written in time would only make the next turn write it again.
+        saves = cap == agent_cap.ELAPSED_CAP and call.tool_name in SAVING_TOOLS
+        if saves and allows(env, call.tool_name) and agent_cap.begun_in_time(call):
+            return None
         reason = (DIRECT_CAPPED_REASON if single_loop else CAPPED_REASON).format(cap=cap, detail=detail)
         if not in_reserve:
             reason += " " + agent_cap.CONTINUE_NOTE
