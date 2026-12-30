@@ -531,6 +531,23 @@ class CodexEngine(Engine):
                 return UsageLimit(detail=line.strip(), source="hint")
         return None
 
+    #: CLI wording for a model the account cannot use.
+    MODEL_UNSUPPORTED_HINTS: ClassVar[tuple[str, ...]] = (
+        "model is not supported when using codex",
+        "model_not_found",
+    )
+
+    def detect_model_unsupported(self, response: EngineResponse) -> str | None:
+        if response.ok:
+            return None
+        raw = response.raw if isinstance(response.raw, Mapping) else {}
+        lines = [*self._cli_error_messages(str(raw.get("stdout") or "")),
+                 *str(raw.get("stderr") or "").splitlines()]
+        for line in lines:
+            if any(hint in line.lower() for hint in self.MODEL_UNSUPPORTED_HINTS):
+                return line.strip()
+        return None
+
     @staticmethod
     def _cli_error_messages(stdout: str) -> list[str]:
         messages: list[str] = []

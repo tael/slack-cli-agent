@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ..core.timezones import KST
-from ..session.manager import AUTH_FAILURE_REASON
+from ..session.manager import AUTH_FAILURE_REASON, MODEL_UNSUPPORTED_REASON
 
 
 def _switch_time(epoch: float) -> str:
@@ -22,7 +22,8 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
     differs (a limit clears by waiting, a login needs re-login). Before approval the
     reply text equals the switch reason, so the body tells how to approve or reject.
     """
-    cause = "로그인 만료" if reason == AUTH_FAILURE_REASON else "구독 한도 소진"
+    causes = {AUTH_FAILURE_REASON: "로그인 만료", MODEL_UNSUPPORTED_REASON: "설정 모델 미지원"}
+    cause = causes.get(reason, "구독 한도 소진")
     lines = [
         f"*{bot_name} 실행기를 {to_engine} 로 바꿨습니다*",
         "",
@@ -38,6 +39,8 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
             "",
             f"이 요청부터 {to_engine} 로 답합니다. {from_engine} 가 돌아오면 자동으로 되돌립니다.",
         ]
+        if reason == MODEL_UNSUPPORTED_REASON:
+            lines.append(f"{from_engine} 프로필의 모델을 계정이 지원하는 모델로 고쳐야 돌아옵니다.")
         if reason == AUTH_FAILURE_REASON:
             lines.append(f"{from_engine} 는 다시 로그인하거나 토큰을 다시 발급해야 돌아옵니다.")
         lines.append("쓰지 않으려면 `엔진 거부` 를 보내주세요.")

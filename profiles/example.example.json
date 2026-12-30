@@ -14,7 +14,7 @@
   "fallback_engine": {
     "type": "codex",
     "binary": "codex",
-    "model": "gpt-5.6-sol",
+    "model": "gpt-6.2-sol",
     "options": {
       "sandbox": "read-only"
     }
