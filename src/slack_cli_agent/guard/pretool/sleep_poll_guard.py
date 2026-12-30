@@ -212,7 +212,7 @@ def is_ci_watch(command: str) -> bool:
     return False
 
 
-def _foreground_text(command: str) -> str:
+def foreground_text(command: str) -> str:
     """``command`` without printed text, redirects and the parts it detaches."""
     command = NOHUP_COMMAND.sub("", INERT_QUOTED.sub("", _run_text(command)))
     return BACKGROUND_SUBSHELL.sub("", FD_REDIRECT.sub("", command))
@@ -220,7 +220,7 @@ def _foreground_text(command: str) -> str:
 
 def is_ci_sleep(command: str) -> bool:
     """Whether ``command`` sleeps in the foreground and then queries CI."""
-    command = _foreground_text(command)
+    command = foreground_text(command)
     return any(
         float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= CI_SLEEP_SECONDS
         and CI_QUERY_NEXT.match(command, match.end())
@@ -314,7 +314,7 @@ def is_long_sleep(command: str) -> bool:
     return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(command))
 
 
-def _iterations(spec: str) -> int:
+def iterations(spec: str) -> int:
     numbers = [int(n) for n in re.findall(r"\d+", spec)]
     if spec.startswith("{"):
         return abs(numbers[1] - numbers[0]) + 1
@@ -350,7 +350,7 @@ def is_long_counted_wait(command: str) -> bool:
     waits = _python_loop_waits(command)
     for spec, body in SHELL_COUNTED_LOOP.findall(command):
         pause = sum(float(n) * SLEEP_UNITS[unit] for n, unit in SHELL_SLEEP.findall(body))
-        waits.append(_iterations(spec) * pause)
+        waits.append(iterations(spec) * pause)
     return any(wait > LONG_SLEEP_SECONDS for wait in waits)
 
 
@@ -388,7 +388,7 @@ def counted_sleep(tool_input: Mapping[str, object]) -> float:
     """Seconds the call holds the turn in sleeps long enough to be a wait."""
     if tool_input.get("run_in_background"):
         return 0
-    command = DETACHED_SLEEP.sub("", _foreground_text(str(tool_input.get("command", ""))))
+    command = DETACHED_SLEEP.sub("", foreground_text(str(tool_input.get("command", ""))))
     pauses = (float(n) * SLEEP_UNITS[unit] for n, unit in SHELL_SLEEP.findall(command))
     return sum(pause for pause in pauses if pause >= COUNTED_SLEEP_SECONDS)
 
