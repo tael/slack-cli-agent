@@ -212,6 +212,7 @@ class TestHistoryTool:
         assert out["count"] == 2 and "답글 2" in out["lines"][1] and "x" * 601 not in out["lines"][1]
         assert not any("답글 |" in line and "ts=2.5" in line for line in out["lines"])
         assert "slack_message_lookup" in out["guide"]
+        assert "slack-read" in out["guide"] and ".py" not in out["guide"]
 
     def test_limit_100_is_capped_at_40_in_api_request(self) -> None:
         sent: list[Mapping[str, str]] = []

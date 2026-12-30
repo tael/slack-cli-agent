@@ -235,7 +235,7 @@ def handle_lookup(
 HISTORY_DEFAULT_LIMIT = 20
 HISTORY_MAX_LIMIT = 40
 HISTORY_MSG_CHARS = 600
-HISTORY_GUIDE = "깊이 읽기는 slack_message_lookup 또는 slack_read_link.py"
+HISTORY_GUIDE = "글 한 건의 전체 본문은 slack_message_lookup, 스레드 답글은 slack-read 스킬의 thread 명령으로 읽는다"
 
 
 def _history_speaker(msg: Mapping[str, Any]) -> str:
