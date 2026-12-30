@@ -26,8 +26,11 @@ _SLUG = re.compile(
     r"(?<![A-Za-z0-9_./:~-])([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]*[A-Za-z0-9_-])(?![A-Za-z0-9_/-])"
 )
 #: ``#12``, and a number after a PR or issue word without the mark.
+#: Only the unmarked form can be a count, a version or a clock time.
 NUMBER = re.compile(
-    r"(?:(?<![&\d])#|(?<![A-Za-z])(?:PR|pull request|issue|이슈)[ \t]+)(\d{1,6})(?![0-9A-Za-z.:]|[ \t]*[건개])",
+    r"(?:(?<![&\d])#(?=\d+(?![0-9A-Za-z]))"
+    r"|(?<![A-Za-z])(?:PR|pull request|issue|이슈)[ \t]+(?=\d+(?![0-9A-Za-z]|[.:]\d|[ \t]*[건개])))"
+    r"(\d{1,6})(?!\d)",
     re.IGNORECASE,
 )
 # Branch and directory heads that look like an owner name.

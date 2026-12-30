@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from slack_cli_agent.auth.principal import TrustLevel
-from slack_cli_agent.reliability.watch_github import github_status_note
+from slack_cli_agent.reliability.watch_github import NUMBER, github_status_note
 from slack_cli_agent.reliability.watchrunner import watch_check_prompt
 
 CONDITION = "tael/slack-cli-agent 의 PR #857 이 MERGED 이고 이슈 #794 가 CLOSED"
@@ -81,3 +83,13 @@ def test_a_count_of_issues_is_not_a_number() -> None:
 
     assert github_status_note("o/r 이슈 3건 종결, PR 2 개 머지", TrustLevel.OWNER, gh) == ""
     assert gh.calls == []
+
+
+@pytest.mark.parametrize("text", ["PR #12.", "PR #12: 머지 확인", "PR #12 건 머지", "PR 12.", "이슈 12: 종결"])
+def test_number_followed_by_punctuation_is_looked_up(text: str) -> None:
+    assert NUMBER.findall(text) == ["12"]
+
+
+@pytest.mark.parametrize("text", ["issue 1.5", "PR 12:30 확인", "이슈 3건", "#12ab", "#1234567"])
+def test_version_time_and_count_are_not_numbers(text: str) -> None:
+    assert NUMBER.findall(text) == []
