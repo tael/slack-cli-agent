@@ -192,7 +192,7 @@ def test_codex_model_unsupported_is_detected_apart_from_usage_limit() -> None:
     assert engine.detect_usage_limit(response) is None
 
 
-def test_recovery_note_for_model_unsupported_names_the_profile_fix(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_recovery_note_for_model_unsupported_names_the_profile_fix(tmp_path: Path) -> None:
     from slack_cli_agent.admin.engine_commands import _recovery_note
     from slack_cli_agent.engine.switcher import EngineSwitcher
 
