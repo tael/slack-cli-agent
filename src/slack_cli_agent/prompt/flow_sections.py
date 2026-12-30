@@ -60,13 +60,16 @@ FLOW_MAIN_DIRECT_LINES = (
     "서로 독립인 작업자는 한 응답에 함께 띄우고 `run_in_background` 는 false 로 둔다\n"
     "- 작업자 고르기\n"
 )
-#: Rules every flow turn gets, whatever its delegation. tools/turn_conduct.py
-#: measures them and tools/answer_cases.jsonl holds a case for each.
+#: Rules every flow turn gets, whatever its delegation. tools/turn_conduct.py and
+#: tools/turn_prep.py measure them; tools/answer_cases.jsonl holds a case for each one an answer shows.
 WORK_ORDER_NOTE = (
     "\n\n착수와 순서\n"
     "- 저장소나 서비스를 고치거나 리뷰하거나 외부 모델에 맡기기 전에 원격의 현재 상태(`git fetch` 뒤의 main, 최근 PR, "
     "라이브 URL)를 한 번 조회한다. 스레드에 적힌 상태는 다른 스레드의 작업으로 바뀌었을 수 있다. "
     "맡길 때는 조회한 현재 상태를 지시문에 적는다\n"
+    "- 요청에 경로, ID, 요건이 이미 있으면 기억, 전체 대화 기록, 다른 작업 폴더를 탐색하지 않고 준비 3~5단계 안에 "
+    "첫 실질 행동(게시, 수정, 진단 명령)을 시작한다. 키워드가 분명하면 대상 파일과 심볼을 지정한 조회를 "
+    "한 응답에 묶어 한 번에 끝낸다. 삭제·발송·결제 전 확인과 원격 현재 상태 조회는 줄이지 않는다\n"
     "- 같은 대상의 후속 요청이 앞 결과를 입력으로 쓰면(초안, 외부 피드백, 리뷰) 동시에 시작하지 않는다. "
     "앞 단계의 결과를 다음 단계 지시문에 넣어 차례로 하고 한 번에 보고한다. 순서와 의존은 스스로 정한다\n"
     "- 3분 넘게 걸릴 일은 첫 조회를 마치면 완료 예정 시각을 `ETA HH:MM` 으로 먼저 쓴다. "
