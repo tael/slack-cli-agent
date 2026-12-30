@@ -758,6 +758,58 @@ class TestCallsScannedEvenWhenWrapped:
         assert rewrite_for(data, env={}) is None, filled
         assert deny_reason(data, env={}) is not None, filled
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "sed -n 1,5p x.py | grep -E x; grep -n x -r {P}/src | head",
+            "grep -rn -i x {P}/src --include=* -I --exclude-dir=.git 2>/dev/null",
+            "grep -rn -e x {P}/src {P}/README.md",
+            "find {P}/src -name '*.py'",
+            "rg x {P}/src",
+            "ls -R {P}/src",
+            "P={P}/src; grep -rn x $P",
+        ],
+    )
+    def test_walk_of_other_roots_from_dependency_folder_passes(self, tmp_path: Path, command: str) -> None:
+        site = _dependency_tree(tmp_path / "bot")
+        project = tmp_path / "project"
+        (project / "src").mkdir(parents=True)
+        filled = f"cd {site} && " + command.replace("{P}", str(project))
+        data = {"tool_name": "Bash", "tool_input": {"command": filled}, "cwd": str(tmp_path)}
+        assert bash_hit(filled, str(tmp_path)) is None, filled
+        assert deny_reason(data, env={}) is None, filled
+
+    def test_glob_in_cd_argument_opens_nothing(self, tmp_path: Path) -> None:
+        _dependency_tree(tmp_path)
+        entered = f"cd {tmp_path}/venv/lib/python3.*/site-packages"
+        assert bash_hit(f"{entered} && sed -n 1,5p x.py", str(tmp_path)) is None
+        assert bash_hit(f"{entered} && grep -rn x .", str(tmp_path)) == "venv"
+        assert bash_hit(f"{entered} && cat *.py; cat {tmp_path}/venv/lib/*", str(tmp_path)) == "venv"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "grep -rn x",
+            "grep -rn x {P}/src .",
+            "grep -rn x pip {P}/src",
+            "grep -rn x $UNKNOWN",
+            "grep -rn /x/y",
+            "grep -rn x --exclude-from {P}/skip.txt",
+            "find -name '*.py' -newer {P}/src",
+            "find {P}/src . -name '*.py'",
+            "rg x {P}/../bot/venv/lib",
+            "ls -R",
+            "ls -R > {P}/list.txt",
+            "grep -rn x 2>/dev/null",
+            "grep -rn x > {P}/hits.txt",
+        ],
+    )
+    def test_walk_that_still_reaches_dependency_folder_is_caught(self, tmp_path: Path, command: str) -> None:
+        site = _dependency_tree(tmp_path / "bot")
+        (tmp_path / "project" / "src").mkdir(parents=True)
+        filled = f"cd {site} && " + command.replace("{P}", str(tmp_path / "project"))
+        assert bash_hit(filled, str(tmp_path)) == "venv", filled
+
     def test_blocked_when_session_is_inside_dependency_folder(self, tmp_path: Path) -> None:
         site = _dependency_tree(tmp_path)
         assert bash_hit("grep -rn x .", str(site)) == "venv"

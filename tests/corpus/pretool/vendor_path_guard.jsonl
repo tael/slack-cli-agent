@@ -16,3 +16,4 @@
 {"expect": "block", "command": "V={site}; grep -rn x \"$V\"", "origin": "synthetic", "note": "변수에 담은 경로로 폴더를 뒤짐"}
 {"expect": "pass", "command": "echo {root}/src | xargs grep -rn x", "origin": "synthetic", "note": "xargs 로 넘긴 경로가 의존성 폴더가 아님"}
 {"expect": "pass", "command": "V={root}/src; grep -rn x \"$V\"", "origin": "synthetic", "note": "변수 경로가 의존성 폴더가 아님"}
+{"expect": "pass", "command": "cd {venv}/lib/python3.*/site-packages && sed -n 1,5p x.py; grep -rn x {root}/src --include=* --exclude-dir=.git | head", "origin": "synthetic", "note": "의존성 폴더로 옮긴 뒤 저장소 경로만 재귀 검색함 (#1284 전 거부)"}

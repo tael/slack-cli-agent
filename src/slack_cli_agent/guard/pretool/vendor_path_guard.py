@@ -18,7 +18,9 @@ deny asks what the command does with the path:
 - it copies the tree in bulk (`cp -r`, `tar`, `rsync`), or
 - the command walks the tree while the shell already sits inside one
   (`cd <site-packages> && rg x`): the search root is the vendored directory
-  itself, which `_vendor_below` cannot see from the root it is handed.
+  itself, which `_vendor_below` cannot see from the root it is handed. A walk
+  whose every root is named and lies elsewhere (`cd <site-packages> && grep
+  -rn x <repo>/src`) does not read the directory and passes.
 
 Everything else passes, including a tool this guard does not know. Shell
 keywords, wrappers and leading assignments are stripped before the tool is
@@ -162,6 +164,10 @@ LEADING_WORDS = frozenset({
 #: already pass), so only the bulk copiers are listed.
 READING_TOOLS = frozenset({"cp", "scp", "rsync", "tar", "zip", "ditto"})
 
+#: Tools that only change directory: a glob in the argument
+#: (`cd <venv>/lib/python3.*/site-packages`) opens no file.
+DIRECTORY_TOOLS = frozenset({"cd", "pushd"})
+
 #: Characters that make the shell expand one word into a directory listing.
 GLOB_CHARS = "*?[{"
 
@@ -256,6 +262,9 @@ VALUE_OPTS = frozenset({
     "-A", "-B", "-C", "-m", "--max-count", "--include", "--exclude", "--exclude-dir",
     "--color", "--colour", "-g", "--glob", "-t", "--type", "-T", "--type-not",
 })
+
+#: Options of those tools whose value is a file to read settings from.
+FILE_OPTS = frozenset({"-f", "--file", "--exclude-from", "--ignore-file"})
 
 #: Tools whose arguments are text to print, not paths to open.
 TEXT_TOOLS = frozenset({"echo", "printf"})
@@ -412,6 +421,8 @@ def _lists_names_only(tool: str, args: list[str], token: str) -> bool:
 
 def _reads_inside(tool: str, args: list[str], token: str) -> bool:
     """Whether this command reads what is inside the vendored path it names."""
+    if tool in DIRECTORY_TOOLS:
+        return False
     if any(char in token for char in GLOB_CHARS):
         return not _lists_names_only(tool, args, token)
     if tool == "du":
@@ -419,6 +430,36 @@ def _reads_inside(tool: str, args: list[str], token: str) -> bool:
     if _is_recursive(tool, args):
         return True
     return tool in READING_TOOLS
+
+
+_REDIRECT = re.compile(r"(?:\d*|&)[<>]")
+
+
+def _walk_roots(tool: str, words: list[str]) -> list[str]:
+    """The words a walking tool starts from; empty when it falls back to the
+    working directory."""
+    patterns = _pattern_words(tool, words)
+    roots: list[str] = []
+    previous = ""
+    for index, word in enumerate(words[1:], start=1):
+        before, previous = previous, word
+        if _REDIRECT.match(word) or re.fullmatch(r"(?:\d*|&)[<>]+", before):
+            continue
+        if tool == "find" and word not in FIND_LEADING and word.startswith(("-", "(", "\\(", "!")):
+            break
+        if word.startswith("-") or index in patterns or before in VALUE_OPTS or before in FILE_OPTS:
+            continue
+        roots.append(word)
+    return roots
+
+
+def _walks_elsewhere(tool: str, words: list[str], cwd: str) -> bool:
+    """Whether the walk names its roots and all of them are outside vendored
+    code. A root that only the shell can compute counts as inside."""
+    if not _is_recursive(tool, words[1:]):
+        return False
+    roots = [hookkit.resolve(word, cwd) for word in _walk_roots(tool, words)]
+    return bool(roots) and all(root is not None and not vendored(root) for root in roots)
 
 
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
@@ -440,7 +481,7 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
         args = words[1:]
         if _reads_inside(tool, args, "") and segment.cwd:
             inside = vendored(segment.cwd)
-            if inside:
+            if inside and not _walks_elsewhere(tool, words, segment.cwd):
                 return inside
         patterns = _pattern_words(tool, words)
         previous = ""
