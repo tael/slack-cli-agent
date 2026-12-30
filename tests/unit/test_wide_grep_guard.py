@@ -199,3 +199,45 @@ def test_find_over_crowded_temp_and_session_trees_passes(crowded: Path, state_di
         payload, env = _bash(f"find {root} -name '*.jsonl'", state_dir)
         result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env={**env, "TMPDIR": str(temp_dir)})
         assert result is None
+
+
+@pytest.mark.parametrize("template", [
+    "date; du -sh {root} 2>/dev/null",
+    "du -sh {root}/job1 {root}/* 2>/dev/null | sort -rh | head -25",
+    "du -xk -d 1 {root} | sort -rn",
+    "cd {root} && du -sk */ | sort -rn",
+    "cd {root}; du -sh",
+    "cd {root}; for d in */; do echo \"$(nice -n 10 du -sk \"$d\" 2>/dev/null | cut -f1) $d\"; done | sort -rn",
+])
+def test_foreground_du_over_many_subfolders_is_denied(template: str, crowded: Path, state_dir: Path) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is not None
+    assert str(crowded.resolve()) in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(("template", "extra"), [
+    ("du -sh {root}/job1 {root}/job2", {}),
+    ("du -sh {root}/job1*/target", {}),
+    ("du -sh {root}/job1/*", {}),
+    ("cd {root}; for d in job1 job2; do du -sh $d; done", {}),
+    ("find {root}/job1 -type f -print0 | xargs -0 du -sk", {}),
+    ("cat > /tmp/run.sh <<'EOF'\ndu -sh {root}\nEOF\nnohup sh -c 'bash /tmp/run.sh' > /tmp/run.out 2>&1 &", {}),
+    ("du -sh {root}", {"run_in_background": True}),
+])
+def test_du_that_stays_allowed(
+    template: str, extra: dict[str, Any], crowded: Path, state_dir: Path,
+) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir, **extra)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is None
+
+
+def test_du_by_a_worker_or_over_dependencies_passes(crowded: Path, state_dir: Path) -> None:
+    payload, env = _bash(f"du -sh {crowded}", state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, {**payload, "agent_id": "a1"}, env=env)
+    assert result is None
+    modules = crowded.rename(crowded.parent / "node_modules")
+    payload, env = _bash(f"du -sh {modules}", state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is None

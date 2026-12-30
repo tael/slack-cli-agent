@@ -27,6 +27,9 @@ Behaviour
   or less, over a directory with more than ``CROWDED_SUBDIRS`` children is
   denied. ``find`` over home, temp and session-record trees is left to the
   rules above.
+- A foreground ``du`` of the main loop over such a directory, or over every
+  child of it, is denied too: later Bash calls of the same response wait for
+  it. A worker's ``du`` and one over installed dependencies pass.
 
 Never fails the tool call on its own error.
 """
@@ -43,9 +46,11 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.vendor_path_guard import VENDOR_SEGMENTS
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.vendor_path_guard import VENDOR_SEGMENTS
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "wide_grep_guard"
@@ -82,8 +87,18 @@ CROWDED_SUBDIRS = 100
 CROWDED_REASON = (
     "[전체 기록 grep 차단] {root} 는 하위 폴더가 {limit}개를 넘어 전체를 훑으면 Bash 제한 시간을 "
     "넘긴다. 먼저 `ls {root}` 로 이름을 보고 해당하는 하위 폴더만 검색한다. 전체를 꼭 "
-    "읽어야 하면 run_in_background 로 돌린다. find 로 이름만 볼 때는 -maxdepth 2 이하면 된다."
+    "읽어야 하면 요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)으로 돌린다. 도구에 "
+    "run_in_background 가 있으면 그것으로 띄운다. find 로 이름만 볼 때는 -maxdepth 2 이하면 된다."
 )
+DU_REASON = (
+    "[큰 폴더 용량 조회] {root} 는 하위 폴더가 {limit}개를 넘어 전경 du 로 전체 크기를 재면 1-2분이 "
+    "걸리고, 같은 응답에 낸 뒤 호출도 그동안 시작하지 못한다. 이 du 만 요청에 붙은 백그라운드 명령 "
+    "블록(watch-out 의 nohup)으로 돌려 결과 파일을 읽거나 작업자에게 맡기고, 나머지 명령은 du 를 빼고 "
+    "다시 부른다. 볼 하위 폴더가 정해져 있으면 그 이름만 지정한 du 는 바로 돌려도 된다."
+)
+#: du options whose next word is their value.
+DU_VALUE_OPTIONS = frozenset({"-d", "-B", "-I", "-t", "-X", "--max-depth", "--block-size", "--exclude", "--threshold"})
+LOOP_WORDS = frozenset({"do", "then", "else"})
 
 
 def _home() -> str:
@@ -484,16 +499,73 @@ def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
     return CROWDED_REASON.format(root=os.path.realpath(crowded), limit=CROWDED_SUBDIRS)
 
 
+def _du_operands(words: Sequence[str]) -> list[str] | None:
+    """Path operands of a ``du`` segment, or None when it runs no ``du`` or
+    takes its paths from ``xargs``."""
+    start = next((i for i, word in enumerate(words) if os.path.basename(word) == "du"), None)
+    if start is None:
+        return None
+    lead = [word for word in words[:start] if word not in LOOP_WORDS and not re.match(r"-|\d", word)]
+    if _command_words(lead) or any(os.path.basename(word) == "xargs" for word in lead):
+        return None
+    operands: list[str] = []
+    previous = ""
+    for word in words[start + 1:]:
+        if not word.startswith("-") and previous not in DU_VALUE_OPTIONS and not re.match(r"[\d&]*[<>]", word):
+            operands.append(word)
+        previous = word
+    return operands or ["."]
+
+
+def _crowded_du_top(path: str | None) -> str | None:
+    """The crowded directory that ``path``, or a glob for all its children, covers."""
+    if path is None:
+        return None
+    top = path.rstrip("/") or "/"
+    if os.path.basename(top) == "*":
+        top = os.path.dirname(top)
+    if set(top.split("/")) & set(VENDOR_SEGMENTS):
+        return None
+    return top if _is_crowded(top) else None
+
+
+def crowded_du_root(command: str, cwd: str | None = None) -> str | None:
+    """The crowded directory a ``du`` in ``command`` measures as a whole."""
+    loops: dict[str, list[str | None]] = {}
+    for segment in hookkit.command_segments(expand_command(command), cwd):
+        words = segment.words
+        if len(words) > 3 and words[0] == "for" and words[2] == "in":
+            loops[words[1]] = [hookkit.resolve(word, segment.cwd) for word in words[3:]]
+            continue
+        for operand in _du_operands(words) or ():
+            variable = SHELL_VAR.fullmatch(operand)
+            name = (variable.group(1) or variable.group(2)) if variable else ""
+            paths = loops[name] if name in loops else [hookkit.resolve(operand, segment.cwd)]
+            top = next((found for path in paths if (found := _crowded_du_top(path))), None)
+            if top:
+                return top
+    return None
+
+
+def _du_reason(call: hookkit.Call, command: str, cwd: str | None) -> str | None:
+    if call.tool_input.get("run_in_background") or call.data.get("agent_id"):
+        return None
+    root = crowded_du_root(command, cwd)
+    return DU_REASON.format(root=os.path.realpath(root), limit=CROWDED_SUBDIRS) if root else None
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
     command = str(call.tool_input.get("command", ""))
-    cwd = call.data.get("cwd")
-    reason = grep_verdict(command, call.env, cwd if isinstance(cwd, str) else None,
+    raw_cwd = call.data.get("cwd")
+    cwd = raw_cwd if isinstance(raw_cwd, str) else None
+    reason = grep_verdict(command, call.env, cwd,
                           background=bool(call.tool_input.get("run_in_background")))
-    if reason is None:
-        return None
-    return hookkit.GuardResult(deny=reason, rule_id="wide_grep")
+    if reason is not None:
+        return hookkit.GuardResult(deny=reason, rule_id="wide_grep")
+    reason = _du_reason(call, command, cwd)
+    return hookkit.GuardResult(deny=reason, rule_id="wide_du") if reason else None
 
 
 def main(argv: list[str]) -> int:
