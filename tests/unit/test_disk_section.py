@@ -5,9 +5,9 @@ from slack_cli_agent.prompt.disk_section import GIB, LOW_DISK_BYTES, DiskSpaceSe
 from slack_cli_agent.prompt.sections import CompositionContext
 
 
-def _ctx(**kw: object) -> CompositionContext:
+def _ctx() -> CompositionContext:
     principal = Principal(user_id="U1", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
-    return CompositionContext(principal=principal, **kw)  # type: ignore[arg-type]
+    return CompositionContext(principal=principal)
 
 
 def _section(free: int) -> DiskSpaceSection:
