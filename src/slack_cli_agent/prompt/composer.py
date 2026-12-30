@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
+from .disk_section import DiskSpaceSection
 from .flow_sections import ContinuationSection, FlowSection, MainAckSection, WorkOrderSection
 from .index_rows_section import KnowledgeRowsSection, MatchedKnowledgeSection
 from .knowledge import (
@@ -110,6 +111,7 @@ _SESSION_SECTIONS = (
 #: current value: the header of every turn carries them.
 _TURN_SECTIONS = (
     TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection,
+    DiskSpaceSection,
     KnowledgeRowsSection, MatchedKnowledgeSection, SelfConfigDetailSection,
 )
 
