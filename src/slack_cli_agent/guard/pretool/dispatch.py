@@ -47,6 +47,7 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("install_guard", _PRETOOL + "install_guard", True),
     ("scan_guard", _PRETOOL + "scan_guard", True),
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),
+    ("long_run_guard", _PRETOOL + "long_run_guard", True),
     ("wide_grep_guard", _PRETOOL + "wide_grep_guard", True),
     ("wrapper_bypass_guard", _PRETOOL + "wrapper_bypass_guard", True),
     # Grep only in effect: a pattern or glob ripgrep cannot compile is rewritten or denied before the search.

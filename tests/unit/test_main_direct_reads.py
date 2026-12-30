@@ -172,6 +172,7 @@ class TestPrompt:
     def test_on_the_text_sends_a_command_of_unknown_length_to_the_background_block(self) -> None:
         text = FlowSection(main_direct=True).render(_ctx("owner"))
         assert "전경에서 기다리지 않는다" in text and "백그라운드 명령 블록" in text
+        assert "모델을 실제로 호출하는 시험" in text
 
     def test_on_the_text_keeps_file_content_out_of_the_command_line(self) -> None:
         text = FlowSection(main_direct=True).render(_ctx("owner"))
