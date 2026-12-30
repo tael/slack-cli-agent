@@ -27,6 +27,10 @@ Behaviour
   or less, over a directory with more than ``CROWDED_SUBDIRS`` children is
   denied. ``find`` over home, temp and session-record trees is left to the
   rules above.
+- In the foreground, a ``du`` over such a directory, or over ``*`` in it, is
+  denied at any depth option: ``-s`` shortens the output, not the walk. A
+  vendored tree passes, as vendor_path_guard tells the model to size it so,
+  and so does the session-record tree.
 
 Never fails the tool call on its own error.
 """
@@ -43,9 +47,11 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.vendor_path_guard import vendored
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool.vendor_path_guard import vendored
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "wide_grep_guard"
@@ -84,6 +90,15 @@ CROWDED_REASON = (
     "넘긴다. 먼저 `ls {root}` 로 이름을 보고 해당하는 하위 폴더만 검색한다. 전체를 꼭 "
     "읽어야 하면 run_in_background 로 돌린다. find 로 이름만 볼 때는 -maxdepth 2 이하면 된다."
 )
+DU_REASON = (
+    "[전체 용량 조회 차단] {root} 는 하위 폴더가 {limit}개를 넘어 du 가 몇 분씩 걸리고, 같은 응답에 낸 "
+    "뒤 호출은 그동안 시작하지 못한다. -s 나 -d 를 줘도 전체를 읽는다. 전체 용량이 필요하면 이 du 만 "
+    "run_in_background 로 돌리고 나머지 조회를 먼저 한다. 일부만 필요하면 그 하위 폴더만 지정한다."
+)
+#: Short ``du`` options that take a value, BSD and GNU.
+DU_VALUE_LETTERS = frozenset("dBItX")
+DU_VALUE_OPTIONS = frozenset({"--max-depth", "--block-size", "--threshold", "--exclude", "--exclude-from"})
+REDIRECT = re.compile(r"^(?:\d*|&)[<>]")
 
 
 def _home() -> str:
@@ -429,13 +444,43 @@ def _is_crowded(path: str | None) -> bool:
     return False
 
 
-def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
-                 background: bool = False) -> str | None:
-    """The deny reason for ``command``, or None when it may run."""
-    roots, projects = wide_roots(env)
-    find_tops = {os.path.realpath("/"), os.path.realpath(_home())}
-    tmp_vars = {name: env[name] for name in TMP_ENVS if env.get(name)}
-    command = expand_command(command, tmp_vars)
+def _du_paths(words: Sequence[str]) -> list[str]:
+    """Path operands of a ``du`` command; the current directory when it names none."""
+    paths: list[str] = []
+    rest = iter(words[1:])
+    for word in rest:
+        if REDIRECT.match(word):
+            if word.endswith((">", "<")):
+                next(rest, None)
+        elif word.startswith("--"):
+            if word in DU_VALUE_OPTIONS:
+                next(rest, None)
+        elif word.startswith("-"):
+            at = next((i for i, letter in enumerate(word) if letter in DU_VALUE_LETTERS), None)
+            if at == len(word) - 1:
+                next(rest, None)
+        else:
+            paths.append(word)
+    return paths or ["."]
+
+
+def _crowded_du_root(words: Sequence[str], cwd: str | None, projects: str) -> str | None:
+    """The directory with too many children that ``du`` walks whole. A glob
+    other than a last ``*`` picks some children and is not judged, and
+    session-record trees hold few entries per folder."""
+    for operand in _du_paths(words):
+        path = hookkit.resolve(operand, cwd)
+        if path and os.path.basename(path) == "*":
+            path = os.path.dirname(path)
+        if not path or vendored(path) or projects in (os.path.realpath(path), os.path.dirname(os.path.realpath(path))):
+            continue
+        if _is_crowded(path):
+            return path
+    return None
+
+
+def _local_segments(command: str, cwd: str | None) -> list[hookkit.Segment]:
+    """Segments of ``command`` and of the inner shell commands that run on this host."""
     segments = hookkit.command_segments(command, cwd)
     remote = [" ".join(seg.words[1:]) for seg in segments
               if seg.words and os.path.basename(seg.words[0]) in REMOTE_RUNNERS]
@@ -443,10 +488,21 @@ def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
         if any(inner in text for text in remote):
             continue
         segments.extend(hookkit.command_segments(inner, cwd))
+    return segments
+
+
+def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
+                 background: bool = False) -> str | None:
+    """The deny reason for ``command``, or None when it may run."""
+    roots, projects = wide_roots(env)
+    find_tops = {os.path.realpath("/"), os.path.realpath(_home())}
+    tmp_vars = {name: env[name] for name in TMP_ENVS if env.get(name)}
+    command = expand_command(command, tmp_vars)
     found_wide = False
     crowded: str | None = None
+    crowded_du: str | None = None
     known: dict[str, str] = {}
-    for segment in segments:
+    for segment in _local_segments(command, cwd):
         _remember_assignments(segment.words, known)
         words = [expand_vars(word, known) for word in _command_words(segment.words)]
         if not words:
@@ -465,6 +521,9 @@ def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
             found_wide = found_wide or wide_find
             crowded = crowded or _crowded_find_root(words, find_roots, env, projects, background)
             continue
+        if head in ("du", "gdu") and not background:
+            crowded_du = crowded_du or _crowded_du_root(words, segment.cwd, projects)
+            continue
         if head not in GREPS and head not in ALWAYS_RECURSIVE:
             continue
         prefix = segment.words[: len(segment.words) - len(words)]
@@ -479,9 +538,11 @@ def grep_verdict(command: str, env: Mapping[str, str], cwd: str | None = None,
             return REASON
         if not background and crowded is None:
             crowded = next((p for p in paths if _is_crowded(p)), None)
-    if crowded is None:
-        return None
-    return CROWDED_REASON.format(root=os.path.realpath(crowded), limit=CROWDED_SUBDIRS)
+    if crowded is not None:
+        return CROWDED_REASON.format(root=os.path.realpath(crowded), limit=CROWDED_SUBDIRS)
+    if crowded_du is not None:
+        return DU_REASON.format(root=os.path.realpath(crowded_du), limit=CROWDED_SUBDIRS)
+    return None
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:

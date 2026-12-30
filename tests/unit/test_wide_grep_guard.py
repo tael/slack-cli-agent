@@ -199,3 +199,44 @@ def test_find_over_crowded_temp_and_session_trees_passes(crowded: Path, state_di
         payload, env = _bash(f"find {root} -name '*.jsonl'", state_dir)
         result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env={**env, "TMPDIR": str(temp_dir)})
         assert result is None
+    payload, env = _bash(f"du -sh {session}", state_dir)
+    assert run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)[0] is None
+
+
+@pytest.mark.parametrize("template", [
+    "vm_stat; du -sh {root}/job1 {root}/* 2>/dev/null | sort -rh | head -25",
+    "du -sh {root}",
+    "du -h -d 2 {root} 2>/dev/null | sort -rh",
+    "du -xkd 1 {root}",
+    "cd {root} && du -sk * 2>/dev/null",
+    "cd {root} && du -sh",
+    "D={root}; echo \"$(du -sk $D 2>/dev/null | cut -f1)\"",
+])
+def test_du_over_many_subfolders_is_denied(template: str, crowded: Path, state_dir: Path) -> None:
+    payload, env = _bash(template.format(root=crowded), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is not None
+    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    assert str(crowded.resolve()) in reason
+    assert "run_in_background" in reason
+
+
+@pytest.mark.parametrize(("template", "extra"), [
+    ("du -sh {root}/*", {"run_in_background": True}),
+    ("du -sh {root}/job1 {root}/job2/*", {}),
+    ("du -sh {root}/job1* 2>/dev/null", {}),
+    ("du -sh {root}/*/target", {}),
+    ("cd {root}/job1 && du -sh . > {root}", {}),
+    ("cd {root}/job1 && du -d 1 2> {root}", {}),
+    ("du -sh {root}/node_modules", {}),
+    ("ssh host 'du -sh {root}'", {}),
+    ("df -h {root}; echo du -sh {root}", {}),
+])
+def test_du_that_stays_allowed_over_many_subfolders(
+    template: str, extra: dict[str, Any], crowded: Path, state_dir: Path,
+) -> None:
+    for index in range(wide_grep_guard.CROWDED_SUBDIRS + 1):
+        (crowded / "node_modules" / f"package{index}").mkdir(parents=True)
+    payload, env = _bash(template.format(root=crowded), state_dir, **extra)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is None
