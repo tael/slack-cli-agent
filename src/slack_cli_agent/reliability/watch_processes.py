@@ -17,6 +17,8 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from .watch_github import NUMBER
+
 log = logging.getLogger(__name__)
 
 # A pid in the condition: a bare 3-7 digit number. Clock times, dates and
@@ -90,7 +92,8 @@ def process_snapshot_note(
             files[raw] = Path(raw).read_text().split()[0]
         except (OSError, IndexError):
             files[raw] = ""
-    pids = list(dict.fromkeys([*_PID.findall(condition), *(v for v in files.values() if v)]))[:_MAX_PIDS]
+    named_pids = _PID.findall(NUMBER.sub(" ", condition))
+    pids = list(dict.fromkeys([*named_pids, *(v for v in files.values() if v)]))[:_MAX_PIDS]
     if not pids and not files:
         return ""
     alive = ps(pids) if pids else {}

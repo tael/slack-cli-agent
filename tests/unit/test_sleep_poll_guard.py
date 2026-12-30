@@ -118,6 +118,8 @@ class TestSleepPollGuard:
         "nohup sh -c 'for i in $(seq 1 8); do sleep 15; done' > o 2>&1 &",
         "cat > w.sh <<'EOF'\nfor i in 1 2 3 4 5; do sleep 25; done\nEOF",
         "for i in 1 2 3 4 5 6 7 8; do echo $i; done; sleep 5",
+        "ls | while read -r f; do echo $f; done; sleep 4; cat out",
+        "for i in $(seq 40); do echo $i; done; sleep 4",
     ])
     def test_short_total_wait_or_item_pacing_passes(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
@@ -259,6 +261,15 @@ class TestSleepPollGuard:
         assert result is not None
         reason = result["hookSpecificOutput"]["permissionDecisionReason"]
         assert reason.startswith(sleep_poll_guard.CI_WATCH_REASON)
+
+    @pytest.mark.parametrize("command", [
+        "while ! test -f x; do for f in a b; do echo $f; done; sleep 5; done",
+        "while true; do echo done; sleep 5; done",
+        "until [ -s x ]\ndo\n  sleep 5\ndone",
+    ])
+    def test_sleep_inside_the_loop_body_is_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
 
     def test_wait_loop_without_a_ci_query_keeps_the_loop_reason(self) -> None:
         command = "git commit -m 'gh pr checks'; while ! test -f done; do sleep 5; done"

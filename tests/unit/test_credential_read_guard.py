@@ -170,3 +170,52 @@ def test_grep_tool_on_state_dir_is_denied_unless_glob_skips_secrets() -> None:
     assert _tool("Grep", path=_STATE, pattern="x", glob="*.log") is None
     assert _tool("Grep", path=f"{_STATE}/logs", pattern="x") is None
     assert _tool("Grep", path="/srv/other", pattern="x") is None
+
+
+@pytest.mark.parametrize("glob", [
+    "{logs,watch-out}/**", "logs/**", "*.{log,jsonl}", "*.log *.jsonl", "!tmp/** logs/**",
+])
+def test_grep_glob_that_selects_no_secret_passes(glob: str) -> None:
+    assert _tool("Grep", path=_STATE, pattern="x", glob=glob) is None
+
+
+@pytest.mark.parametrize("glob", [
+    "!{logs,tmp}/**", "!credentials.json", "**", "**/*.json", "{logs/**,*.json}", "*.log,cred*", "CREDENTIALS.*",
+    "[c]redentials.json", "/credentials.json", ".slack*",
+])
+def test_grep_glob_that_can_reach_a_secret_is_denied(glob: str) -> None:
+    assert _tool("Grep", path=_STATE, pattern="x", glob=glob) is not None
+
+
+def test_grep_glob_is_read_from_the_searched_directory() -> None:
+    assert _tool("Grep", path="/srv", pattern="x", glob="bot-state/**") is not None
+    assert _tool("Grep", path="/srv", pattern="x", glob="other/**") is None
+
+
+@pytest.mark.parametrize("command", [
+    "rg -l -g '*.jsonl' abc /srv/bot-state --hidden",
+    "rg --glob=*.log abc /srv/bot-state",
+    "rg --files /srv/bot-state -g '*boot*.json' --max-depth 3",
+])
+def test_rg_that_opens_no_secret_passes(command: str) -> None:
+    assert _bash(command) is None
+
+
+@pytest.mark.parametrize("command", [
+    "rg -g '*.json' abc /srv/bot-state",
+    "rg -g '!*.log' abc /srv/bot-state",
+    "rg -g 'logs/**' abc /srv/bot-state",
+    "rg -e -g '*.log' /srv/bot-state",
+    "rg -r --files xoxb /srv/bot-state",
+    "rg -g '*.log' abc /srv/bot-state/credentials.json",
+])
+def test_rg_that_can_open_a_secret_is_denied(command: str) -> None:
+    assert _bash(command) is not None
+
+
+def test_searches_named_in_the_hint_pass() -> None:
+    assert "{logs,watch-out,responses}/**" in credential_read_guard.SEARCH_HINT
+    assert _tool("Grep", path=_STATE, pattern="x", glob="{logs,watch-out,responses}/**") is None
+    assert _bash("rg x $SCA_STATE_DIR/logs $SCA_STATE_DIR/watch-out") is None
+    denied = _tool("Grep", path=_STATE, pattern="x")
+    assert denied is not None and denied.deny.endswith(credential_read_guard.SEARCH_HINT)

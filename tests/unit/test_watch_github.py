@@ -68,3 +68,16 @@ def test_number_of_lookups_is_capped() -> None:
     github_status_note("o/r " + " ".join(f"#{n}" for n in range(1, 30)), TrustLevel.OWNER, gh)
 
     assert len({call[2] for call in gh.calls}) == 6
+
+
+def test_number_without_the_mark_is_looked_up() -> None:
+    note = github_status_note("tael/slack-cli-agent PR 857(브랜치 fix/x) 머지, 이슈 794 종결", TrustLevel.OWNER, _Gh())
+
+    assert "PR #857 : MERGED" in note and "이슈 #794 : CLOSED" in note
+
+
+def test_a_count_of_issues_is_not_a_number() -> None:
+    gh = _Gh()
+
+    assert github_status_note("o/r 이슈 3건 종결, PR 2 개 머지", TrustLevel.OWNER, gh) == ""
+    assert gh.calls == []
