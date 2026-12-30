@@ -35,7 +35,7 @@ _SKILL_DIR = r"skills/(?:plugin/skills|installed)/"
 #: The script has to be what runs: at the start of a command, after an interpreter or in an assignment.
 _SKILL_RUN = re.compile(
     r"(?:^|[;&|(]\s*|\b(?:python3?(?:\s+-\w+)*|bash|sh|zsh|node)\s+|\b\w+=)[\"']?[^\s\"';|&]*?"
-    + _SKILL_DIR + r"([^/\s\"']+)/[^\s\"';|&]+\.(?:py|sh|mjs|js)\b",
+    + _SKILL_DIR + r"([^/\s\"']+)/([^\s\"';|&]+\.(?:py|sh|mjs|js))\b",
     re.MULTILINE,
 )
 _SKILL_NAMED = re.compile(_SKILL_DIR + r"([^/\s\"']+)")
@@ -95,8 +95,20 @@ def wasted_call(text: str) -> tuple[str, float | None] | None:
     return None
 
 
-def _session_events(files: list[Path], seen: set[str]) -> Iterator[Event]:
-    """Events of one session; `seen` drops calls a resumed session copied from an earlier file."""
+def _session_prompt(state: Path, session: str) -> str:
+    """The system prompt the session opened with, or empty when no manifest was kept."""
+    try:
+        data = json.loads((state / "system-prompts" / f"{session}.json").read_text(encoding="utf-8"))
+        return str(data.get("system_prompt") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _session_events(files: list[Path], seen: set[str], prompt: str = "") -> Iterator[Event]:
+    """Events of one session; `seen` drops calls a resumed session copied from an earlier file.
+
+    A script the session's prompt already spells out is not a skipped read of the skill.
+    """
     opened: dict[str, float] = {}
     ran: dict[str, float] = {}
     for path in files:
@@ -120,7 +132,9 @@ def _session_events(files: list[Path], seen: set[str]) -> Iterator[Event]:
                 if block.get("name") == "Bash" and f"call:{block.get('id')}" not in seen:
                     seen.add(f"call:{block.get('id')}")
                     #: A path written into a file through a heredoc is not a run.
-                    for name in _SKILL_RUN.findall(strip_heredocs(text)):
+                    for name, script in _SKILL_RUN.findall(strip_heredocs(text)):
+                        if prompt and f"{name}/{script}" in prompt:
+                            continue
                         ran[name] = min(at, ran.get(name, at))
     #: One event per skill and session: the first run is the one that skipped the instructions.
     yield from (
@@ -141,7 +155,9 @@ def transcript_events(state: Path, projects: Path, since: float) -> list[Event]:
             if session in sessions:
                 files.setdefault(session, []).append(path)
     seen: set[str] = set()
-    return [e for session in sorted(files) for e in _session_events(files[session], seen) if e.at > since]
+    return [
+        e for session in sorted(files)
+        for e in _session_events(files[session], seen, _session_prompt(state, session)) if e.at > since]
 
 
 def correction_events(state: Path) -> list[Event]:
