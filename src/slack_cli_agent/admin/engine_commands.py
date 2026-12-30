@@ -20,6 +20,8 @@ def _recovery_note(switcher: EngineSwitcher, primary: str) -> str:
     """
     if switcher.reason() == EngineSwitcher.AUTH_FAILURE:
         return f"{primary} 에 다시 로그인하면 알아서 되돌립니다."
+    if switcher.reason() == EngineSwitcher.MODEL_UNSUPPORTED:
+        return f"{primary} 프로필의 모델을 고치면 알아서 되돌립니다."
     return f"{primary} 한도가 풀리면 알아서 되돌립니다."
 
 
@@ -64,9 +66,10 @@ class EngineDenyCommand(AdminCommand):
         switcher.deny()
         fallback = ctx.profile.fallback_engine.type if ctx.profile.fallback_engine else "(없음)"
         primary = ctx.profile.primary_engine.type
-        until = (f"{primary} 에 다시 로그인할 때까지"
-                 if switcher.reason() == EngineSwitcher.AUTH_FAILURE
-                 else f"{primary} 한도가 풀릴 때까지")
+        until = {
+            EngineSwitcher.AUTH_FAILURE: f"{primary} 에 다시 로그인할 때까지",
+            EngineSwitcher.MODEL_UNSUPPORTED: f"{primary} 프로필의 모델을 고칠 때까지",
+        }.get(switcher.reason(), f"{primary} 한도가 풀릴 때까지")
         return AdminResult(
             message=f"{fallback} 를 쓰지 않겠습니다. {until} 안내만 답합니다."
         )

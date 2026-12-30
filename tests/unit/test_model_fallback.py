@@ -190,3 +190,13 @@ def test_codex_model_unsupported_is_detected_apart_from_usage_limit() -> None:
     engine = CodexEngine.__new__(CodexEngine)
     assert "not supported" in (engine.detect_model_unsupported(response) or "")
     assert engine.detect_usage_limit(response) is None
+
+
+def test_recovery_note_for_model_unsupported_names_the_profile_fix(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from slack_cli_agent.admin.engine_commands import _recovery_note
+    from slack_cli_agent.engine.switcher import EngineSwitcher
+
+    switcher = EngineSwitcher(tmp_path / "switch.json")
+    switcher.begin_switch("d", engine_name="claude", reason=EngineSwitcher.MODEL_UNSUPPORTED,
+                          probe_ok=True, probe_detail="", auto_approve=True)
+    assert "모델" in _recovery_note(switcher, "codex")
