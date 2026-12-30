@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from typing import TYPE_CHECKING, Any
 
 from ..config.channel import channel_slug as slug_for
@@ -133,23 +134,27 @@ class TurnRecorder:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(turn.fast_path)
         extra.update(turn.eta_card.audit_fields())
-        self._audit.record_request(
-            channel=ctx.channel,
-            thread_ts=ctx.thread_ts,
-            message_ts=ctx.ts,
-            session_id=decision.session_id,
-            resumed=decision.resume,
-            model=turn.model,
-            effort=turn.effort,
-            elapsed=turn.elapsed,
-            ok=not failure,
-            first_reaction_sec=first_reaction_sec(ctx),
-            queue_wait_sec=queue_wait_sec(ctx),
-            usage=response.usage.as_audit_dict() if response.usage is not None else None,
-            user=ctx.user,
-            turns=response.turns,
-            **extra,
-        )
+        # The answer may already be up; losing the row must not turn it into a failed request.
+        try:
+            self._audit.record_request(
+                channel=ctx.channel,
+                thread_ts=ctx.thread_ts,
+                message_ts=ctx.ts,
+                session_id=decision.session_id,
+                resumed=decision.resume,
+                model=turn.model,
+                effort=turn.effort,
+                elapsed=turn.elapsed,
+                ok=not failure,
+                first_reaction_sec=first_reaction_sec(ctx),
+                queue_wait_sec=queue_wait_sec(ctx),
+                usage=response.usage.as_audit_dict() if response.usage is not None else None,
+                user=ctx.user,
+                turns=response.turns,
+                **extra,
+            )
+        except (OSError, sqlite3.Error):
+            log.exception("요청 감사 기록 실패")
 
     def record_unstarted(self, ctx: RequestContext, failure: str) -> None:
         """The row of a request that failed outside the engine call."""

@@ -371,7 +371,12 @@ class IntakeAck:
         """Takes the claim of a request that ends with no ack, so none lands after the answer."""
         if self._claims is None or (self._posted is not None and self._posted.reason != "origin_deleted"):
             return
-        if not self._claims.claim(CLOSED_OWNER):
+        try:
+            closed = self._claims.claim(CLOSED_OWNER)
+        except OSError:  # a full disk must not cost the finished answer
+            log.warning("ack 선점 닫기 실패", exc_info=True)
+            return
+        if not closed:
             self._adopt_claimed()
 
     def _origin_gone(self) -> bool:
