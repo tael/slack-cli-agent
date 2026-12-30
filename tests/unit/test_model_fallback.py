@@ -178,3 +178,15 @@ class TestModelFallbackLoop:
         assert tried == ["gpt-5.6-sol", "gpt-5.6-terra"]
         assert resp.ok is False
         assert resp.model_asked == "gpt-5.6-terra"
+
+
+def test_codex_model_unsupported_is_detected_apart_from_usage_limit() -> None:
+    from slack_cli_agent.engine.base import EngineResponse
+    from slack_cli_agent.engine.codex import CodexEngine
+
+    message = "The 'gpt-5.6-sol' model is not supported when using Codex with a ChatGPT account."
+    stdout = json.dumps({"type": "error", "message": message}) + "\n"
+    response = EngineResponse.failure("x", "nonzero_exit", raw={"stdout": stdout, "stderr": ""})
+    engine = CodexEngine.__new__(CodexEngine)
+    assert "not supported" in (engine.detect_model_unsupported(response) or "")
+    assert engine.detect_usage_limit(response) is None

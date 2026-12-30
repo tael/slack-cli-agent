@@ -26,6 +26,8 @@ USAGE_LIMIT_REASON = "usage_limit"
 CAPABILITY_UNMET_REASON = "capability_unmet"
 #: Engine login lapsed. Also used by EngineSwitcher as its switch trigger name.
 AUTH_FAILURE_REASON = "auth_failure"
+#: The configured model is not served to this account; every request with it fails.
+MODEL_UNSUPPORTED_REASON = "model_unsupported"
 #: Settings file missing or empty, so no command could be built.
 #: Must match EngineRunner.ENGINE_CONFIG_REASON -- kept a
 #: literal here rather than imported, same reason as USAGE_LIMIT_REASON above.
@@ -39,7 +41,7 @@ MODEL_REFUSAL_REASON = "model_refusal"
 #: account, its settings, or the prompt text, not of the session.
 NO_RETRY_REASONS = frozenset({
     USAGE_LIMIT_REASON, CAPABILITY_UNMET_REASON, AUTH_FAILURE_REASON, ENGINE_CONFIG_REASON,
-    MODEL_REFUSAL_REASON,
+    MODEL_REFUSAL_REASON, MODEL_UNSUPPORTED_REASON,
 })
 
 

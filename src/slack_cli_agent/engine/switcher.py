@@ -17,7 +17,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
+from ..session.manager import AUTH_FAILURE_REASON, MODEL_UNSUPPORTED_REASON, USAGE_LIMIT_REASON
 from ..storage.atomic_file import file_lock, try_file_lock, write_text_atomic
 from .base import usage_limit_notice
 
@@ -30,6 +30,7 @@ class EngineSwitcher:
     AUTH_PROBE_INTERVAL_SEC = 3600.0
     USAGE_LIMIT = USAGE_LIMIT_REASON
     AUTH_FAILURE = AUTH_FAILURE_REASON
+    MODEL_UNSUPPORTED = MODEL_UNSUPPORTED_REASON
 
     def __init__(self, state_path: Path,
                probe_interval_sec: float = DEFAULT_PROBE_INTERVAL_SEC,
@@ -115,7 +116,7 @@ class EngineSwitcher:
             return False
         interval = (
             self._auth_probe_interval_sec
-            if state.get("reason") == self.AUTH_FAILURE
+            if state.get("reason") in (self.AUTH_FAILURE, self.MODEL_UNSUPPORTED)
             else self._probe_interval_sec
         )
         last_probe_at = float(state.get("last_probe_at", 0))
@@ -147,9 +148,11 @@ class EngineSwitcher:
         """
         state = self.load()
         detail = (state.get("detail") or "").strip()
-        if state.get("reason") != self.AUTH_FAILURE:
+        reason = state.get("reason")
+        if reason not in (self.AUTH_FAILURE, self.MODEL_UNSUPPORTED):
             return usage_limit_notice(detail)
-        body = "실행기 로그인이 풀려 지금은 답할 수 없어요."
+        body = ("설정된 모델을 이 계정에서 쓸 수 없어 지금은 답할 수 없어요."
+                if reason == self.MODEL_UNSUPPORTED else "실행기 로그인이 풀려 지금은 답할 수 없어요.")
         if detail:
             body += f"\n\n> {detail}"
         return body

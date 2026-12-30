@@ -845,6 +845,8 @@ class FallbackEngine(Engine):
         auth_failure = self.primary.detect_auth_failure(response)
         if auth_failure is not None:
             return self._hand_over(request, response, EngineSwitcher.AUTH_FAILURE, auth_failure)
+        if (unsupported := getattr(self.primary, "detect_model_unsupported", lambda _: None)(response)) is not None:
+            return self._hand_over(request, response, EngineSwitcher.MODEL_UNSUPPORTED, unsupported)
         return response
 
     def _hand_over(self, request: EngineRequest, response: EngineResponse, reason: str, detail: str) -> EngineResponse:
