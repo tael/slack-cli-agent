@@ -174,6 +174,7 @@ def test_grep_tool_on_state_dir_is_denied_unless_glob_skips_secrets() -> None:
 
 @pytest.mark.parametrize("glob", [
     "{logs,watch-out}/**", "logs/**", "*.{log,jsonl}", "*.log *.jsonl", "!tmp/** logs/**",
+    "{agents/*.{sh,py},logs/**/*.{sh,py},tmp/**}", "*.{log,jsonl},*.{sh,py}",
 ])
 def test_grep_glob_that_selects_no_secret_passes(glob: str) -> None:
     assert _tool("Grep", path=_STATE, pattern="x", glob=glob) is None
@@ -182,6 +183,7 @@ def test_grep_glob_that_selects_no_secret_passes(glob: str) -> None:
 @pytest.mark.parametrize("glob", [
     "!{logs,tmp}/**", "!credentials.json", "**", "**/*.json", "{logs/**,*.json}", "*.log,cred*", "CREDENTIALS.*",
     "[c]redentials.json", "/credentials.json", ".slack*",
+    "{logs/*.{sh,py},cred*}", "*.{log,jsonl},cred*", "{logs/*.{sh,py},*.{log,json}}",
 ])
 def test_grep_glob_that_can_reach_a_secret_is_denied(glob: str) -> None:
     assert _tool("Grep", path=_STATE, pattern="x", glob=glob) is not None

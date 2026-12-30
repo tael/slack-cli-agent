@@ -78,6 +78,20 @@ def test_number_without_the_mark_is_looked_up() -> None:
     assert "PR #857 : MERGED" in note and "이슈 #794 : CLOSED" in note
 
 
+def test_every_number_of_a_joined_list_is_looked_up() -> None:
+    gh = _Gh()
+    github_status_note("o/r 이슈 11·12·13 종결, PR #21·22 머지", TrustLevel.OWNER, gh)
+
+    assert {call[2] for call in gh.calls} == {"11", "12", "13", "21", "22"}
+
+
+def test_a_joined_value_that_is_not_a_number_ends_the_list() -> None:
+    gh = _Gh()
+    github_status_note("o/r PR 12·3.15 판, 이슈 13·4건, pid 18928·18959", TrustLevel.OWNER, gh)
+
+    assert {call[2] for call in gh.calls} == {"12", "13"}
+
+
 def test_a_count_of_issues_is_not_a_number() -> None:
     gh = _Gh()
 
