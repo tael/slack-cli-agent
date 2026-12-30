@@ -129,3 +129,73 @@ def test_every_tracked_hook_is_executable_and_free_of_beads() -> None:
         text = hook.read_text(encoding="utf-8")
         assert "BEADS" not in text, hook.name
         assert "bd hooks" not in text, hook.name
+
+
+# Every gate waits until the other four have started, so gates run one after
+# another never see each other and fail.
+BARRIER_CHECKS = """#!/usr/bin/env bash
+[ "$1" = literals ] && exit 0
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+: >"started-$1"
+for _ in $(seq 100); do
+  [ "$(ls started-* | wc -l)" -eq 5 ] && exit 0
+  sleep 0.05
+done
+exit 1
+"""
+
+CACHE_CHECKS = """#!/usr/bin/env bash
+[ "$1" = type ] && printf '%s' "${MYPY_CACHE_DIR:-}" >"$CACHE_RECORD"
+exit 0
+"""
+
+TWO_FAILURES_CHECKS = """#!/usr/bin/env bash
+case "$1" in
+  type | policy) echo "found by $1"; exit 1 ;;
+  comments) echo "tool missing"; exit 69 ;;
+esac
+"""
+
+
+def _stage_checks(repo: Path, checks: str) -> None:
+    (repo / "tools" / "checks.sh").write_text(checks, encoding="utf-8")
+    _write(repo, "changed")
+    _git(repo, "add", "-A")
+
+
+@pytest.mark.slow
+def test_the_gates_run_side_by_side(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _stage_checks(repo, BARRIER_CHECKS)
+    done = _commit(repo)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.slow
+def test_the_type_gate_reuses_the_cache_of_the_committing_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repo(tmp_path)
+    record = tmp_path / "cache-dir"
+    monkeypatch.setenv("CACHE_RECORD", str(record))
+    monkeypatch.delenv("MYPY_CACHE_DIR", raising=False)
+    _stage_checks(repo, CACHE_CHECKS)
+    done = _commit(repo)
+    assert done.returncode == 0, done.stderr
+    assert Path(record.read_text(encoding="utf-8")) == repo.resolve() / ".mypy_cache"
+
+
+@pytest.mark.slow
+def test_one_attempt_reports_every_failing_gate(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _stage_checks(repo, TWO_FAILURES_CHECKS)
+    done = _commit(repo)
+    assert done.returncode != 0
+    shown = done.stdout + done.stderr
+    assert "found by type" in shown
+    assert "found by policy" in shown
+    assert "mypy 오류가 있어" in shown
+    assert "정책 검사" in shown
+    # A missing tool is not a violation, so the violation message stays out.
+    assert "tool missing" in shown
+    assert "한글이나 규약 위반" not in shown

@@ -66,7 +66,7 @@
 | ID | 규칙 | 지키는 방법 | 장치 | 상태 |
 | --- | --- | --- | --- | --- |
 | CI-1 | 정책 검사는 `checks.sh policy`로 직접 실행한다. | 변경 후 `checks.sh policy`를 실행해 `kst`, `atomic`, `complexity`, `module`, 신규 래칫 검사를 통과시킨다. | `checks.sh policy` (`kst`, `atomic`, `complexity`, `module`, 신규 래칫) | 신규 |
-| CI-2 | `pre-commit`은 stage된 내용만 검사한다. | `.beads/hooks/pre-commit`이 `git checkout-index` 로 index 를 임시 디렉터리에 내보내 `tools/checks.sh` 검사를 돌리는 구조를 유지한다. stage 된 파일이 없으면 내보내지 않는다. | `.beads/hooks/pre-commit` export, `tests/unit/test_precommit_staged_export.py` | 적용 |
+| CI-2 | `pre-commit`은 stage된 내용만 검사한다. | `.beads/hooks/pre-commit`이 `git checkout-index` 로 index 를 임시 디렉터리에 내보내 `tools/checks.sh` 검사를 돌리는 구조를 유지한다. stage 된 파일이 없으면 내보내지 않는다. 검사는 동시에 돌고, mypy 는 커밋하는 트리의 `.mypy_cache` 를 쓴다. | `.beads/hooks/pre-commit` export, `tests/unit/test_precommit_staged_export.py` | 적용 |
 | CI-3 | 필수 체크는 집계 잡 1개로 통합해 관리한다. | 필수 CI 검사를 추가·변경할 때 `tests.yml`의 `required` 잡에 반영한다. | `tests.yml` `required` 잡, branch protection 변경 | 신규 |
 | CI-4 | 커밋 메시지에 attribution 줄을 넣지 않는다. | 커밋 메시지 작성 시 attribution 줄을 제외한다. | `.beads/hooks/commit-msg`, `tools/check_commit_msg.py`, `tools/checks.sh`, `tests/unit/test_commit_msg_hook.py` | 기존 |
 | CI-5 | 공개 저장소에 비공개 문자열을 포함하지 않는다. | 커밋 전 비공개 문자열이 포함되지 않았는지 `pre-commit`으로 확인한다. | `pre-commit` `blockedLiteralsFile` | 신규 |
