@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 from dataclasses import fields, replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 from pipeline_builders import (
+    FakeAuditLog,
     FakeLateAddendum,
     FakePublisher,
     FakeResponseArchive,
@@ -618,3 +620,20 @@ class TestRouterShadowRecord:
         assert rec["ok"] is True
         assert rec["route_error"] == "RuntimeError: 라우터 고장"
         assert "route_workflow_id" not in rec
+
+
+class _FullDiskAuditLog(FakeAuditLog):
+    def record_request(self, **fields: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_a_posted_answer_stands_when_the_request_row_cannot_be_written():
+    publisher = FakePublisher()
+    pipeline, _ = build_pipeline(
+        responses=[ok_response("최종 답변")], publisher=publisher, audit=_FullDiskAuditLog(),
+    )
+
+    outcome = pipeline.handle(make_ctx())
+
+    assert outcome.ok
+    assert len(publisher.posted) == 1

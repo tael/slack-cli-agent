@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import threading
 import time
@@ -17,6 +18,7 @@ from pipeline_support import let_delegate, swap
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.core.ack_claims import RequestClaim
 from slack_cli_agent.core.intake_ack import NEUTRAL_ACK, NEUTRAL_WORK_ACK, IntakeAck, ack_record_path, clean_ack
 
 ACK = "오늘 서울 기준으로 날씨를 확인해볼게요"
@@ -76,7 +78,23 @@ def _decided(ack: IntakeAck) -> Callable[[], bool]:
     return lambda: ack._posted is not None
 
 
+class _FullDiskClaim:
+    """A claim directory on a full disk: nothing is there to read and nothing can be created."""
+
+    def read(self) -> dict[str, Any]:
+        return {}
+
+    def claim(self, owner: str) -> bool:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
 class TestIntakeAck:
+    def test_a_claim_that_cannot_be_written_does_not_fail_the_request(self, tmp_path: Path) -> None:
+        claims = cast(RequestClaim, _FullDiskClaim())
+        with _ack(tmp_path / "t.jsonl", Poster(), after=5.0, claims=claims) as ack:
+            pass
+        assert not ack.outcome.posted
+
     def test_posts_once_if_answer_not_finished_after_t_seconds(self, tmp_path: Path) -> None:
         transcript, poster = tmp_path / "t.jsonl", Poster()
         with _ack(transcript, poster) as ack:
