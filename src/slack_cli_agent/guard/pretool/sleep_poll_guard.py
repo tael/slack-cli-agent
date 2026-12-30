@@ -63,8 +63,11 @@ NAME = "sleep_poll_guard"
 #: One rule id for every CI wait, whichever pattern matched.
 CI_WAIT = "ci_wait"
 
-SHELL_WAIT_LOOP = re.compile(r"\b(while|until)\b[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
-SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
+SHELL_WAIT_LOOP = re.compile(r"\b(?:while|until)\b[^\n]*?(?:;|\n)\s*do\b")
+SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(?:;|\n)\s*do\b")
+#: ``do`` and ``done`` where a command starts, not as a file name or an argument.
+LOOP_EDGE = re.compile(r"(?:;|\n|&)\s*(do|done)(?![.\w/-])")
+BODY_SLEEP = re.compile(r"\bsleep\s+\d")
 PY_SLEEP = re.compile(r"\b(time\.)?sleep\s*\(")
 PY_WHILE = re.compile(r"(^|[\s;:])while\b", re.MULTILINE)
 PY_RANGE = re.compile(r"\bfor\s+\w+\s+in\s+range\(\s*(?:\d+\s*,\s*)?(\d+)")
@@ -351,16 +354,28 @@ def is_long_counted_wait(command: str) -> bool:
     return any(wait > LONG_SLEEP_SECONDS for wait in waits)
 
 
+def _sleeps_in_body(command: str, start: int) -> bool:
+    """Whether the shell loop whose body starts at ``start`` sleeps before its own ``done``."""
+    depth = 1
+    end = len(command)
+    for edge in LOOP_EDGE.finditer(command, start):
+        depth += 1 if edge.group(1) == "do" else -1
+        if depth == 0:
+            end = edge.start()
+            break
+    return BODY_SLEEP.search(command, start, end) is not None
+
+
 def is_sleep_poll(command: str) -> bool:
     if is_long_counted_wait(command):
         return True
     if DETACHED.search(command):
         return False
     command = _run_text(command)
-    if SHELL_WAIT_LOOP.search(command):
+    if any(_sleeps_in_body(command, match.end()) for match in SHELL_WAIT_LOOP.finditer(command)):
         return True
     for match in SHELL_SEQ_LOOP.finditer(command):
-        if int(match.group(1)) >= POLL_MIN_ITER:
+        if int(match.group(1)) >= POLL_MIN_ITER and _sleeps_in_body(command, match.end()):
             return True
     if not PY_SLEEP.search(command):
         return False

@@ -68,3 +68,14 @@ def test_own_pid_files_skipped_when_not_a_restart_watch(tmp_path: Path) -> None:
 
 def test_prompt_points_at_the_section() -> None:
     assert "'프로세스 조회' 절" in watch_check_prompt("재기동 확인")
+
+
+def test_pr_and_issue_numbers_are_not_pids() -> None:
+    seen: list[list[str]] = []
+
+    def ps(pids: list[str]) -> dict[str, str]:
+        seen.append(pids)
+        return {}
+
+    process_snapshot_note("PR 1174 머지, PR #1195 반영, 이슈 #1186 종결, 이전 pid 9176 종료", ps)
+    assert seen == [["9176"]]

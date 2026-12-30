@@ -12,7 +12,9 @@ turn:
   `<`, or an interpreter whose inline code or heredoc names it.
 
 A path matches by file name and by `$SCA_STATE_DIR/<name>` after symlinks are
-resolved. Writes, `ls`, `stat` and `test -f` pass. String-built paths and
+resolved. Writes, `ls`, `stat`, `test -f` and `rg --files` pass. A search over
+the state dir passes only when its globs select files and none of them can
+select a credential file; an excluding glob alone does not narrow it. String-built paths and
 scripts that open the file themselves are not seen here. Never fails the tool
 call -- every path here ends in exit 0.
 """
@@ -66,11 +68,31 @@ _RECURSIVE_FLAGS = {"grep": "rR", "egrep": "rR", "fgrep": "rR", "cp": "rRa", "sc
 _GLOB_CHARS = frozenset("*?[")
 _INTERPRETERS = re.compile(r"^(?:python[\d.]*|node|perl|ruby|php|lua|sh|bash|zsh|dash|ksh|eval)$")
 
+#: rg options that take the next word, so a ``-g`` after them is their value.
+_RG_TAKES_VALUE = re.compile(r"-\w*[efrABCmMjtTdE]|--(?!files$|hidden$|no-)[\w-]+")
+_GLOB_SEPARATOR = re.compile(r"[\s,]+(?![^{}]*\})")
+_BRACES = re.compile(r"\{([^{}]*)\}")
+
 REASON = (
     MARKER + " 봇 자격 파일(credentials.json, .slack_*_token, .github_mcp_auth, .claude_oauth_token)과 "
     "/proc/<pid>/environ 은 읽지 않는다. 토큰은 값을 보지 않고도 쓸 수 있으니 이 값을 읽으려 하지 말고, "
     "봇 명령과 스킬 스크립트가 실행 안에서만 읽게 둔다. 존재 확인은 `ls`·`stat` 으로 한다"
 )
+SEARCH_HINT = (
+    ". 상태 디렉터리 전체와 그 안의 *.json 에는 자격 파일이 들어 있다. 찾는 파일이 있는 하위 디렉터리만 검색한다. "
+    "Grep 은 path 를 $SCA_STATE_DIR/logs 처럼 좁히거나 glob 을 {logs,watch-out,responses}/** 로 쓰고, "
+    "Bash 는 rg 패턴 $SCA_STATE_DIR/logs $SCA_STATE_DIR/watch-out 로 쓴다. 빼는 글롭(!이름)만으로는 통과하지 않는다. "
+    "PR·이슈 상태는 이 디렉터리에 없으니 검색하지 않는다"
+)
+INTERPRETER_HINT = (
+    ". 슬랙 스레드 답글은 slack-read 스킬의 thread 명령으로 읽는다. "
+    "파일에 쓸 본문에 이 이름이 들어 있을 뿐이면 heredoc 대신 Write 로 저장한 뒤 실행한다"
+)
+_HINTS = {
+    "credential_dir_search": SEARCH_HINT,
+    "credential_read_command": SEARCH_HINT,
+    "credential_interpreter_read": INTERPRETER_HINT,
+}
 
 
 def _state_dir(env: Mapping[str, str]) -> str:
@@ -105,6 +127,47 @@ def _covers_state_dir(text: str, state_dir: str) -> bool:
     return state_dir == real or state_dir.startswith(real.rstrip("/") + "/")
 
 
+def _expand_braces(pattern: str) -> list[str]:
+    match = _BRACES.search(pattern)
+    if match is None:
+        return [pattern]
+    head, tail = pattern[:match.start()], pattern[match.end():]
+    return [p for part in match.group(1).split(",") for p in _expand_braces(head + part + tail)]
+
+
+def _glob_selects(pattern: str, path: str) -> bool:
+    """Whether a selecting glob can match ``path``, given relative to the search root. True when unsure."""
+    if any(c in pattern for c in "\\[]{}") or pattern.endswith("/"):
+        return True
+    target = path if "/" in pattern else os.path.basename(path)
+    regex = re.escape(pattern.lstrip("/")).replace(r"\*\*/", "(?:.*/)?").replace(r"\*", ".*").replace(r"\?", ".")
+    return re.fullmatch(regex, target, re.IGNORECASE) is not None
+
+
+def _globs_reach_secret(globs: list[str], root: str, state_dir: str) -> bool:
+    """Whether a search of ``root`` narrowed by ``globs`` can still read a credential file."""
+    selecting = [p for g in globs if not g.startswith("!") for p in _expand_braces(g)]
+    if not selecting:
+        return True
+    real = os.path.realpath(os.path.expanduser(_expand_state_var(root, state_dir)))
+    secrets = [os.path.relpath(os.path.join(state_dir, n), real) for n in SECRET_NAMES]
+    return any(_glob_selects(p, s) for p in selecting for s in secrets)
+
+
+def _rg_globs(args: list[str]) -> list[str]:
+    globs = []
+    for i, arg in enumerate(args):
+        if i and _RG_TAKES_VALUE.fullmatch(args[i - 1]):
+            continue
+        name, equals, value = arg.partition("=")
+        if arg in ("-g", "--glob", "--iglob"):
+            globs.extend(args[i + 1:i + 2])
+        elif equals and name in ("--glob", "--iglob"):
+            globs.append(value)
+    # rg reads a glob with a slash from its own directory, not from the searched one.
+    return ["*" if "/" in g and not g.startswith("!") else g for g in globs]
+
+
 def _secret_path(text: str, state_dir: str) -> bool:
     if _NAME_RE.search(text) or _ENVIRON_RE.search(text):
         return True
@@ -129,10 +192,8 @@ def _tool_rule(tool_name: str, tool_input: dict[str, object], state_dir: str) ->
     path = tool_input.get("path")
     if tool_name == "Grep" and isinstance(path, str) and _covers_state_dir(path, state_dir):
         pattern = tool_input.get("glob")
-        names_secret = not isinstance(pattern, str) or any(
-            fnmatch.fnmatchcase(n, os.path.basename(pattern)) for n in SECRET_NAMES
-        )
-        if names_secret:
+        globs = [g for g in _GLOB_SEPARATOR.split(pattern) if g] if isinstance(pattern, str) else []
+        if _globs_reach_secret(globs, path, state_dir):
             return "credential_dir_search"
     return None
 
@@ -187,10 +248,18 @@ def _segment_rule(segment: str, state_dir: str) -> str | None:
         base = token.rsplit("/", 1)[-1]
         if base not in _READ_CMDS:
             continue
+        if base == "rg" and tokens[i + 1:i + 2] == ["--files"]:
+            continue  # Lists names; opens nothing.
         operands = _file_args(base, tokens[i + 1:])
         if any(_secret_path(a, state_dir) for a in operands):
             return "credential_read_command"
-        if _is_recursive(base, tokens[i + 1:]) and any(_covers_state_dir(a, state_dir) for a in operands if a != "-"):
+        if not _is_recursive(base, tokens[i + 1:]):
+            continue
+        globs = _rg_globs(tokens[i + 1:]) if base == "rg" else []
+        if any(
+            _covers_state_dir(a, state_dir) and _globs_reach_secret(globs, a, state_dir)
+            for a in operands if a != "-"
+        ):
             return "credential_dir_search"
     return None
 
@@ -214,7 +283,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         rule = _bash_rule(str(call.tool_input.get("command") or ""), state_dir)
     else:
         return None
-    return hookkit.GuardResult(deny=REASON, rule_id=rule) if rule else None
+    return hookkit.GuardResult(deny=REASON + _HINTS.get(rule, ""), rule_id=rule) if rule else None
 
 
 def main(argv: list[str]) -> int:

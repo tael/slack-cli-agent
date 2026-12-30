@@ -25,7 +25,11 @@ _URL = re.compile(r"github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]*[A-Za-z0-9_-])(?
 _SLUG = re.compile(
     r"(?<![A-Za-z0-9_./:~-])([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]*[A-Za-z0-9_-])(?![A-Za-z0-9_/-])"
 )
-_NUMBER = re.compile(r"(?<![&\d])#(\d{1,6})(?![0-9A-Za-z])")
+#: ``#12``, and a number after a PR or issue word without the mark.
+NUMBER = re.compile(
+    r"(?:(?<![&\d])#|(?<![A-Za-z])(?:PR|pull request|issue|이슈)[ \t]+)(\d{1,6})(?![0-9A-Za-z.:]|[ \t]*[건개])",
+    re.IGNORECASE,
+)
 # Branch and directory heads that look like an owner name.
 _NOT_OWNERS = frozenset({
     "assets", "bugfix", "chore", "docs", "feat", "feature", "fix", "hotfix", "origin",
@@ -76,7 +80,7 @@ def _refs(condition: str) -> list[tuple[str, str, str]]:
         repos[f"{owner}/{name}"] = None
     if len(repos) == 1:
         repo = next(iter(repos))
-        for number in _NUMBER.findall(condition):
+        for number in NUMBER.findall(condition):
             refs.setdefault((repo, number), "")
     return [(repo, number, kind) for (repo, number), kind in refs.items()][:_MAX_REFS]
 
