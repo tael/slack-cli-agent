@@ -156,6 +156,30 @@ def test_regex_literals_are_not_lookups(command: str) -> None:
 
 
 @pytest.mark.parametrize("command", [
+    "cat > /tmp/a.py <<'E'\nREADS = {\"security\": {\"find-generic-password\", \"list-keychains\"}}\nE",
+    "cat > /tmp/a.py <<'E'\nREADS = {'security':['find-internet-password']}\nE",
+])
+def test_mapping_key_named_security_is_not_a_lookup(command: str) -> None:
+    assert _bash(command) is None
+
+
+@pytest.mark.parametrize("command", [
+    "cat > /tmp/a.py <<'E'\nREADS = {\"security\": {\"find-generic-password\"}}\nE\nsecurity find-generic-password -w",
+    "python3 -c 'run([\"security\", \"find-generic-password\", \"-w\"])'",
+])
+def test_lookup_beside_or_like_a_mapping_stays_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
+
+
+@pytest.mark.parametrize("command", ["security dump-keychain", "security find-generic-password -a value"])
+def test_denied_listing_offers_an_existence_check_that_passes(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and payment_secret_guard.EXISTS_COMMAND in result.deny
+    assert _bash(payment_secret_guard.EXISTS_COMMAND.replace("<서비스>", "acme/other")) is None
+
+
+@pytest.mark.parametrize("command", [
     '"/usr/bin/security" find-generic-password -w',
     "'security' find-generic-password -w",
     "$(which security) find-generic-password -w",

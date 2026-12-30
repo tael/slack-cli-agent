@@ -52,13 +52,20 @@ _LINUX_KEYRING = re.compile(
     r"|-m\s+keyring\s+(?:\S+\s+)*?get\b"
 )
 _REGEX_SPACE = re.compile(r"(?:\\{1,2}s|\[[^\]\n]*\])[+*?]?")
+# A mapping key ("security": {"find-...). As a shell word the colon makes it another command name.
+_MAPPING_KEY = re.compile(r"""["']:[ \t]*[\[{(]?[ \t]*["']""")
+
+#: Tells whether a named item exists without printing it.
+EXISTS_COMMAND = "security find-generic-password -s <서비스> >/dev/null 2>&1 && echo 있음"
+_LISTING_RULES = frozenset({"keychain_dump", "keychain_unnamed_lookup"})
 
 
 def _is_find_lookup(match: re.Match[str]) -> bool:
-    # Only a regex literal (security\s+find-..., security[ \t]+find-...) is text, not a lookup.
+    # Only a regex literal (security\s+find-..., security[ \t]+find-...) or a mapping key is text, not a lookup.
     # Quotes, parens and backticks around "security" still run the command.
     # Anything else between the words, including escapes or brackets in arguments, is a real call.
-    return _REGEX_SPACE.fullmatch(match.group(1)) is None
+    between = match.group(1)
+    return _REGEX_SPACE.fullmatch(between) is None and _MAPPING_KEY.fullmatch(between) is None
 # The quoted form is an argv list element: ['security', ..., '-s', name].
 _SERVICE_FLAG = re.compile(r"""(?:^|\s)(?:-s|--service)\b|(['"])(?:-s|--service)\1""")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
@@ -84,6 +91,13 @@ def reason_pin(config: Config) -> str:
         MARKER + " 결제 비밀번호 키체인 항목은 조회·노출하지 않는다. 결제 명령이 실행 안에서만 읽는다. "
         f"PIN 은 {_command_hint(config)} 으로 넣고, 다른 비밀번호는 `type --secret-keychain <프로필>/<서비스>` 로 "
         "입력하며, 키체인에 없으면 `slack-cli-agent secure-input` 으로 소유자에게 받아 저장한다"
+    )
+
+
+def reason_listing(config: Config) -> str:
+    return (
+        reason_pin(config) + f". 항목이 있는지는 이름을 정해 `{EXISTS_COMMAND}` 으로 확인한다. "
+        "이름 후보가 여러 개면 반복문으로 확인하고, 항목 목록은 조회하지 않는다"
     )
 
 
@@ -194,7 +208,8 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return hookkit.GuardResult(deny=reason_keypad(config), rule_id=rule)
     rule = _pin_rule(command, config)
     if rule is not None:
-        return hookkit.GuardResult(deny=reason_pin(config), rule_id=rule)
+        deny = reason_listing(config) if rule in _LISTING_RULES else reason_pin(config)
+        return hookkit.GuardResult(deny=deny, rule_id=rule)
     return None
 
 
