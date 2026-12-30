@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,51 @@ class TestAgentCapReached:
     def test_without_a_transcript_the_delegate_reason_stays(self) -> None:
         result = _verdict("Grep")
         assert result is not None and "맞는 작업자에게" in result.deny
+
+
+class TestAWriteBegunBeforeTheTimeCap:
+    CAP = agent_cap.DEEP_CAPS.elapsed_sec
+
+    def _check(self, tmp_path: Path, tool: str, began_at: float, *, tools: str = "Bash,Write,Edit",
+               later_result_at: float | None = None) -> hookkit.GuardResult | None:
+        now = datetime.now(UTC)
+        start = now - timedelta(seconds=self.CAP + 5)
+
+        def at(sec: float) -> str:
+            return (start + timedelta(seconds=sec)).isoformat()
+
+        def result(use_id: str, sec: float) -> dict[str, Any]:
+            block = {"type": "tool_result", "tool_use_id": use_id, "content": "ok"}
+            return {"type": "user", "timestamp": at(sec), "message": {"role": "user", "content": [block]}}
+
+        call = {"type": "tool_use", "id": "w1", "name": tool, "input": {}}
+        rows = [
+            {"type": "user", "timestamp": at(0), "message": {"role": "user", "content": "고쳐줘"}},
+            result("t0", began_at),
+            {"type": "assistant", "timestamp": at(self.CAP + 4), "message": {"id": "m1", "content": [call]}},
+        ]
+        if later_result_at is not None:
+            rows.append(result("t9", later_result_at))
+        path = tmp_path / "s.jsonl"
+        path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        data = {"tool_name": tool, "tool_input": {}, "transcript_path": str(path), "tool_use_id": "w1"}
+        return guard.check(hookkit.Call(data, {**DELEGATING, "SCA_MAIN_DIRECT": tools}))
+
+    @pytest.mark.parametrize("tool", ["Write", "Edit"])
+    def test_a_file_write_begun_in_time_is_saved(self, tmp_path: Path, tool: str) -> None:
+        assert self._check(tmp_path, tool, self.CAP - 60) is None
+
+    def test_a_result_after_the_call_does_not_move_its_beginning(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, "Write", self.CAP - 60, later_result_at=self.CAP + 4) is None
+
+    def test_a_write_begun_past_the_cap_is_denied(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, "Write", self.CAP + 1) is not None
+
+    def test_a_command_begun_in_time_is_still_denied(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, "Bash", self.CAP - 60) is not None
+
+    def test_a_tool_the_turn_does_not_hold_is_still_denied(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, "Write", self.CAP - 60, tools="Bash") is not None
 
 
 class TestImageReadNamesTheDelegation:
