@@ -531,6 +531,9 @@ class CodexEngine(Engine):
                 return UsageLimit(detail=line.strip(), source="hint")
         return None
 
+    #: File under the engine home listing the models this login can use; preflight reads it.
+    MODELS_CACHE_FILE: ClassVar[str] = "models_cache.json"
+
     #: CLI wording for a model the account cannot use.
     MODEL_UNSUPPORTED_HINTS: ClassVar[tuple[str, ...]] = (
         "model is not supported when using codex",

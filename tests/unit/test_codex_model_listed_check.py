@@ -1,15 +1,20 @@
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
+from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.preflight.check import CheckResult, PreflightContext
 from slack_cli_agent.preflight.model_checks import CodexModelListedCheck
 
 
 def _run(model: str, home: Path) -> CheckResult:
-    spec = SimpleNamespace(type="codex", model=model, model_fallbacks=(), home_dir=home)
-    profile: Any = SimpleNamespace(primary_engine=spec, fallback_engine=None)
+    profile = Profile.from_dict({
+        "name": "example",
+        "primary_engine": {"type": "codex", "binary": str(home / "codex"), "model": model,
+                           "home_dir": str(home)},
+        "owner_user_id": "U1",
+        "troubleshoot_channel": "C1",
+        "state_dir": str(home / "state"),
+    })
     return CodexModelListedCheck().run(PreflightContext(profile=profile))
 
 
