@@ -374,3 +374,23 @@ class TestSleepPollGuard:
     def test_the_alternatives_named_in_the_loop_reason_pass(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
+
+    @pytest.mark.parametrize("command", [
+        "sleep 26; xcrun simctl io booted screenshot a.png; sleep 14; xcrun simctl io booted screenshot b.png",
+        "sleep 29; sleep 29; tail -4 out.txt; pgrep -f measure.py",
+    ])
+    def test_sleeps_that_add_up_to_a_long_wait_in_one_command_are_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        assert "긴 대기 차단" in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+    @pytest.mark.parametrize("command", [
+        "sleep 12; xcrun simctl io booted screenshot a.png; sleep 10; xcrun simctl io booted screenshot b.png",
+        "open_app; sleep 9; tap; sleep 9; tap; sleep 9; tap; sleep 9; shot",
+        "(sleep 26; shot a.png; sleep 14; shot b.png) > o 2>&1 & git status",
+        "cat > cap.sh <<'E'\nsleep 26; shot a.png; sleep 14; shot b.png\nE\nnohup bash cap.sh > o 2>&1 &",
+        "git commit -m 'sleep 26; shot; sleep 14; shot'",
+    ])
+    def test_short_or_detached_sleeps_in_one_command_pass(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None

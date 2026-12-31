@@ -28,6 +28,8 @@ Behaviour
   whole wait. A shorter sleep is left alone, and so is a short counted loop
   (fewer than POLL_MIN_ITER iterations and within the total above), which is
   a retry with backoff.
+- Deny a command whose sleeps of COUNTED_SLEEP_SECONDS or more add up to more
+  than LONG_SLEEP_SECONDS: ``sleep 26; step; sleep 14`` is the same wait.
 - Deny a foreground sleep of COUNTED_SLEEP_SECONDS or more once the caller's
   sleeps in this request would add up to more than SPLIT_WAIT_SECONDS: short
   sleeps spread over calls are the same wait. A worker is judged by its own
@@ -176,10 +178,13 @@ REASON = (
 
 LONG_SLEEP_REASON = (
     "[긴 대기 차단] 턴 안에서 sleep 으로 다른 작업이 끝나기를 기다리지 않는다. "
+    "한 명령에 여러 sleep 을 나눠 적어도 합계만큼 기다리므로 같은 대기다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘고, Bash 2분 제한을 넘으면 그 시간만 버려진다. " + NO_SHORTER_SLEEP +
     "sleep 을 빼고 지금 상태를 한 번만 조회해 답에 쓰고, 턴을 끝내면서 답 마지막 줄에 "
     "[[WATCH: 무엇이 어떻게 되면 확인할지]] 를 써서 감시로 넘긴다. 날짜를 지정하려면 "
-    "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
+    "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 정해진 시각마다 화면을 캡처해야 하면 메인은 "
+    "요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)에 대기와 캡처를 함께 넣고 다른 일을 한다. "
+    "도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
 SPLIT_WAIT_REASON = (
@@ -378,6 +383,8 @@ def is_long_sleep(command: str) -> bool:
     for match in SHELL_SLEEP.finditer(command):
         if float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= LONG_SLEEP_SECONDS:
             return True
+    if counted_sleep({"command": command}) > LONG_SLEEP_SECONDS:
+        return True
     if any(float(n) >= LONG_SLEEP_SECONDS * 1000 for n in JS_SLEEP.findall(command)):
         return True
     return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(JS_SLEEP.sub("", command)))
