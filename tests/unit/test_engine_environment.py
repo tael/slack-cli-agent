@@ -588,6 +588,41 @@ class TestBotCliOnPath:
         assert self._build(ClaudeEnvironmentPolicy, tmp_path)["PATH"] == "/nowhere"
 
 
+@pytest.mark.parametrize("cls", [ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy])
+class TestHomeToolsOnPath:
+    """rustup installs cargo under the user's home, which the launchd PATH leaves out."""
+
+    @staticmethod
+    def _install(folder: Path) -> Path:
+        folder.mkdir(parents=True)
+        tool = folder / "cargo"
+        tool.write_text("")
+        tool.chmod(0o755)
+        return tool
+
+    def test_cargo_resolves_when_rustup_is_installed(self, cls, tmp_path):
+        tool = self._install(tmp_path / "home" / ".cargo" / "bin")
+        policy = cls(profile_name="봇A", home_dir=tmp_path / "bot-home" if cls.HOME_ENV_VAR else None)
+        env = policy.build({"PATH": "/nowhere", "HOME": str(tmp_path / "home")})
+        assert shutil.which("cargo", path=env["PATH"]) == str(tool)
+
+    def test_a_tool_already_on_path_keeps_priority(self, cls, tmp_path):
+        self._install(tmp_path / "home" / ".cargo" / "bin")
+        first = self._install(tmp_path / "system")
+        env = cls(profile_name="봇A").build({"PATH": str(first.parent), "HOME": str(tmp_path / "home")})
+        assert shutil.which("cargo", path=env["PATH"]) == str(first)
+
+    @pytest.mark.parametrize("home", ["", "home"])
+    def test_path_is_untouched_without_the_folder(self, cls, home, tmp_path):
+        source = {"PATH": "/nowhere", "HOME": str(tmp_path / home) if home else ""}
+        assert cls(profile_name="봇A").build(source)["PATH"] == "/nowhere"
+
+    def test_folder_is_not_added_twice(self, cls, tmp_path):
+        folder = self._install(tmp_path / "home" / ".cargo" / "bin").parent
+        source = {"PATH": f"{folder}:/nowhere", "HOME": str(tmp_path / "home")}
+        assert cls(profile_name="봇A").build(source)["PATH"] == source["PATH"]
+
+
 class TestPruneBotTmp:
     def _age(self, path, days, now):
         t = now - days * 86400
