@@ -31,11 +31,6 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "install_guard"
 
-#: A hardcoded /tmp would put one bot's markers in a directory every bot shares.
-MARK_DIR = Path(
-    os.environ.get("INSTALL_GUARD_MARK_DIR")
-    or Path(tempfile.gettempdir()) / "slack-cli-agent-installcheck"
-)
 RESULT_DIR = Path(
     os.environ.get("INSTALL_GUARD_RESULT_DIR", str(Path.home() / ".cache" / "installed-check"))
 )
@@ -66,6 +61,16 @@ EXEMPT_PATTERNS = [
 ]
 
 
+def mark_dir() -> Path:
+    """Where installed-check marks go. A hardcoded /tmp would put one bot's marks in
+    a directory every bot shares. TMPDIR is read first because gettempdir() raises
+    on a full disk, and a guard that raises is skipped."""
+    given = os.environ.get("INSTALL_GUARD_MARK_DIR")
+    if given:
+        return Path(given)
+    return Path(os.environ.get("TMPDIR") or tempfile.gettempdir()) / "slack-cli-agent-installcheck"
+
+
 def _effective_text(cmd: str, depth: int = 0) -> str:
     """The commands *cmd* really runs, without heredoc bodies and quoted
     arguments that hold spaces (``grep "pip install" f`` is a search). Strings
@@ -85,7 +90,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     cmd = call.tool_input.get("command") or ""
     session = re.sub(r"[^A-Za-z0-9_-]", "_", str(call.data.get("session_id") or "nosession"))
-    sess_dir = MARK_DIR / session
+    sess_dir = mark_dir() / session
 
     # A string like "echo installed-check" must not leave a mark here.
     checked_now = re.match(r"\s*(\S*/)?installed-check\s+([^|;&>]+)", cmd)

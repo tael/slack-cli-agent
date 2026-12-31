@@ -18,7 +18,9 @@ Behaviour
   until CI finishes, so the reason points to ``gh pr merge --auto`` instead.
 - Deny a foreground ``sleep`` of CI_SLEEP_SECONDS or more whose next step
   queries CI (``gh pr checks``, ``gh run list|view``): repeated under the
-  single-sleep limit, it is the same wait as ``--watch``.
+  single-sleep limit, it is the same wait as ``--watch``. When everything after
+  the sleep only reads, the sleep is set to 0 and the command runs instead: a
+  denial would lose the steps around it.
 - A denied wait that queries CI gets the CI reason whichever rule caught it,
   so the next attempt is not another form of the same wait.
 - Deny a foreground single ``sleep N`` (or Python ``time.sleep(N)``) of
@@ -52,10 +54,12 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.pretool.worker_wait_cap import worker_transcript
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.command_writes import bash_writes
     from slack_cli_agent.guard.pretool.worker_wait_cap import worker_transcript
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -138,12 +142,21 @@ CI_QUERY_NEXT = re.compile(
 )
 BACKGROUND_SUBSHELL = re.compile(r"\([^()]*\)[^;&|\n]*&(?!&)")
 PY_LONG_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
+#: A JavaScript sleep helper takes milliseconds; Python awaits ``asyncio.sleep``.
+JS_SLEEP = re.compile(r"\bawait\s+sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
+#: Steps that may follow a dropped sleep: they only read.
+READ_HEADS = frozenset({
+    "cat", "cd", "cut", "date", "df", "echo", "grep", "head", "jq", "ls", "lsof", "tail", "wc",
+})
+GH_READS = frozenset({("pr", "checks"), ("pr", "view"), ("run", "list"), ("run", "view")})
+GIT_READS = frozenset({"log", "rev-parse", "status"})
 
 #: Each command named here passes this guard; the unit tests run them through it.
 WAIT_ALTERNATIVES = (
     "직접 띄운 설치·빌드(npm ci 등)는 & 와 pgrep 루프로 기다리지 않고 포그라운드로 이어서 실행한다"
     "(npm ci && npm test). 그동안 다른 명령을 함께 돌리려면 같은 셸에서 "
     "npm ci > 로그 2>&1 & p=$!; 다른 명령; wait $p && npm test 로 쓴다. "
+    "내가 띄운 서버의 기동은 curl -s --retry 20 --retry-connrefused --retry-delay 1 <URL> 로 확인한다. "
     "화면에 데이터가 나오기를 기다릴 때는 browser 스킬의 wait --text, wait --selector 를 한 번 부른다. "
     "파일이나 서버 데이터는 지금 상태를 한 번만 조회하고 다른 일을 먼저 한다. "
     "턴보다 오래 걸리면 메인은 요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)에 대기와 다음 단계를 함께 넣고 "
@@ -187,6 +200,13 @@ CI_WATCH_REASON = (
     "도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
+CI_SLEEP_DROPPED = (
+    "[CI 대기 생략] CI 조회 앞의 sleep 을 0초로 바꿔 바로 실행했다. 체크가 아직 끝나지 않았거나 없다고 나오면 "
+    "이번 턴에 다시 조회하지 않는다. 필수 검사가 있는 저장소는 gh pr merge <번호> --auto 로 자동 머지를 걸고, "
+    "남은 확인은 답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "하위 에이전트는 체크 상태와 남은 단계를 반환에 적고 끝낸다."
+)
+
 REPLY_WAIT_REASON = (
     f"[답 대기 차단] 턴 안에서 다른 봇의 답을 {REPLY_WAIT_SECONDS}초 넘게 기다리지 않는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. "
@@ -226,6 +246,40 @@ def is_ci_sleep(command: str) -> bool:
         and CI_QUERY_NEXT.match(command, match.end())
         for match in SHELL_SLEEP.finditer(command)
     )
+
+
+def _only_reads(command: str) -> bool:
+    if re.search(r"[`<]|\$\(", command) or bash_writes(command):
+        return False
+    for segment in hookkit.split_segments(command):
+        head, *args = hookkit.words(segment) or [""]
+        if head == "gh":
+            args = args[2:] if args[:1] in (["-R"], ["--repo"]) else args
+            if tuple(args[:2]) not in GH_READS:
+                return False
+        elif head == "git":
+            args = args[2:] if args[:1] == ["-C"] else args
+            if not args or args[0] not in GIT_READS:
+                return False
+        elif head not in READ_HEADS:
+            return False
+    return True
+
+
+def without_ci_sleep(command: str) -> str | None:
+    """``command`` with its sleep before a CI query set to 0, or None when the
+    steps after the sleep may write or another wait remains."""
+    if "<<" in command or DETACHED.search(command):
+        return None
+    for match in SHELL_SLEEP.finditer(command):
+        if not CI_QUERY_NEXT.match(command, match.end()):
+            continue
+        rest = command[match.end():]
+        if SHELL_BACKGROUND.search(rest) or not _only_reads(rest):
+            return None
+        changed = command[:match.start(1)] + "0" + rest
+        return None if counted_sleep({"command": changed}) or is_long_sleep(changed) else changed
+    return None
 
 
 def queries_ci(command: str) -> bool:
@@ -311,7 +365,9 @@ def is_long_sleep(command: str) -> bool:
     for match in SHELL_SLEEP.finditer(command):
         if float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= LONG_SLEEP_SECONDS:
             return True
-    return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(command))
+    if any(float(n) >= LONG_SLEEP_SECONDS * 1000 for n in JS_SLEEP.findall(command)):
+        return True
+    return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(JS_SLEEP.sub("", command)))
 
 
 def iterations(spec: str) -> int:
@@ -424,6 +480,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     command = str(tool_input.get("command", ""))
     if is_ci_watch(command) or is_ci_sleep(command):
+        changed = None if is_ci_watch(command) or is_sleep_poll(command) else without_ci_sleep(command)
+        if changed is not None:
+            return hookkit.GuardResult(
+                updated_input={**tool_input, "command": changed}, context=CI_SLEEP_DROPPED, rule_id="ci_sleep_dropped",
+            )
         return hookkit.GuardResult(deny=CI_WATCH_REASON, rule_id=CI_WAIT)
     if is_sleep_poll(command):
         if queries_ci(command):
