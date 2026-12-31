@@ -296,6 +296,17 @@ class TestSleepPollGuard:
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecisionReason"].startswith(sleep_poll_guard.REASON)
 
+    @pytest.mark.parametrize("command", [
+        "sleep 55; date; cat job.out",
+        "for i in 1 2 3 4; do [ -s job.out ] && break; sleep 25; done; date",
+    ])
+    def test_a_denied_wait_says_not_to_retry_with_a_shorter_sleep(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert sleep_poll_guard.NO_SHORTER_SLEEP in reason
+        assert str(sleep_poll_guard.LONG_SLEEP_SECONDS) not in reason
+
     def test_ci_reason_covers_repos_without_required_checks_and_subagents(self) -> None:
         assert "필수 검사가 없는" in sleep_poll_guard.CI_WATCH_REASON
         assert "하위 에이전트" in sleep_poll_guard.CI_WATCH_REASON

@@ -164,15 +164,20 @@ WAIT_ALTERNATIVES = (
     "하위 에이전트는 현재 상태와 남은 단계를 반환에 적고 끝낸다."
 )
 
+#: Without this the next call is often the same command with a sleep just under the limit.
+NO_SHORTER_SLEEP = (
+    "sleep 을 짧게 줄이거나 반복문을 sleep 한 번으로 바꿔 다시 부르지 않는다. 그것도 같은 대기다. "
+)
+
 REASON = (
     "[대기 루프 차단] 턴 안에서 sleep 루프로 다른 작업이 끝나기를 기다리는 명령은 막는다. "
-    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. " + WAIT_ALTERNATIVES
+    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. " + NO_SHORTER_SLEEP + WAIT_ALTERNATIVES
 )
 
 LONG_SLEEP_REASON = (
-    "[긴 대기 차단] 턴 안에서 sleep 30 이상으로 다른 작업이 끝나기를 기다리지 않는다. "
-    "기다리는 동안 요청 처리 시간이 그대로 늘고, Bash 2분 제한을 넘으면 그 시간만 버려진다. "
-    "지금 상태를 한 번만 조회해 답에 쓰고, 턴을 끝내면서 답 마지막 줄에 "
+    "[긴 대기 차단] 턴 안에서 sleep 으로 다른 작업이 끝나기를 기다리지 않는다. "
+    "기다리는 동안 요청 처리 시간이 그대로 늘고, Bash 2분 제한을 넘으면 그 시간만 버려진다. " + NO_SHORTER_SLEEP +
+    "sleep 을 빼고 지금 상태를 한 번만 조회해 답에 쓰고, 턴을 끝내면서 답 마지막 줄에 "
     "[[WATCH: 무엇이 어떻게 되면 확인할지]] 를 써서 감시로 넘긴다. 날짜를 지정하려면 "
     "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
