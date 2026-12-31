@@ -69,7 +69,8 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # (guard/posttool/steering).
                     {"type": "command", "command": _hook_command(steering.HOOK_SCRIPT)},
                     # Tells the main a cap is reached before it writes a call
-                    # that would be refused (guard/posttool/cap_notice).
+                    # that would be refused, and a worker that the main is out
+                    # of time (guard/posttool/cap_notice).
                     {"type": "command", "command": _hook_command(cap_notice.HOOK_SCRIPT)},
                     # Closes the cooldown of a tool or host that answered
                     # (guard/posttool/circuit_record).

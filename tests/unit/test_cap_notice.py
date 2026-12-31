@@ -16,8 +16,10 @@ from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV
 from slack_cli_agent.guard.posttool import cap_notice
 from slack_cli_agent.guard.pretool import agent_cap
+from slack_cli_agent.guard.pretool.turn_budget import BG_DISABLED_ENV
 
 DELEGATING = {AGENT_DELEGATION_ENV: "1"}
+WAITED_ON = {**DELEGATING, BG_DISABLED_ENV: "1"}
 ELAPSED = agent_cap.DEEP_CAPS.elapsed_sec
 
 
@@ -61,21 +63,43 @@ def test_the_last_fraction_of_a_second_still_gets_the_notice(tmp_path: Path) -> 
     assert "1초 남" in cap_notice.context_for(_data(tmp_path, ELAPSED - 0.5), DELEGATING)
 
 
-def test_a_workers_result_shortly_before_the_cap_gets_nothing(tmp_path: Path) -> None:
+def test_a_workers_result_shortly_before_the_cap_says_how_long_its_caller_can_wait(tmp_path: Path) -> None:
     data = {**_data(tmp_path, ELAPSED - 40), "agent_id": "a1"}
+    text = cap_notice.context_for(data, WAITED_ON)
+
+    assert re.search(r"(39|40)초 남", text)
+    assert "반환" in text and "[[CONTINUE]]" not in text
+
+
+def test_a_workers_result_past_the_cap_says_to_return_now(tmp_path: Path) -> None:
+    data = {**_data(tmp_path, ELAPSED + 8), "agent_id": "a1"}
+    text = cap_notice.context_for(data, WAITED_ON)
+
+    assert f"상한 {ELAPSED}초" in text
+    assert "바로 반환" in text and "[[CONTINUE]]" not in text
+
+
+def test_a_workers_result_well_before_the_cap_gets_nothing(tmp_path: Path) -> None:
+    data = {**_data(tmp_path, 10), "agent_id": "a1"}
+
+    assert cap_notice.context_for(data, WAITED_ON) == ""
+
+
+def test_a_worker_nobody_waits_for_gets_nothing(tmp_path: Path) -> None:
+    data = {**_data(tmp_path, ELAPSED + 8), "agent_id": "a1"}
 
     assert cap_notice.context_for(data, DELEGATING) == ""
+
+
+def test_the_mains_token_cap_does_not_stop_its_worker(tmp_path: Path) -> None:
+    data = {**_data(tmp_path, 10, agent_cap.DEEP_CAPS.main_tokens + 1), "agent_id": "a1"}
+
+    assert cap_notice.context_for(data, WAITED_ON) == ""
 
 
 @pytest.mark.parametrize("env", [{},{**DELEGATING, "SCA_VERIFY_NESTED": "1"}])
 def test_a_turn_the_main_guard_does_not_cap_gets_nothing(tmp_path: Path, env: dict[str, str]) -> None:
     assert cap_notice.context_for(_data(tmp_path, ELAPSED + 8), env) == ""
-
-
-def test_a_workers_own_result_gets_nothing(tmp_path: Path) -> None:
-    data = {**_data(tmp_path, ELAPSED + 8), "agent_id": "a1"}
-
-    assert cap_notice.context_for(data, DELEGATING) == ""
 
 
 @pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure"])
