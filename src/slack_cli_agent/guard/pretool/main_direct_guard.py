@@ -6,8 +6,9 @@ image attached to the current request and, on a single-loop turn
 (guard/main_direct), the tools the turn's workers hold. A worker's own calls
 (hook input carries agent_id) and the nested verifier session
 are skipped. Past the time cap, a file write the model began before it is
-still saved. The main cannot simply be given ``--tools Agent``: Claude Code
-then refuses to start workers with zero tools.
+still saved, and a background launch begun before it still starts. The main
+cannot simply be given ``--tools Agent``: Claude Code then refuses to start
+workers with zero tools.
 
 Never fails the tool call -- every path ends in exit 0.
 """
@@ -26,11 +27,13 @@ try:
     from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.pretool import agent_cap
+    from slack_cli_agent.reliability.watchresult import is_background_launch
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, main_direct
     from slack_cli_agent.guard.delegation import AGENT_DELEGATION_ENV, AGENT_TOOLS, delegation_from_env
     from slack_cli_agent.guard.pretool import agent_cap
+    from slack_cli_agent.reliability.watchresult import is_background_launch
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "main_direct_guard"
@@ -130,6 +133,13 @@ def allows(env: Mapping[str, Any], name: str) -> bool:
     return bool(tools) and held
 
 
+def _returns_at_once(call: hookkit.Call) -> bool:
+    """A file write, or a launch of the background block: neither holds the turn."""
+    if call.tool_name in SAVING_TOOLS:
+        return True
+    return call.tool_name == "Bash" and is_background_launch(str(call.tool_input.get("command") or ""))
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     env = call.env
     if not delegation_from_env(dict(env)) or any(env.get(name) for name in NESTED_ENVS):
@@ -142,9 +152,9 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     capped = agent_cap.reached(call)
     if capped is not None:
         cap, detail, in_reserve, _ = capped
-        # Refusing a file written in time would only make the next turn write it again.
-        saves = cap == agent_cap.ELAPSED_CAP and call.tool_name in SAVING_TOOLS
-        if saves and allows(env, call.tool_name) and agent_cap.begun_in_time(call):
+        # Refusing what was written in time would only make the next turn write it again.
+        quick = cap == agent_cap.ELAPSED_CAP and _returns_at_once(call)
+        if quick and allows(env, call.tool_name) and agent_cap.begun_in_time(call):
             return None
         reason = (DIRECT_CAPPED_REASON if single_loop else CAPPED_REASON).format(cap=cap, detail=detail)
         if not in_reserve:

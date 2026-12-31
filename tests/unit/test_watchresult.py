@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import textwrap
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from slack_cli_agent.reliability.watchresult import (
     WatchOutcome,
     WatchResultReader,
     background_command,
+    is_background_launch,
 )
 
 
@@ -523,3 +526,35 @@ class TestHiddenFilesNotCountedAsUnfamiliar:
         with caplog.at_level(logging.WARNING):
             WatchResultReader(slot).cleanup(older_than_sec=60)
         assert "결과 파일이 아닌 것" in caplog.text
+
+
+class TestIsBackgroundLaunch:
+    BLOCK = background_command("sleep 300\nscripts/check | tail -5", "r1", "/s/watch-out")
+
+    @pytest.mark.parametrize("tail", [
+        "", "sleep 5; cat /s/watch-out/r1.out", 'sleep 2\ncat "/s/watch-out/r1.out"', "cat /s/watch-out/r1.out",
+    ])
+    def test_the_block_with_a_short_look_at_its_result(self, tail: str) -> None:
+        assert is_background_launch(self.BLOCK + tail)
+
+    def test_the_block_the_prompt_note_shows(self) -> None:
+        note = resources.files("slack_cli_agent") / "assets/prompts/watch_background_note.md"
+        block = note.read_text(encoding="utf-8").split("\n\n")[1]
+        shown = textwrap.dedent(block).replace("<<WATCH_OUT_DIR>>", "/s/watch-out").replace("<<WATCH_RUN_ID>>", "r1")
+        assert is_background_launch(shown)
+
+    @pytest.mark.parametrize("command", [
+        "uv run pytest -q",
+        "uv run pytest -q\n" + BLOCK,
+        BLOCK + "uv run pytest -q",
+        BLOCK + "wait",
+        BLOCK + "sleep 60; cat /s/watch-out/r1.out",
+        BLOCK + "cat /s/watch-out/other.out",
+        BLOCK + "cat /s/watch-out/r1.out; uv run pytest -q",
+        BLOCK.rstrip().removesuffix("&"),
+        BLOCK.rstrip() + "& uv run pytest -q",
+        BLOCK.replace("sleep 300", "echo a\nSCA_CMD_EOF\nuv run pytest -q"),
+        BLOCK.replace("/s/watch-out", "/s/$(uv run pytest -q)"),
+    ])
+    def test_anything_that_could_hold_the_turn_is_not(self, command: str) -> None:
+        assert not is_background_launch(command)
