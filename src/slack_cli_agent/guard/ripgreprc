@@ -8,3 +8,9 @@
 --glob=!**/venv/**
 --glob=!**/.venv/**
 --glob=!**/.tox/**
+# Generated trees with nothing to read: git objects, Xcode indexes and
+# intermediates, cargo intermediates. The Glob tool sorts by time, so it walks
+# on one thread and runs into its 20 second limit when a root holds many.
+--glob=!**/.git/objects/**
+--glob=!**/*.noindex/**
+--glob=!**/target/**/{debug,release}/{deps,incremental}/**
