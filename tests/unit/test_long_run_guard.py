@@ -74,6 +74,8 @@ UI_SCRIPT = (
 @pytest.mark.parametrize("command", [
     f"cd ~/ui && xcodegen -q && {UI_TEST} > test.log 2>&1; echo $?; tail -5 test.log",
     "timeout 280 xcodebuild -scheme ui test-without-building | tail -5",
+    "xcodebuild -scheme ui -quiet test",
+    "xcodebuild -scheme ui -allowProvisioningUpdates test",
     "for u in A B; do LANG=C xcodebuild -scheme ui -destination id=$u test; done",
 ])
 def test_a_foreground_ui_test_is_denied(command: str) -> None:
@@ -100,6 +102,7 @@ def test_a_ui_test_inside_a_script_the_command_runs_is_denied(tmp_path: Path, co
 @pytest.mark.parametrize("command", [
     "xcodebuild -project ui.xcodeproj -scheme ui build",
     "xcodebuild -scheme test build",
+    "xcodebuild -target test -configuration test -quiet build",
     "pkill -f 'xcodebuild test -project ui.xcodeproj'; pgrep -fl 'expo start|xcodebuild test'",
     "git commit -m 'xcodebuild test 를 뺀다'",
     f"nohup sh -c '{UI_TEST}' > out 2>&1 &",
