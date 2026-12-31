@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -27,6 +28,7 @@ from slack_cli_agent.core.fast_ack_wiring import skip_short_requests
 from slack_cli_agent.core.pipeline_ack import AckTarget
 from slack_cli_agent.core.spawn import InlineTaskSpawner
 from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.engine.environment import TMP_MAX_AGE_SEC, prune_bot_tmp
 
 TS = "1700000001.000100"
 NOW = 1700000003.0
@@ -101,6 +103,22 @@ class _Client:
     def conversations_history(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("history", kwargs))
         return {"messages": self.history}
+
+
+def test_the_daily_tmp_prune_keeps_the_directory_the_call_is_started_in(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, HaikuResult("ok", "내일 일정을 열어 알려 드릴게요."))
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    old = time.time() - TMP_MAX_AGE_SEC - 60
+    os.utime(workdir, (old, old))
+
+    def environment() -> dict[str, str]:
+        assert prune_bot_tmp(tmp_path)
+        return {"PATH": "/bin"}
+
+    rig.service._environment = environment
+    rig.run()
+    assert rig.result == "posted" and workdir.is_dir()
 
 
 class TestCommand:

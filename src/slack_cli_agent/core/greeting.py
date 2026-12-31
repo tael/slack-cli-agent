@@ -13,6 +13,7 @@ from typing import Any
 from ..engine.base import EngineResponse, Usage
 from ..engine.claude import _USAGE_KEY_MAP, _actual_model
 from ..engine.claude_result import result_event
+from ..engine.environment import keep_tmp_dir
 from ..prompt.sections import is_silent
 from .markers import strip_control_tags
 from .oneshot_claude import OneShotClaude, OneShotResult, claude_executable
@@ -144,7 +145,7 @@ class GreetingCall:
 
     def _spec(self) -> CallSpec:
         persona = self.persona.read_text(encoding="utf-8")
-        self.workdir.mkdir(parents=True, exist_ok=True)
+        keep_tmp_dir(self.workdir)
         env = {**self.environment(), **CALL_ENV}
         call = OneShotClaude(
             "", model=self.profile.model, env=env, timeout_sec=self.profile.timeout_sec,
