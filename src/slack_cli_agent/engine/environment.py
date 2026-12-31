@@ -238,6 +238,20 @@ def _with_cli_on_path(env: dict[str, str], bin_dir: Path) -> None:
     env["PATH"] = os.pathsep.join(filter(None, (str(bin_dir), env.get("PATH"))))
 
 
+#: Folders under the user's home where installers put commands. A login shell's profile
+#: adds them to PATH; launchd and systemd start the bot without one.
+HOME_TOOL_DIRS = (".cargo/bin",)
+
+
+def _with_home_tools_on_path(env: dict[str, str], home: str) -> None:
+    """Appended, so a command already on PATH keeps its priority."""
+    if not home:
+        return
+    path = env.get("PATH", "").split(os.pathsep)
+    found = (str(Path(home) / name) for name in HOME_TOOL_DIRS if (Path(home) / name).is_dir())
+    env["PATH"] = os.pathsep.join([*path, *(folder for folder in found if folder not in path)])
+
+
 class EngineEnvironmentPolicy(ABC):
     """Contract for choosing env vars for one engine.
 
@@ -305,6 +319,8 @@ class EngineEnvironmentPolicy(ABC):
             env.setdefault("RIPGREP_CONFIG_PATH", str(RIPGREP_CONFIG_FILE))
         if (CURL_HOME_DIR / ".curlrc").is_file():
             env.setdefault("CURL_HOME", str(CURL_HOME_DIR))
+        # source_env's HOME: a policy may have pinned env["HOME"] to the bot's own home.
+        _with_home_tools_on_path(env, source_env.get("HOME", ""))
         if self.tmp_dir is not None:
             _with_cli_on_path(env, self.tmp_dir.parent / CLI_BIN_DIR_NAME)
         return env
