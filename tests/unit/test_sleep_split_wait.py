@@ -90,3 +90,9 @@ def test_the_call_itself_is_not_counted_twice(tmp_path: Path) -> None:
 
 def test_the_reason_tells_a_worker_to_return_and_the_main_to_watch() -> None:
     assert "반환" in sleep_poll_guard.SPLIT_WAIT_REASON and "[[WATCH" in sleep_poll_guard.SPLIT_WAIT_REASON
+
+
+def test_a_sleep_dropped_before_a_ci_query_is_not_charged(tmp_path: Path) -> None:
+    session = tmp_path / "s.jsonl"
+    _write(session, _rows(["sleep 25; gh pr checks 3", "sleep 28; gh run view 9"]))
+    assert _rule(session, POLL) == ""

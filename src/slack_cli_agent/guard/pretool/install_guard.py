@@ -63,12 +63,16 @@ EXEMPT_PATTERNS = [
 
 def mark_dir() -> Path:
     """Where installed-check marks go. A hardcoded /tmp would put one bot's marks in
-    a directory every bot shares. TMPDIR is read first because gettempdir() raises
-    on a full disk, and a guard that raises is skipped."""
+    a directory every bot shares. gettempdir() raises on a full disk, and a guard that
+    raises is skipped, so TMPDIR is read first and the user cache stands in for it."""
     given = os.environ.get("INSTALL_GUARD_MARK_DIR")
     if given:
         return Path(given)
-    return Path(os.environ.get("TMPDIR") or tempfile.gettempdir()) / "slack-cli-agent-installcheck"
+    try:
+        base = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    except OSError:
+        base = Path.home() / ".cache"
+    return base / "slack-cli-agent-installcheck"
 
 
 def _effective_text(cmd: str, depth: int = 0) -> str:
