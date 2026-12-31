@@ -61,6 +61,23 @@ def test_unreadable_thread_gives_no_files(tmp_path) -> None:
     assert files.before("C1", "1.0", "4.0") == ()
 
 
+def test_failed_download_leaves_only_that_file_out(tmp_path) -> None:
+    client = RepliesClient([
+        {"ts": "2.0", "user": "U2", "files": [_file("broken.txt")]},
+        {"ts": "3.0", "user": "U2", "files": [_file("digest.txt")]},
+    ])
+
+    def download(url: str, token: str) -> DownloadResult:
+        if url.endswith("broken.txt"):
+            raise OSError("connection reset")
+        return DownloadResult("text/plain", b"abc")
+
+    store = AttachmentStore(tmp_path / "attach", lambda: "token", download)
+    files = ThreadFiles(client, store, lambda m: False, max_pages=3)
+
+    assert [f["name"] for f in files.before("C1", "1.0", "4.0")] == ["digest.txt"]
+
+
 def test_turn_is_told_about_a_thread_file(tmp_path) -> None:
     path = tmp_path / "3.0" / "digest.txt"
     entry = {"name": "digest.txt", "mimetype": "text/plain", "local_path": str(path), "from_thread": True}
