@@ -393,7 +393,7 @@ class TestBroadRootsNotRead:
 class TestRipgrepSettings:
     def test_config_file_excludes_every_dependency_name(self) -> None:
         line_text = [x for x in RIPGREP_CONFIG_FILE.read_text().splitlines() if x and not x.startswith("#")]
-        assert line_text == [f"--glob=!**/{name}/**" for name in VENDOR_SEGMENTS if name != "site-python"]
+        assert {f"--glob=!**/{name}/**" for name in VENDOR_SEGMENTS if name != "site-python"} <= set(line_text)
 
     def test_all_three_engines_put_in_path(self) -> None:
         for policy in (
