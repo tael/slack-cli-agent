@@ -40,6 +40,7 @@ from ...slack.origin_alive import SlackOriginAliveChecker
 from ...slack.review_ports import (
     SlackPermalinks,
 )
+from ...slack.thread_files import ThreadFiles
 from ...slack.tool_post import SlackToolPostMerger
 from ...slack.transcribe import Transcriber
 from ...slack.upload_outbox import UploadOutbox
@@ -136,6 +137,10 @@ class PipelineWiring:
                     # Transcribed in the worker: on the intake path it would hold up the
                     # socket handler.
                     transcriber=Transcriber(),
+                    thread_files=ThreadFiles(
+                        app._client, app.attachments(), lambda msg: app.identity.is_self(msg),
+                        app._settings.history_max_pages,
+                    ).before,
                 ),
                 policy=deps.TurnPolicy(
                     greeting=greeting_call_for(app), chat=chat_call_for(app),

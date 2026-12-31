@@ -148,6 +148,7 @@ class RequestPipeline:
         self._now = seams.now
         self._monotonic = seams.monotonic
         self._transcriber = delivery.transcriber
+        self._thread_files = delivery.thread_files
         self._upload_outbox = delivery.upload_outbox
         self._people = PresentPeople(people.participants, seams.monotonic)
         self._flow = TurnFlow(core.engine, facts, plan, delivery.awaiting)
@@ -257,6 +258,15 @@ class RequestPipeline:
                 dirs.append(parent)
         return tuple(dirs)
 
+    def _with_thread_files(self, ctx: RequestContext) -> RequestContext:
+        """Adds files from earlier thread messages when this message brought none of its own."""
+        own = ctx.missed_files or any(not f.get("from_thread") for f in ctx.files)
+        if self._thread_files is None or own or ctx.thread_ts == ctx.ts:
+            return ctx
+        known = {f.get("local_path") for f in ctx.files}
+        found = self._thread_files(ctx.channel, ctx.thread_ts, ctx.ts)
+        return replace(ctx, files=ctx.files + tuple(f for f in found if f.get("local_path") not in known))
+
     def _progress_session(self, turn: _Turn) -> AbstractContextManager[None]:
         """The progress display for this request, or a pass-through when it has none."""
         if self._progress is None or turn.progress_log is None:
@@ -314,6 +324,7 @@ class RequestPipeline:
         start = self._now()
         mono_start = self._monotonic()
         stages = self._recorder.stage_marks(mono_start)
+        ctx = self._with_thread_files(ctx)
         # Transcribed after the processing mark is on, so progress stays visible while it runs.
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))

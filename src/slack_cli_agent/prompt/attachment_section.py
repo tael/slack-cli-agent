@@ -1,4 +1,4 @@
-"""The note that lists the files attached to this turn or to its thread's first message."""
+"""The note that lists the files attached to this turn or to earlier messages of its thread."""
 
 from __future__ import annotations
 
@@ -51,11 +51,11 @@ class AttachmentSection(PromptSection):
                 "그 경로를 열어 내용을 직접 보고 답한다. 열어 보지 않고 이름만으로 짐작하지 않는다."
             )
         if earlier:
-            lines += ["", "이 스레드 첫 글에 붙어 있던 파일이다."]
+            lines += ["", "이 스레드의 앞선 글에 붙어 있던 파일이다."]
             for f in earlier:
                 lines.append(f"- {f.get('name')} ({f.get('mimetype')}) : {f.get('local_path')}")
             lines.append(
-                "첫 글이나 앞선 답의 내용을 묻거나 바로잡으라는 말이면 이 파일을 먼저 열어 본다. "
+                "그 파일이나 앞선 글의 내용을 다루는 말이면 이 파일을 먼저 열어 본다. "
                 "열어 보기 전에 앞선 답이 틀렸다고 정정하지 않는다."
             )
         if ctx.missed_files:

@@ -72,6 +72,6 @@ class TestThreadRootAttachment:
         )
         text = AttachmentSection().render(ctx)
         assert "이 말에 파일이 붙어 있다." not in text
-        assert "이 스레드 첫 글에 붙어 있던 파일이다." in text
+        assert "이 스레드의 앞선 글에 붙어 있던 파일이다." in text
         assert "- s.jpg (image/jpeg) : /tmp/t/s.jpg" in text
         assert "열어 보기 전에 앞선 답이 틀렸다고 정정하지 않는다." in text

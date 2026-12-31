@@ -183,6 +183,25 @@ class AttachmentStore:
             )
         return tuple(found)
 
+    def earlier_files(self, message: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Files of an earlier message in the thread, downloaded unless already saved.
+
+        Audio is left out for the same reason as in thread_root_files."""
+        ts = str(message.get("ts") or "")
+        wanted = [
+            f for f in message.get("files") or ()
+            if not str(f.get("mimetype") or "").startswith("audio/")
+        ]
+        if not wanted:
+            return []
+        saved = [
+            dict(f) for f in self.thread_root_files({"ts": "", "thread_ts": ts})
+        ]
+        if len(saved) >= min(len(wanted), self._max_files):
+            return saved
+        files, _ = self.download({"ts": ts, "files": wanted})
+        return [{**f, "from_thread": True} for f in files]
+
     def cleanup(self, now: float | None = None) -> int:
         cut = (now if now is not None else time.time()) - self._keep_hours * 3600
         removed = 0
