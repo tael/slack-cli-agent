@@ -1,5 +1,5 @@
 """PreToolUse Bash guard: refuse a foreground command that gives itself more
-time than the whole request has.
+time than the whole request has, or that runs an Xcode UI or unit test.
 
 A main call that starts within the time cap runs to its end, however late
 that is, and every later call of the response waits for it. ``timeout N``
@@ -14,6 +14,9 @@ Behaviour
   written out and the runs are not started together with ``&``.
 - Ignore N below LONG_RUN_SECONDS: a loop of short checks carries a loose
   ``timeout`` and finishes long before the product.
+- Refuse a foreground ``xcodebuild test``: building, booting the device and
+  running the tests takes minutes and nothing in the command says so. A shell
+  script the command runs is read for one too.
 - The ``timeout`` argument of the Bash tool is not read: it is set generously
   on commands that end in seconds.
 
@@ -22,8 +25,10 @@ Never fails the tool call on its own error.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 try:
@@ -61,6 +66,71 @@ REASON = (
     "실제로는 짧게 끝나는 명령이면 timeout 을 예상 소요에 맞게 줄이고, 서로 독립인 실행은 동시에 돌려 다시 부른다."
 )
 
+DEVICE_TEST_ACTIONS = frozenset({"test", "test-without-building"})
+#: ``xcodebuild`` handed to the shell's background.
+DETACHED_XCODEBUILD = re.compile(r"\bxcodebuild\b[^\n;|&]*&(?!&)")
+#: Words that may stand before the command a segment runs.
+COMMAND_PREFIX = re.compile(r"\w+=.*|do|then|else|if|!|env|nice|time|command|exec|g?timeout|-.*|\d+[smhd]?", re.DOTALL)
+SHELLS = frozenset({"sh", "bash", "zsh", "source", "."})
+SCRIPT_READ_BYTES = 65_536
+
+DEVICE_TEST_REASON = (
+    "[긴 전경 실행 차단] xcodebuild test 는 빌드, 기기 준비, 시험을 합쳐 수 분이 걸려 명령 전체를 실행하지 않았다. "
+    "스크립트 안에 넣어 실행해도 같다. 전경에서 기다리면 같은 응답의 다른 호출도 함께 멈추고, "
+    "요청 처리 상한이 지난 뒤에는 결과를 받아도 도구를 더 쓸 수 없다. "
+    "요청에 붙은 백그라운드 명령 블록(watch-out 의 nohup)으로 돌리고 그동안 다른 일을 한다. "
+    "남은 확인은 답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "시험과 무관한 명령은 따로 떼어 다시 부른다."
+)
+
+
+def _command_words(words: Sequence[str]) -> list[str]:
+    start = 0
+    while start < len(words) and COMMAND_PREFIX.fullmatch(words[start]):
+        start += 1
+    return list(words[start:])
+
+
+def _runs_device_test(words: Sequence[str]) -> bool:
+    if not words or os.path.basename(words[0]) != "xcodebuild":
+        return False
+    return any(
+        word in DEVICE_TEST_ACTIONS and not words[index].startswith("-") for index, word in enumerate(words[1:])
+    )
+
+
+def _script_text(words: Sequence[str], cwd: str | None) -> str:
+    """The shell script ``words`` run, or "" when they run none that can be read."""
+    if not words:
+        return ""
+    if os.path.basename(words[0]) in SHELLS:
+        options = [word for word in words[1:] if word.startswith("-")]
+        operands = [word for word in words[1:] if not word.startswith("-")]
+        if not operands or any(re.fullmatch(r"-[a-z]*[nc][a-z]*", option) for option in options):
+            return ""
+        script = operands[0]
+    elif words[0].endswith(".sh"):
+        script = words[0]
+    else:
+        return ""
+    path = hookkit.resolve(script, cwd)
+    if path is None or not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read(SCRIPT_READ_BYTES)
+
+
+def is_device_test(command: str, cwd: str | None, read_scripts: bool = True) -> bool:
+    """Whether ``command``, or a shell script it runs, runs ``xcodebuild test`` in the foreground."""
+    text = DETACHED_XCODEBUILD.sub("", sleep_poll_guard.foreground_text(command.replace("\\\n", " ")))
+    for segment in hookkit.command_segments(text, cwd):
+        words = _command_words(segment.words)
+        if _runs_device_test(words):
+            return True
+        if read_scripts and is_device_test(_script_text(words, segment.cwd), None, read_scripts=False):
+            return True
+    return False
+
 
 def _iterations(items: str) -> int:
     if COUNTED_LIST.fullmatch(items):
@@ -93,7 +163,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if not delegation_from_env(dict(call.env)) or any(call.env.get(name) for name in agent_cap.NESTED_ENVS):
         return None
-    declared = declared_seconds(str(call.tool_input.get("command", "")))
+    command = str(call.tool_input.get("command", ""))
+    cwd = call.data.get("cwd")
+    if is_device_test(command, cwd if isinstance(cwd, str) else None):
+        return hookkit.GuardResult(deny=DEVICE_TEST_REASON, rule_id="device_test")
+    declared = declared_seconds(command)
     cap = agent_cap.DEEP_CAPS.elapsed_sec
     if declared <= cap:
         return None
