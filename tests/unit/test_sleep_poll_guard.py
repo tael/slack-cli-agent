@@ -394,3 +394,28 @@ class TestSleepPollGuard:
     def test_short_or_detached_sleeps_in_one_command_pass(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
+
+
+def _judge(command: str) -> hookkit.GuardResult | None:
+    return sleep_poll_guard.check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": command}}, {}))
+
+
+@pytest.mark.parametrize("command", [
+    "for i in 1 2 3 4; do curl --max-time 25 http://10.255.255.1/ ; grep -q DONE out.txt && break; done; cat out.txt",
+    "curl -m 40 http://192.0.2.1; cat out.txt",
+    "curl -s http://203.0.113.9/ --connect-timeout=20; ls; curl -s --max-time 20 https://198.51.100.7/",
+])
+def test_a_request_to_an_address_that_never_answers_is_a_sleep(command: str) -> None:
+    result = _judge(command)
+
+    assert result is not None and result.deny is not None
+    assert "응답하지 않는 주소" in result.deny
+
+
+@pytest.mark.parametrize("command", [
+    "curl -s --max-time 5 http://192.0.2.1/; echo $?",
+    "curl -s --max-time 60 http://10.0.0.5/health",
+    "nohup sh -c 'curl --max-time 90 http://10.255.255.1/' > out 2>&1 &",
+])
+def test_a_real_request_or_a_short_timeout_check_passes(command: str) -> None:
+    assert _judge(command) is None

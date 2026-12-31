@@ -37,6 +37,8 @@ Behaviour
 - Deny a foreground slack-read ``ask``/``wait`` whose ``--wait`` exceeds
   REPLY_WAIT_SECONDS: the sleep is inside the script, out of reach of the
   rules above.
+- A ``curl`` with a time limit to an address that never answers runs for the
+  whole limit, so every rule above reads it as a sleep of that length.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
   run by the command, so it is ignored, unless the same command also runs
   that file as a shell script in the foreground. So is a string literal in a heredoc
@@ -128,6 +130,11 @@ COUNTED_SLEEP_SECONDS = 10
 #: The most a caller may sleep in one request, over all its calls.
 SPLIT_WAIT_SECONDS = 60
 DETACHED_SLEEP = re.compile(r"\bsleep\s+[\d.]+[smhd]?\s*&(?!&)")
+#: ``curl`` to an address reserved to never answer; it only passes the time.
+UNANSWERED_CURL = re.compile(
+    r"\bcurl\b(?=[^\n;&|]*\s(?:--max-time|--connect-timeout|-m)[ =]*(\d+))"
+    r"(?=[^\n;&|]*\s[\"']?(?:https?://)?(?:10\.255\.255|192\.0\.2|198\.51\.100|203\.0\.113)\.\d)[^\n;&|]*"
+)
 #: The longest foreground wait for another bot's reply in slack-read.
 REPLY_WAIT_SECONDS = 90
 REPLY_SCRIPT = re.compile(r"\bslackread\b")
@@ -168,7 +175,8 @@ WAIT_ALTERNATIVES = (
 
 #: Without this the next call is often the same command with a sleep just under the limit.
 NO_SHORTER_SLEEP = (
-    "sleep 을 짧게 줄이거나 반복문을 sleep 한 번으로 바꿔 다시 부르지 않는다. 그것도 같은 대기다. "
+    "sleep 을 짧게 줄이거나 반복문을 sleep 한 번으로 바꿔 다시 부르지 않는다. "
+    "응답하지 않는 주소에 요청을 보내 시간을 보내지도 않는다. 모두 같은 대기다. "
 )
 
 REASON = (
@@ -362,7 +370,8 @@ def _written_then_run(command: str) -> list[bool]:
 
 def _run_text(command: str) -> str:
     """``command`` reduced to what it runs: heredocs only written to a file
-    dropped, string literals of Python heredocs emptied."""
+    dropped, string literals of Python heredocs emptied, a ``curl`` that only
+    waits turned into the ``sleep`` it stands for."""
     executed = iter(_written_then_run(command))
 
     def transform(head: Sequence[str], body: str) -> str:
@@ -373,7 +382,7 @@ def _run_text(command: str) -> str:
             return _blank_strings(body)
         return body
 
-    return hookkit.map_heredocs(command, transform)
+    return UNANSWERED_CURL.sub(r"sleep \1 ", hookkit.map_heredocs(command, transform))
 
 
 def is_long_sleep(command: str) -> bool:
