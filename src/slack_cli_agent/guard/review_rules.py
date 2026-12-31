@@ -545,8 +545,15 @@ BARRIER_STOP_GUIDANCE = (
 )
 
 _STATED = r"\s?(?:함|됨|했|됐|되었|하였)"
+#: What follows the word for closing when it only modifies a noun: a condition or
+#: time of closing, a named report or state.
+_CLOSING_AS_MODIFIER = (
+    r"\s?(?:여부|예정|조건|기준|대상|가능|불가|ETA"
+    r"|보고(?:에|와|과|\s?(?:대상|기록))"
+    r"|(?:상태|근거)(?:와|과|·|\s?\+|는?\s?확인\s?못))"
+)
 #: The turn claims the work is closed.
-DONE_CLAIM_RE = re.compile(rf"종결(?!\s?(?:여부|예정))|완료{_STATED}")
+DONE_CLAIM_RE = re.compile(rf"종결(?!{_CLOSING_AS_MODIFIER})|완료{_STATED}")
 #: The stated form only: inside a remaining-work list a bare noun is a step to do.
 DONE_STATED_RE = re.compile(rf"(?:종결|완료){_STATED}")
 PLAN_HEADING_RE = re.compile(r"^[\s#*>]*(?:남은|다음)\s?(?:순서|할 일|작업|계획|단계)[\s*:]*$")
