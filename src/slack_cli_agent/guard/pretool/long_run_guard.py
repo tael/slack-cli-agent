@@ -25,6 +25,7 @@ Never fails the tool call on its own error.
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import sys
@@ -67,6 +68,11 @@ REASON = (
 )
 
 DEVICE_TEST_ACTIONS = frozenset({"test", "test-without-building"})
+#: Options whose value is a name the project chose, which may be "test".
+XCODEBUILD_NAME_OPTIONS = frozenset({
+    "-configuration", "-derivedDataPath", "-project", "-resultBundlePath", "-scheme", "-target", "-testPlan",
+    "-toolchain", "-workspace",
+})
 #: ``xcodebuild`` handed to the shell's background.
 DETACHED_XCODEBUILD = re.compile(r"\bxcodebuild\b[^\n;|&]*&(?!&)")
 #: Words that may stand before the command a segment runs.
@@ -95,7 +101,8 @@ def _runs_device_test(words: Sequence[str]) -> bool:
     if not words or os.path.basename(words[0]) != "xcodebuild":
         return False
     return any(
-        word in DEVICE_TEST_ACTIONS and not words[index].startswith("-") for index, word in enumerate(words[1:])
+        word in DEVICE_TEST_ACTIONS and previous not in XCODEBUILD_NAME_OPTIONS
+        for previous, word in itertools.pairwise(words)
     )
 
 
