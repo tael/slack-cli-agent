@@ -76,10 +76,10 @@ def test_calls_that_did_not_hold_the_turn_are_not_counted(tmp_path: Path) -> Non
     assert _rule(session, POLL) == ""
 
 
-def test_one_command_with_several_sleeps_is_not_a_split_wait(tmp_path: Path) -> None:
+def test_one_command_with_several_sleeps_is_a_long_sleep_not_a_split_wait(tmp_path: Path) -> None:
     session = tmp_path / "s.jsonl"
     _write(session, _rows([]))
-    assert _rule(session, "sleep 25; a; sleep 25; b; sleep 25; c") == ""
+    assert _rule(session, "sleep 25; a; sleep 25; b; sleep 25; c") == "long_sleep"
 
 
 def test_the_call_itself_is_not_counted_twice(tmp_path: Path) -> None:
