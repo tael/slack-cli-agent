@@ -170,6 +170,9 @@ class ReplyDelivery:
     # socket handler thread it would hold up the intake mark and later events.
     # None carries a failure reason on the attachment instead.
     transcriber: TranscribeFn | None = None
+    # (channel, thread_ts, ts) -> files posted in the thread before ts. Called here
+    # because it reads Slack. None passes only the files the intake found.
+    thread_files: Callable[[str, str, str], tuple[Mapping[str, Any], ...]] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

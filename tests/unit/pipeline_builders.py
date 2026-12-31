@@ -287,6 +287,7 @@ def build_pipeline(
     default_workdir: Path | None = None,
     light_workdir: Path | None = None,
     transcriber: Any = None,
+    thread_files: Any = None,
     delegation_recorder: Any = None,
     request_timing: Any = None,
     post_corrector: Any = None,
@@ -355,6 +356,7 @@ def build_pipeline(
         extra_kwargs["light_workdir"] = light_workdir
     if transcriber is not None:
         extra_kwargs["transcriber"] = transcriber
+    extra_kwargs["thread_files"] = thread_files
     if delegation_recorder is not None:
         extra_kwargs["delegation_recorder"] = delegation_recorder
     if request_timing is not None:
