@@ -266,18 +266,24 @@ def reached(call: hookkit.Call) -> tuple[str, str, bool, bool] | None:
     return (*found, repeated)
 
 
-def time_left(call: hookkit.Call) -> tuple[int, int] | None:
-    """(seconds left, elapsed cap) when the main's request is in the last slice of its time cap."""
-    if call.data.get("agent_id") or any(call.env.get(name) for name in NESTED_ENVS):
-        return None
-    if not call.data.get("transcript_path"):
+def request_time_left(call: hookkit.Call) -> tuple[float, int] | None:
+    """(seconds left, negative once past; elapsed cap) of the main's request, also for its worker's call."""
+    if any(call.env.get(name) for name in NESTED_ENVS) or not call.data.get("transcript_path"):
         return None
     records = request_records(call.records())
     started = request_started(records)
     if started is None:
         return None
     cap = pick_caps(records).elapsed_sec
-    left = cap - (time.time() - started)
+    return cap - (time.time() - started), cap
+
+
+def time_left(call: hookkit.Call) -> tuple[int, int] | None:
+    """(seconds left, elapsed cap) when the main's request is in the last slice of its time cap."""
+    found = None if call.data.get("agent_id") else request_time_left(call)
+    if found is None:
+        return None
+    left, cap = found
     return (math.ceil(left), cap) if 0 <= left <= finish_reserve(cap) else None
 
 
