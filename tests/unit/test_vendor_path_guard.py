@@ -78,6 +78,26 @@ class TestBashCommand:
         assert bash_hit(f"grep -rn combine {tmp_path}/venv/lib") == "venv"
         assert bash_hit(f"ls -R {tmp_path}/node_modules") == "node_modules"
 
+    @pytest.mark.parametrize("flags", ["-Rc", "-cR", "-c -R", "-R -c"])
+    def test_a_clone_of_the_dependency_folder_passes_on_macos(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: str,
+    ) -> None:
+        monkeypatch.setattr("sys.platform", "darwin")
+        modules = tmp_path / "old" / "node_modules"
+        modules.mkdir(parents=True)
+        command = f"python3 patch.py && cp {flags} {modules} node_modules && npm test"
+        assert bash_hit(command, str(tmp_path)) is None
+        assert bash_hit(f"{command}; grep -rn x {modules}", str(tmp_path)) == "node_modules"
+
+    def test_a_copy_that_is_not_a_clone_is_caught(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        modules = tmp_path / "old" / "node_modules"
+        modules.mkdir(parents=True)
+        monkeypatch.setattr("sys.platform", "darwin")
+        assert bash_hit(f"cp -R {modules} node_modules", str(tmp_path)) == "node_modules"
+        assert bash_hit(f"tar -c {modules}", str(tmp_path)) == "node_modules"
+        monkeypatch.setattr("sys.platform", "linux")
+        assert bash_hit(f"cp -Rc {modules} node_modules", str(tmp_path)) == "node_modules"
+
     def test_passes_by_pointing_venv_folder_with_environment_variable(self, tmp_path: Path) -> None:
         _dependency_tree(tmp_path)
         env_dir = f"{tmp_path}/venv"
