@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..engine.environment import keep_tmp_dir
 from ..guard.claude_call import ONE_SHOT_JUDGE_ENV, sdk_process
 from .ack_claims import HAIKU_OWNER, AckClaims
 from .channel_kind import is_direct_message_channel
@@ -341,7 +342,7 @@ class FastAck:
             self._slots.release()
 
     def _call(self, ctx: RequestContext, target: AckTarget, fields: dict[str, Any]) -> str:
-        self._workdir.mkdir(parents=True, exist_ok=True)
+        keep_tmp_dir(self._workdir)
         origin = _slack_ts(ctx.ts)
         launched = self._clock()
         if origin is not None:

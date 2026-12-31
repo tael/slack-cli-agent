@@ -186,6 +186,18 @@ def prune_bot_tmp(tmp_dir: Path, *, now: float | None = None) -> bool:
         return False
 
 
+def keep_tmp_dir(path: Path) -> None:
+    """Makes path, or renews its mtime so that prune_bot_tmp keeps it.
+
+    A process whose working directory holds no files needs this before it
+    starts: a prune in another thread removes an old empty directory, and
+    claude exits when its working directory is gone."""
+    try:
+        os.utime(path)
+    except FileNotFoundError:
+        path.mkdir(parents=True, exist_ok=True)
+
+
 def _with_turn_id(
     env: dict[str, str],
     source_env: Mapping[str, str],

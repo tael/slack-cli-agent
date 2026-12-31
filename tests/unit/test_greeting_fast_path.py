@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ from slack_cli_agent.core.standby_call import (
     Standby,
 )
 from slack_cli_agent.engine.base import EngineResponse
+from slack_cli_agent.engine.environment import TMP_MAX_AGE_SEC, prune_bot_tmp
 from slack_cli_agent.session.awaiting import SqliteAwaitingStore
 
 GREETING = '{"type": "result", "is_error": false, "result": "%s", "usage": {"input_tokens": 1, "output_tokens": 1}}'
@@ -179,3 +182,21 @@ def test_nothing_waits_unless_the_worker_opened_it(call: GreetingCall) -> None:
     response = call("안녕?")
     assert response.ok and prewarm_audit_fields(response)["fast_path_prewarm_miss"] == MISS_NOT_OPEN
     assert call.standby._held is None
+
+
+def test_the_daily_tmp_prune_keeps_the_directory_a_process_is_started_in(call: GreetingCall, tmp_path: Path) -> None:
+    bot_tmp = tmp_path / "tmp"
+    call.workdir = bot_tmp / "greeting"
+    call.workdir.mkdir(parents=True)
+    old = time.time() - TMP_MAX_AGE_SEC - 60
+    os.utime(call.workdir, (old, old))
+
+    def environment() -> dict[str, str]:
+        prune_bot_tmp(bot_tmp)
+        return {"PATH": "/usr/bin:/bin"}
+
+    call.environment = environment
+    call.open()
+    waiting = _held_pid(call)
+    assert (bot_tmp / ".last-prune").exists() and call.workdir.is_dir()
+    assert call("안녕?").body == f"pid {waiting}"
