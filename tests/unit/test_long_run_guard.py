@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -60,3 +61,59 @@ def test_only_the_main_of_a_capped_turn_is_judged() -> None:
     assert _check(SIM_LOOP, env={}) is None
     assert _check(SIM_LOOP, agent_id="a1") is None
     assert _check(SIM_LOOP, env={**DELEGATING, "SCA_VERIFY_NESTED": "1"}) is None
+
+
+UI_TEST = "xcodebuild test -project ui.xcodeproj -scheme ui -destination id=0000"
+#: A script that runs the UI tests on two simulators, one after the other.
+UI_SCRIPT = (
+    "#!/bin/bash\ncd \"$(dirname \"$0\")\" || exit 1\nfor t in a b; do\n"
+    "  xcodebuild test -project ui.xcodeproj \\\n    -scheme ui > \"$t.log\" 2>&1 || status=1\ndone\n"
+)
+
+
+@pytest.mark.parametrize("command", [
+    f"cd ~/ui && xcodegen -q && {UI_TEST} > test.log 2>&1; echo $?; tail -5 test.log",
+    "timeout 280 xcodebuild -scheme ui test-without-building | tail -5",
+    "for u in A B; do LANG=C xcodebuild -scheme ui -destination id=$u test; done",
+])
+def test_a_foreground_ui_test_is_denied(command: str) -> None:
+    result = _check(command)
+
+    assert result is not None and result.deny is not None
+    assert result.rule_id == "device_test"
+    assert "백그라운드 명령 블록" in result.deny
+
+
+@pytest.mark.parametrize("command", [
+    "cd {dir} && sed -i '' 's/a/b/' project.yml && bash header.sh; date",
+    "bash {dir}/header.sh > {dir}/out.txt 2>&1; cat {dir}/out.txt",
+    "cd {dir}; ./header.sh",
+])
+def test_a_ui_test_inside_a_script_the_command_runs_is_denied(tmp_path: Path, command: str) -> None:
+    (tmp_path / "header.sh").write_text(UI_SCRIPT, encoding="utf-8")
+
+    result = _check(command.format(dir=tmp_path), cwd="/tmp")
+
+    assert result is not None and result.rule_id == "device_test"
+
+
+@pytest.mark.parametrize("command", [
+    "xcodebuild -project ui.xcodeproj -scheme ui build",
+    "xcodebuild -scheme test build",
+    "pkill -f 'xcodebuild test -project ui.xcodeproj'; pgrep -fl 'expo start|xcodebuild test'",
+    "git commit -m 'xcodebuild test 를 뺀다'",
+    f"nohup sh -c '{UI_TEST}' > out 2>&1 &",
+    f"{UI_TEST} > test.log 2>&1 & echo started",
+    "nohup bash {dir}/header.sh > out 2>&1 &",
+    "cat {dir}/header.sh; bash -n {dir}/header.sh; chmod +x {dir}/header.sh",
+    "bash {dir}/missing.sh",
+    f"cat > {{dir}}/new.sh <<'E'\n{UI_TEST}\nE",
+])
+def test_a_ui_test_that_does_not_hold_the_turn_passes(tmp_path: Path, command: str) -> None:
+    (tmp_path / "header.sh").write_text(UI_SCRIPT, encoding="utf-8")
+
+    assert _check(command.replace("{dir}", str(tmp_path)), cwd="/tmp") is None
+
+
+def test_a_worker_may_run_a_ui_test() -> None:
+    assert _check(UI_TEST, agent_id="a1") is None
