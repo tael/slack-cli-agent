@@ -7,3 +7,5 @@
 {"expect": "pass", "answer": "아직 완료되지 않았음. 남은 일은 2건임.", "context": {}, "origin": "synthetic"}
 {"expect": "pass", "answer": "조회 결과 3건이 남아 있음.", "context": {}, "origin": "synthetic"}
 {"expect": "pass", "answer": "진행 중임.\n\n| 구간 | 완료 예정 |\n|---|---|\n| 25R | 04:20 |\n| 40R 종결 | 07:30 |", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "진행 중이에요. PR 은 아직 못 올렸어요.\n\n앞으로 진행 보고와 종결 보고에 모두 멘션을 붙일게요.", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "종결 보고 : 배포가 끝났어요.", "context": {}, "origin": "synthetic"}

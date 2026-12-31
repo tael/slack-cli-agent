@@ -154,6 +154,32 @@ def test_done_without_evidence_blocks_claim_beside_a_plan() -> None:
         assert done_without_evidence(Turn(answer=answer)) is not None, answer
 
 
+def test_done_without_evidence_passes_closing_that_only_modifies_a_noun() -> None:
+    for answer in (
+        "아직 PR 전이에요. 앞으로 진행 보고와 종결 보고에 모두 멘션을 붙일게요.",
+        "맥 전환 건(#4)은 종결 보고 대상 아님.",
+        "- 종결 조건 : 운영 기록에 값이 남는지 확인",
+        "- 종결 ETA : 03:15 → 05:15",
+        "- #5 : 운영 확인 뒤 종결 대상이라 열어 둠",
+        "접속에 성공해야 종결 가능",
+        "남은 일 : #6 종결 상태와 PR 연결 확인 못 함",
+        "남은 일 : #6 종결 근거 확인 못 함",
+    ):
+        assert done_without_evidence(Turn(answer=answer)) is None, answer
+
+
+def test_done_without_evidence_blocks_a_closing_stated_through_a_noun() -> None:
+    for answer in (
+        "종결 보고 : 배포가 끝났어요.",
+        "종결 보고드려요. 배포가 끝났어요.",
+        "#3 은 종결 상태예요.",
+        "#3 종결 상태 확인됨.",
+        "종결 근거 : 머지된 PR",
+        "종결. 앞으로 종결 보고에 멘션을 붙일게요.",
+    ):
+        assert done_without_evidence(Turn(answer=answer)) is not None, answer
+
+
 SCHEDULE_REPORT = (
     "진행 중임. 25R 완료 예정 04:20, 40R 종결 예정 07:30.\n\n"
     "| 구간 | 완료 예정 |\n|---|---|\n| 25R | 04:20 |\n| 40R 종결 | 07:30 |\n"
