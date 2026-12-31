@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import sys
 import time
 import uuid
@@ -594,6 +595,13 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         env.update(NON_INTERACTIVE_ENV)
         env.update(CLAUDE_SYNC_TASKS_ENV)
         return _with_turn_id(env, source_env, self.ADDITIONAL_ALLOWED_VARS)
+
+    def build(self, source_env: Mapping[str, str]) -> dict[str, str]:
+        """The Glob and Grep tools read RIPGREP_CONFIG_FILE only when they run an installed rg."""
+        env = super().build(source_env)
+        if shutil.which("rg", path=env["PATH"]):
+            env["USE_BUILTIN_RIPGREP"] = "0"
+        return env
 
 
 #: Guard and turn-fact var names the built-in hooks read (finish_review,
