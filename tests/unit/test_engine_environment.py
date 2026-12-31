@@ -706,3 +706,18 @@ def test_claude_policy_passes_the_profile_edit_marker_through() -> None:
     policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
     env = policy.build({**_rich_source_env(), "SCA_PROFILE_EDIT_TURN": "C1:1.2"})
     assert env["SCA_PROFILE_EDIT_TURN"] == "C1:1.2"
+
+
+class TestSearchToolsUseTheConfiguredRipgrep:
+    """The ripgrep built into Claude Code skips RIPGREP_CONFIG_PATH, so Glob and Grep would walk every vendored tree."""
+
+    def test_an_installed_ripgrep_replaces_the_built_in_one(self, tmp_path: Path) -> None:
+        ripgrep = tmp_path / "rg"
+        ripgrep.write_text("#!/bin/sh\n", encoding="utf-8")
+        ripgrep.chmod(0o755)
+        env = ClaudeEnvironmentPolicy(profile_name="봇A").build({"PATH": str(tmp_path)})
+        assert env["USE_BUILTIN_RIPGREP"] == "0"
+
+    def test_without_one_the_built_in_stays(self, tmp_path: Path) -> None:
+        env = ClaudeEnvironmentPolicy(profile_name="봇A").build({"PATH": str(tmp_path)})
+        assert "USE_BUILTIN_RIPGREP" not in env
