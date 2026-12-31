@@ -10,6 +10,7 @@ import pytest
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import agent_cap, agent_schema_guard, brief_guard
 from slack_cli_agent.guard.pretool import main_direct_guard as guard
+from slack_cli_agent.reliability.watchresult import background_command
 
 DELEGATING = {"AGENT_DELEGATION": "lookup,analyst,handoff"}
 
@@ -84,7 +85,7 @@ class TestAWriteBegunBeforeTheTimeCap:
     CAP = agent_cap.DEEP_CAPS.elapsed_sec
 
     def _check(self, tmp_path: Path, tool: str, began_at: float, *, tools: str = "Bash,Write,Edit",
-               later_result_at: float | None = None) -> hookkit.GuardResult | None:
+               later_result_at: float | None = None, command: str = "") -> hookkit.GuardResult | None:
         now = datetime.now(UTC)
         start = now - timedelta(seconds=self.CAP + 5)
 
@@ -105,7 +106,8 @@ class TestAWriteBegunBeforeTheTimeCap:
             rows.append(result("t9", later_result_at))
         path = tmp_path / "s.jsonl"
         path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
-        data = {"tool_name": tool, "tool_input": {}, "transcript_path": str(path), "tool_use_id": "w1"}
+        data = {"tool_name": tool, "tool_input": {"command": command},
+                "transcript_path": str(path), "tool_use_id": "w1"}
         return guard.check(hookkit.Call(data, {**DELEGATING, "SCA_MAIN_DIRECT": tools}))
 
     @pytest.mark.parametrize("tool", ["Write", "Edit"])
@@ -119,7 +121,16 @@ class TestAWriteBegunBeforeTheTimeCap:
         assert self._check(tmp_path, "Write", self.CAP + 1) is not None
 
     def test_a_command_begun_in_time_is_still_denied(self, tmp_path: Path) -> None:
-        assert self._check(tmp_path, "Bash", self.CAP - 60) is not None
+        assert self._check(tmp_path, "Bash", self.CAP - 60, command="uv run pytest -q") is not None
+
+    @pytest.mark.parametrize("tail", ["", "sleep 5; cat /s/watch-out/r1.out"])
+    def test_a_background_launch_begun_in_time_still_starts(self, tmp_path: Path, tail: str) -> None:
+        command = background_command("scripts/check", "r1", "/s/watch-out") + tail
+        assert self._check(tmp_path, "Bash", self.CAP - 60, command=command) is None
+
+    def test_a_background_launch_begun_past_the_cap_is_denied(self, tmp_path: Path) -> None:
+        command = background_command("scripts/check", "r1", "/s/watch-out")
+        assert self._check(tmp_path, "Bash", self.CAP + 1, command=command) is not None
 
     def test_a_tool_the_turn_does_not_hold_is_still_denied(self, tmp_path: Path) -> None:
         assert self._check(tmp_path, "Write", self.CAP - 60, tools="Bash") is not None

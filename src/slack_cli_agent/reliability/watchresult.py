@@ -184,3 +184,32 @@ def background_command(command: str, run_id: str, out_dir: str) -> str:
         f"cat > \"{script}\" <<'{_HEREDOC_TAG}'\n{command}\n{_HEREDOC_TAG}\n"
         f"nohup sh -c '{wrapper}' > \"{out_dir}/{run_id}.out\" 2>&1 &\n"
     )
+
+
+_LAUNCH_HEAD_RE = re.compile(
+    r'mkdir -p "(?P<dir>[^"\n]+)"\n'
+    r'cat > "(?P=dir)/(?P<run_id>[^"/\n]+)\.sh" <<\'' + _HEREDOC_TAG + r"'\n"
+    r"(?P<body>.*?)\n" + _HEREDOC_TAG + r"\n",
+    re.DOTALL,
+)
+
+
+def is_background_launch(command: str) -> bool:
+    """``command`` is the block ``background_command`` builds and nothing else,
+    so it returns at once whatever the script inside does.
+
+    A short look at the block's own result file may follow it.
+    """
+    command = command.strip()
+    head = _LAUNCH_HEAD_RE.match(command)
+    if head is None:
+        return False
+    try:
+        block = background_command(head["body"], head["run_id"], head["dir"]).rstrip()
+    except ValueError:
+        return False
+    if not command.startswith(block):
+        return False
+    result = re.escape(f"{head['dir']}/{head['run_id']}.out")
+    look = rf'\s*(?:(?:sleep [1-5]\s*[;\n]\s*)?cat (?:"{result}"|{result}))?'
+    return re.fullmatch(look, command[len(block):]) is not None
