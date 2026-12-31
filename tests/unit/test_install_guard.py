@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
+import pytest
 from hook_support import run_hook
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import install_guard
 
 
@@ -26,6 +29,20 @@ class TestInstallGuard:
         assert proc.returncode == 0
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_an_unwritable_temp_directory_does_not_skip_the_guard(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def full_disk() -> str:
+            raise FileNotFoundError("No usable temporary directory found")
+
+        monkeypatch.delenv("INSTALL_GUARD_MARK_DIR", raising=False)
+        monkeypatch.setenv("TMPDIR", str(tmp_path / "full"))
+        monkeypatch.setattr("tempfile.gettempdir", full_disk)
+        module = importlib.reload(install_guard)
+        data = {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "brew install ghidra"}}
+        result = module.check(hookkit.Call(data))
+        assert result is not None and result.rule_id == "install_unchecked"
 
     def test_passes_when_there_is_a_confirmation_history(self, tmp_path: Path) -> None:
         env = self._env(tmp_path)

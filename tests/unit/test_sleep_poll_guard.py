@@ -62,7 +62,6 @@ class TestSleepPollGuard:
 
     @pytest.mark.parametrize("command", [
         "sleep 300; cat out.txt",
-        "cd ~/x && sleep 60; gh pr checks 402 | tail",
         "sleep 30",
         "sleep 2m && ls",
         "git push && sleep 45 && gh pr view",
@@ -234,11 +233,11 @@ class TestSleepPollGuard:
         assert result is None
 
     @pytest.mark.parametrize("command", [
-        "gh pr create --fill; sleep 25; gh pr checks fix/x -R example/x",
-        "sleep 29; gh pr checks 3; gh pr view 3 --json state",
-        "sleep 20; cd /tmp/wt && date '+%T' && gh pr view 3 --json state && gh pr checks 3",
+        "sleep 20; gh pr checks 3; gh pr merge 3 --squash",
+        "sleep 20; gh pr checks 3 > out.txt",
+        "sleep 20; gh pr checks 3; echo $(gh pr merge 3)",
+        "sleep 20; gh pr checks 3; sleep 20; cat out.txt",
         "sleep 20; for n in 3 4; do gh pr view $n | cat; gh pr checks $n; done",
-        "R=example/x\nsleep 10\ngh run list -R $R --limit 2",
         "sleep 15 && H=$(git rev-parse HEAD); gh run view 9",
         "cat > w.sh <<'E'\nsleep 25; gh pr checks 3\nE\nbash w.sh",
     ])
@@ -248,13 +247,33 @@ class TestSleepPollGuard:
         reason = result["hookSpecificOutput"]["permissionDecisionReason"]
         assert "--auto" in reason and "sleep" in reason
 
+    @pytest.mark.parametrize(("command", "changed"), [
+        ("gh pr create --fill; sleep 25; gh pr checks fix/x -R example/x",
+         "gh pr create --fill; sleep 0; gh pr checks fix/x -R example/x"),
+        ("sleep 60; gh pr checks 3 | cut -f1,2; cat out.txt; date +%T",
+         "sleep 0; gh pr checks 3 | cut -f1,2; cat out.txt; date +%T"),
+        ("sleep 20; cd /tmp/wt && date '+%T' && gh pr view 3 --json state && gh pr checks 3",
+         "sleep 0; cd /tmp/wt && date '+%T' && gh pr view 3 --json state && gh pr checks 3"),
+        ("R=example/x\nsleep 10\ngh run list -R $R --limit 2", "R=example/x\nsleep 0\ngh run list -R $R --limit 2"),
+    ])
+    def test_sleep_before_a_read_only_ci_query_is_dropped(self, command: str, changed: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command, description="d"))
+        assert result is not None
+        output = result["hookSpecificOutput"]
+        assert "permissionDecision" not in output
+        assert output["updatedInput"] == {"command": changed, "description": "d"}
+        assert "WATCH" in output["additionalContext"]
+
+    @pytest.mark.parametrize(("milliseconds", "denied"), [(3000, False), (60000, True)])
+    def test_javascript_sleep_is_read_as_milliseconds(self, milliseconds: int, denied: bool) -> None:
+        command = f"node -e 'await sleep({milliseconds})'"
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert (result is not None) is denied
+
     @pytest.mark.parametrize("command", [
         "gh pr create --fill\nfor i in 1 2 3 4 5 6 7 8; do sleep 12; gh pr checks | grep -q pass && break; done",
         "for i in 1 2 3 4 5 6 7 8; do sleep 6; gh pr checks feat/x | head -3; done",
         "until gh run view 9 | grep -q completed; do sleep 5; done",
-        "sleep 60; gh pr checks 3",
-        "cd /tmp/wt && sleep 20; gh pr checks; gh pr view --json headRefOid",
-        "gh pr create --fill; sleep 20; gh pr checks --watch=false",
     ])
     def test_every_ci_wait_gets_the_ci_reason(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
@@ -324,7 +343,7 @@ class TestSleepPollGuard:
 
     @pytest.mark.parametrize(("command", "rule"), [
         ("gh pr checks 3 --watch", "ci_wait"),
-        ("sleep 25; date; gh pr checks 3", "ci_wait"),
+        ("sleep 25; date; gh pr checks 3; gh pr merge 3", "ci_wait"),
         ("for i in 1 2 3 4 5 6 7; do gh pr checks 3 && break; sleep 8; done", "ci_wait"),
         ("(npm ci >o 2>&1 &); while pgrep -f 'npm ci' >/dev/null; do sleep 1; done; npm test", "wait_loop"),
         ("for i in 1 2 3 4 5 6; do grep -l quick d.json && break; sleep 8; done", "wait_loop"),
@@ -339,6 +358,7 @@ class TestSleepPollGuard:
         "npm ci && npm test",
         "npm ci > o 2>&1 & p=$!; git status; wait $p && npm test",
         'node browser.mjs wait --text "완료" --timeout 30000',
+        "curl -s --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4317",
     ])
     def test_the_alternatives_named_in_the_loop_reason_pass(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
