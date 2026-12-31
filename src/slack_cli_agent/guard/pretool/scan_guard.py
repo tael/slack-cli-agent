@@ -12,7 +12,8 @@ still runs; only a find wrapped in sudo/xargs/sh -c, or one using `-delete`
 /`-d`/`-depth` (post-order traversal that -prune can't steer), is denied
 outright. Non-find scanners (grep -r, rg, fd, du, ls -R, tree, ...) and any
 command module directly opening a protected path (ls, cat, stat, cp,
-sqlite3, ...) are denied rather than rewritten.
+sqlite3, ...) are denied rather than rewritten. Developer tool folders
+(LIB_OPENABLE) may be opened by name; only walking them is denied.
 
 Shell lines are split by guard/hookkit: quoted text and heredoc bodies are
 not commands, and a relative path after ``cd`` is resolved against the
@@ -50,6 +51,10 @@ SCANNERS = {"find", "grep", "egrep", "rg", "fd", "du", "ls", "tree", "ag", "gfin
 STRING_ONLY = {"echo", "printf", "basename", "dirname"}
 # Subdirectories under ~/Library that are not TCC-protected.
 LIB_SAFE = ("LaunchAgents", "Logs", "Caches", "Preferences", "Python", "pnpm", "Fonts")
+
+# Not TCC-protected either, but large enough that walking one holds the turn,
+# so only naming a path inside is allowed.
+LIB_OPENABLE = ("Developer", "MobileDevice", "Android")
 
 # Home subdirectories macOS treats as a separate TCC service, so opening one
 # directly (by any command, not just a recursive scan) can pop a dialog.
@@ -89,6 +94,8 @@ def protected(path: str) -> bool:
     for d in TCC_HOME_DIRS:
         if p == f"{HOME}/{d}" or p.startswith(f"{HOME}/{d}/"):
             return True
+    if any(p == f"{HOME}/Library/{d}" or p.startswith(f"{HOME}/Library/{d}/") for d in LIB_OPENABLE):
+        return False
     r = risk(p)
     return bool(r and r[0] == "library" and r[1] < 0)
 

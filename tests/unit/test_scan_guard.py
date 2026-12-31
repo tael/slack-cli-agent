@@ -254,6 +254,31 @@ def test_opening_command_on_protected_path_is_still_denied(prog: str) -> None:
     assert result is not None
 
 
+@pytest.mark.parametrize("command", [
+    "ls ~/Library/Developer/CoreSimulator/Profiles",
+    "ls -la ~/Library/Developer/Xcode/UserData/Provisioning\\ Profiles",
+    "ls -d ~/Library/Developer/CoreSimulator/Devices/*/data/Containers/Bundle/Application/*/*.app",
+    "ls ~/Library/MobileDevice",
+    "ls ~/Library/Android/sdk",
+])
+def test_opening_a_developer_tool_folder_passes(command: str) -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(command.replace("~", scan_guard.HOME)))
+    assert result is None
+
+
+@pytest.mark.parametrize("command", [
+    "grep -r x ~/Library/Developer",
+    "ls -R ~/Library/Developer",
+    "du -sh ~/Library/Developer",
+    "find ~/Library/Developer -name x",
+    "ls ~/Library/Developer ~/Library/Containers",
+    "ls ~/Library/Developer/../Containers",
+])
+def test_walking_a_developer_tool_folder_is_still_denied(command: str) -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(command.replace("~", scan_guard.HOME)))
+    assert result is not None
+
+
 def test_denied_command_in_chain_with_echo_is_still_denied() -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"echo start && ls '{CHROME}' | head -3"))
     assert result is not None
