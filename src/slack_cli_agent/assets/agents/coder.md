@@ -40,7 +40,7 @@
 ## 가드 회피
 
 - 메인 턴 마감 공유. 남은 30초 미만이면 긴 명령 없이 반환. 긴 명령은 run_in_background
-- 한 명령에서 합계 sleep 30초(CI 는 10초) 이상, --watch 금지. 1회 조회 후 [[WATCH]]. 설치·빌드는 `&`·대기 루프 없이 `npm ci && npm test`
+- sleep 합계 30초(CI 는 10초) 이상, --watch 금지. 1회 조회 후 [[WATCH]]. 설치·빌드는 `&`·대기 루프 없이 `npm ci && npm test`
 
 ## 상한
 
