@@ -40,7 +40,6 @@ class TestDetection:
         r"ls \*.yaml",
         "echo $?",
         "[ -f x ] && echo ok",
-        "cat > f <<'EOF'\n*.yaml\nEOF",
         "setopt nonomatch; ls *.yaml",
         "ls *.yaml(N)",
     ])
@@ -81,7 +80,6 @@ class TestCommandInVariable:
         'F="a b"; env -u SCA_X cat $F',
         'B="echo a"; ${=B} b',
         'setopt sh_word_split; B="echo a"; $B b',
-        "cat > run.sh <<'EOF'\nB=\"echo a\"\n$B b\nEOF",
     ])
     def test_other_variables_are_untouched(self, command: str) -> None:
         assert _rewritten(command) is None
@@ -96,7 +94,6 @@ class TestFunctionDefinition:
         "python3 -c 'def main(): pass'",
         'echo "g(){ :; }"',
         "ls # call g() {",
-        "cat > f.sh <<'EOF'\ng(){ :; }\nEOF",
         "x=$(date); echo $((1 + (2)))",
         "arr=(); echo ok",
     ])
@@ -107,3 +104,27 @@ class TestFunctionDefinition:
         rewritten = _rewritten("# don't\ng(){ :; }")
         assert rewritten is not None
         assert "unalias g " in rewritten
+
+
+class TestOpenStdin:
+    @pytest.mark.parametrize("command", [
+        "cat > /dev/null; python3 -c 'print(1 <= 2)'",
+        "cat > f <<'EOF'\n*.yaml\nEOF",
+        "cat > run.sh <<'EOF'\nB=\"echo a\"\n$B b\nEOF",
+        "cat > f.sh <<'EOF'\ng(){ :; }\nEOF",
+        "sort < names.txt",
+    ])
+    def test_command_with_a_less_than_sign_gets_only_its_stdin_closed(self, command: str) -> None:
+        assert _rewritten(command) == guard.STDIN_PREFIX + command
+
+    def test_closing_stdin_adds_no_note(self) -> None:
+        result, _ = run_hook(guard.HOOK_SCRIPT, _bash("sort < names.txt"))
+        assert result is not None
+        assert "additionalContext" not in result["hookSpecificOutput"]
+
+    def test_already_closed_stdin_is_untouched(self) -> None:
+        assert _rewritten(guard.STDIN_PREFIX + "sort < names.txt") is None
+
+    def test_closes_stdin_before_the_other_fixes(self) -> None:
+        command = "ls *.none; sort < names.txt"
+        assert _rewritten(command) == guard.STDIN_PREFIX + guard.PREFIX + command

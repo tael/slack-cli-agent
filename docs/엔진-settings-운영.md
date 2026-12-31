@@ -66,6 +66,8 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 - 두 가드가 같은 필드를 고치면, 뒤 가드를 앞선 결과에 한 번 더 돌려 두 재작성을 모두 남긴다. 거부 판정은 원본
   입력의 것이다. 다시 돌려 고칠 것이 없으면 뒤 안내도 뺀다. glob_nomatch_guard 는 명령 전체를 eval 로 감쌀 수 있어
   command 를 고치는 다른 가드 뒤에 둔다
+- 엔진은 heredoc 이나 `<` 가 든 Bash 명령(따옴표 안의 `<=` 포함)의 표준입력을 닫지 않아, 표준입력을 읽는 프로그램이
+  제한 시간까지 멈춘다. glob_nomatch_guard 가 `<` 가 든 명령 앞에 `exec </dev/null` 을 붙인다. 안내는 넣지 않는다
 - 예외를 낸 가드, 불러오지 못한 가드는 기록하고 건너뛴다. 예전 가드마다의 "실패해도 도구를 막지 않는다" 와 같다
 - 기록은 `$SCA_STATE_DIR/pretool-guards.jsonl` 한 파일이다. 거부(`deny`), 맥락 주입(`context`), 재작성(`rewrite`),
   가드 예외(`error`)마다 `time, session, guard, tool, decision, reason` 한 줄을 쓴다. turn_budget, scan_guard,

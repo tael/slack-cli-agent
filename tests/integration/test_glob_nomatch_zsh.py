@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 import subprocess
@@ -103,3 +104,28 @@ class TestFunctionNamedLikeAlias:
         proc = _run("bash", _guarded("g(){ echo ok; }; g"), tmp_path)
         assert proc.stdout == "ok\n"
         assert proc.stderr == ""
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+class TestOpenStdin:
+    COMMAND = "cat > /dev/null; cat <<'E'\n1 <= 2\nE\nprintf piped | cat"
+
+    @staticmethod
+    def _run_with_open_stdin(shell: str, command: str, timeout: float) -> str:
+        if shutil.which(shell) is None:
+            pytest.skip(f"{shell} is not installed")
+        # The write end stays open and silent, like the stdin the engine leaves the command.
+        read_end, write_end = os.pipe()
+        try:
+            return subprocess.run([shell, "-c", f"eval {shlex.quote(command)}"], stdin=read_end,
+                                  capture_output=True, text=True, check=True, timeout=timeout).stdout
+        finally:
+            os.close(read_end)
+            os.close(write_end)
+
+    def test_hangs_before_the_fix(self, shell: str) -> None:
+        with pytest.raises(subprocess.TimeoutExpired):
+            self._run_with_open_stdin(shell, self.COMMAND, 0.5)
+
+    def test_ends_after_the_fix_and_keeps_heredoc_and_pipe_input(self, shell: str) -> None:
+        assert self._run_with_open_stdin(shell, _guarded(self.COMMAND), 30) == "1 <= 2\npiped"

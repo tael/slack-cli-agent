@@ -1,5 +1,5 @@
 """PreToolUse Bash rewrite: zsh runs an unmatched glob, a command kept in a variable and a function
-definition the way bash does.
+definition the way bash does, and a command never waits on the engine's open stdin.
 
 zsh's default ``nomatch`` option aborts a command whose unquoted glob matches
 nothing ("no matches found") before the command runs, even for arguments
@@ -22,6 +22,13 @@ while parsing, so ``g(){ ...; }`` fails when ``g`` is an alias. zsh parses the
 whole command before running any of it, so the guard removes the aliases first
 and hands the command to a second ``eval``.
 
+The engine gives a command ``/dev/null`` as stdin, except when the text has a
+heredoc or something that looks like an input redirect, even inside quotes
+(``python3 -c '... a <= b'``). The command then gets a pipe nobody writes to, and
+a program that reads stdin (``cat > /dev/null``) waits until the Bash timeout. The
+guard prepends ``exec </dev/null``; heredocs, pipes and redirects still feed
+their own programs.
+
 Behaviour
 - Rewrite a Bash command that has an unquoted ``*``, ``?`` or ``[...]``
   outside heredoc bodies; the prefix is a no-op outside zsh.
@@ -29,6 +36,8 @@ Behaviour
   variable and has that variable, unquoted, where a program name goes.
 - Rewrite a Bash command that defines a shell function into ``unalias`` of the
   function names followed by ``eval`` of the quoted command.
+- Rewrite a Bash command that has ``<`` anywhere so its stdin is ``/dev/null``,
+  without a note: the command does what it does without the ``<``.
 - Leave out an option the command already sets itself.
 
 Never fails the tool call on its own error.
@@ -52,6 +61,7 @@ NAME = "glob_nomatch_guard"
 
 PREFIX = 'if [ -n "$ZSH_VERSION" ]; then setopt nonomatch; fi; '
 SPLIT_PREFIX = 'if [ -n "$ZSH_VERSION" ]; then setopt shwordsplit; fi; '
+STDIN_PREFIX = "exec </dev/null; "
 ALREADY_SET = re.compile(r"nonomatch|no_nomatch|nullglob|null_glob|\(N\)", re.IGNORECASE)
 SPLIT_ALREADY_SET = re.compile(r"sh_?word_?split|\$\{=", re.IGNORECASE)
 MULTIWORD_ASSIGNMENT = re.compile(
@@ -160,6 +170,8 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     tool_input = call.tool_input
     command = str(tool_input.get("command", ""))
     fixes: list[tuple[str, str, str]] = []
+    if "<" in command and STDIN_PREFIX not in command:
+        fixes.append(("open_stdin", STDIN_PREFIX, ""))
     if not ALREADY_SET.search(command) and has_unquoted_glob(command):
         fixes.append(("unquoted_glob", PREFIX, NOTE))
     if not SPLIT_ALREADY_SET.search(command) and runs_multiword_variable(command):
@@ -168,7 +180,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if not fixes and not names:
         return None
     rules = [rule for rule, _, _ in fixes]
-    notes = [note for _, _, note in fixes]
+    notes = [note for _, _, note in fixes if note]
     prefixes = [prefix for _, prefix, _ in fixes]
     body = command
     if names:
