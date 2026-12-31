@@ -37,6 +37,9 @@ Also allowed:
 - the interpreter and tools a virtualenv exists for -- anything under its
   `bin/` or `Scripts/` (`.venv/bin/python -m pytest`,
   `source .venv/bin/activate`).
+- a macOS clone (`cp -Rc <repo>/node_modules .`): it shares the blocks of the
+  original, so it takes seconds and is the fast way to equip a new worktree.
+  Elsewhere `cp -c` copies every byte and stays denied.
 - creating and removing the environment (`uv venv`, `python -m venv`,
   `rm -rf <venv>`) and asking about it without opening it (`ln -s`,
   `readlink`, `stat`, `test -d`).
@@ -135,7 +138,7 @@ REASON = (
     "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
     "`ls -d <폴더>/이름*` 처럼 마지막 칸의 이름만 뽑는 조회, "
     "`Read`·`grep`·`sed -n` 으로 파일 하나 읽기, 환경변수로 경로 지정, "
-    "`uv venv`·`rm -rf` 로 만들고 지우기. "
+    "`uv venv`·`rm -rf` 로 만들고 지우기, 맥에서 `cp -Rc` 로 복제하기. "
     "같은 명령을 루프·조건문으로 감싸도 판정은 같다."
 )
 
@@ -419,6 +422,10 @@ def _lists_names_only(tool: str, args: list[str], token: str) -> bool:
     return "**" not in last and not any(char in parent for char in GLOB_CHARS)
 
 
+def _clones(tool: str, args: list[str]) -> bool:
+    return tool == "cp" and sys.platform == "darwin" and any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) for a in args)
+
+
 def _reads_inside(tool: str, args: list[str], token: str) -> bool:
     """Whether this command reads what is inside the vendored path it names."""
     if tool in DIRECTORY_TOOLS:
@@ -429,7 +436,7 @@ def _reads_inside(tool: str, args: list[str], token: str) -> bool:
         return not _summarizes(args)
     if _is_recursive(tool, args):
         return True
-    return tool in READING_TOOLS
+    return tool in READING_TOOLS and not _clones(tool, args)
 
 
 _REDIRECT = re.compile(r"(?:\d*|&)[<>]")
