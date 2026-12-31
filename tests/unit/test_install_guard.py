@@ -30,16 +30,21 @@ class TestInstallGuard:
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
+    @pytest.mark.parametrize("tmpdir_set", [True, False])
     def test_an_unwritable_temp_directory_does_not_skip_the_guard(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tmpdir_set: bool,
     ) -> None:
         def full_disk() -> str:
             raise FileNotFoundError("No usable temporary directory found")
 
         monkeypatch.delenv("INSTALL_GUARD_MARK_DIR", raising=False)
-        monkeypatch.setenv("TMPDIR", str(tmp_path / "full"))
+        if tmpdir_set:
+            monkeypatch.setenv("TMPDIR", str(tmp_path / "full"))
+        else:
+            monkeypatch.delenv("TMPDIR", raising=False)
         monkeypatch.setattr("tempfile.gettempdir", full_disk)
         module = importlib.reload(install_guard)
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
         data = {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "brew install ghidra"}}
         result = module.check(hookkit.Call(data))
         assert result is not None and result.rule_id == "install_unchecked"

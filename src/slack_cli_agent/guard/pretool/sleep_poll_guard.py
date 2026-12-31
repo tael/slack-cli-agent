@@ -31,7 +31,7 @@ Behaviour
 - Deny a foreground sleep of COUNTED_SLEEP_SECONDS or more once the caller's
   sleeps in this request would add up to more than SPLIT_WAIT_SECONDS: short
   sleeps spread over calls are the same wait. A worker is judged by its own
-  transcript.
+  transcript. A sleep dropped before a CI query was never slept and is not added.
 - Deny a foreground slack-read ``ask``/``wait`` whose ``--wait`` exceeds
   REPLY_WAIT_SECONDS: the sleep is inside the script, out of reach of the
   rules above.
@@ -282,6 +282,14 @@ def without_ci_sleep(command: str) -> str | None:
     return None
 
 
+def rewritten_ci_wait(command: str) -> str | None:
+    """What runs in place of ``command`` when only its sleep before a CI query is
+    at fault; None when the command is denied or left as it is."""
+    if not is_ci_sleep(command) or is_ci_watch(command) or is_sleep_poll(command):
+        return None
+    return without_ci_sleep(command)
+
+
 def queries_ci(command: str) -> bool:
     return bool(CI_QUERY.search(INERT_QUOTED.sub("", _run_text(command))))
 
@@ -468,7 +476,9 @@ def is_split_wait(call: hookkit.Call) -> bool:
         for use in response.uses:
             if use.name != "Bash" or use.tool_use_id == own_id or hookkit.is_hook_denied(use.result or ""):
                 continue
-            waited += counted_sleep(use.tool_input)
+            # The transcript keeps the command as the model wrote it, not as it ran.
+            if rewritten_ci_wait(str(use.tool_input.get("command", ""))) is None:
+                waited += counted_sleep(use.tool_input)
     return waited > 0 and waited + wanted > SPLIT_WAIT_SECONDS
 
 
@@ -480,7 +490,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     command = str(tool_input.get("command", ""))
     if is_ci_watch(command) or is_ci_sleep(command):
-        changed = None if is_ci_watch(command) or is_sleep_poll(command) else without_ci_sleep(command)
+        changed = rewritten_ci_wait(command)
         if changed is not None:
             return hookkit.GuardResult(
                 updated_input={**tool_input, "command": changed}, context=CI_SLEEP_DROPPED, rule_id="ci_sleep_dropped",
