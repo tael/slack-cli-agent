@@ -55,7 +55,16 @@ One named file is not denied, whichever tool opens it: `cat`, `head`, a
 a file. A turn is spent on a
 directory, not on one file, and denying `grep <file>` while `cat <file>`
 passes only moves the call. `ls -d <dir>/name*` passes too: it prints names
-only, fewer than `ls <dir>`.
+only, fewer than `ls <dir>`. So does `ls` through a glob that names one
+directory (`ls .venv/lib/*/site-packages`).
+
+A walk of named packages (`grep -rn x node_modules/expo/ios`) passes while
+they hold at most MAX_PACKAGE_ENTRIES files and directories together, and so
+does a glob that names a few files of one (`cat node_modules/expo/ios/*.h`): what
+costs a turn is the whole dependency folder, and an SDK's behaviour is often
+only written in its source. `rg` without `--no-config` and the Grep and Glob
+tools stay denied there, because guard/ripgreprc drops every vendored path
+and they would report no match for text that exists.
 
 A `sh -c '...'` body is scanned as its own command, so quoting the walk does
 not hide it. Two values are carried between the segments of one command
@@ -137,6 +146,9 @@ REASON = (
     "막는 것 : `Grep`·`Glob` 도구와 `grep`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출, "
     "`*` 로 여러 건의 내용을 펼치는 호출, `cp -r`·`tar`·`rsync` 같은 대량 복사, "
     "그 폴더 안에서 `cd` 한 뒤 도는 재귀 탐색. "
+    "패키지 하나의 코드를 봐야 하면 `grep -rn 패턴 <폴더>/패키지이름` 이나 `find <폴더>/패키지이름` 으로 짚는다. "
+    "작은 패키지는 막지 않고, 큰 패키지는 그 아래 폴더까지 짚으면 된다. "
+    "`rg`·`Grep`·`Glob` 은 설정이 이 폴더를 빼서 있는 것도 0건으로 나오므로 패키지를 짚어도 막는다. "
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
     "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
     "`ls -d <폴더>/이름*` 처럼 마지막 칸의 이름만 뽑는 조회, "
@@ -182,6 +194,13 @@ SEARCH_TOOLS = frozenset({"grep", "egrep", "fgrep", "rg", "ag"})
 
 #: The most files a glob may name and still count as naming files.
 MAX_NAMED_FILES = 20
+
+#: Directories whose children are packages, one directory each.
+PACKAGE_HOLDERS = frozenset({"site-packages", "dist-packages", "node_modules", "site-python"})
+
+#: The most files and directories the packages named in one walk may hold.
+#: Nearly every package is under it; the largest frameworks are not.
+MAX_PACKAGE_ENTRIES = 2000
 
 #: How many child directories get their own children read.
 MAX_SUBDIRS = 1000
@@ -478,6 +497,11 @@ def _walks_elsewhere(tool: str, words: list[str], cwd: str) -> bool:
     return bool(roots) and all(root is not None and not vendored(root) for root in roots)
 
 
+def _matches(path: str, limit: int) -> list[str]:
+    """What the glob names, at most ``limit + 1`` entries."""
+    return list(islice(glob.iglob(path), limit + 1))
+
+
 def _names_files(word: str, cwd: str | None) -> bool:
     """Whether ``word`` names only existing files: one path, or a glob in a
     directory component below the vendored directory that matches a few."""
@@ -489,7 +513,7 @@ def _names_files(word: str, cwd: str | None) -> bool:
         return os.path.isfile(path)
     if "**" in path or any(c in os.path.basename(path) for c in GLOB_CHARS) or not vendored(path[:first]):
         return False
-    found = list(islice(glob.iglob(path), MAX_NAMED_FILES + 1))
+    found = _matches(path, MAX_NAMED_FILES)
     return 0 < len(found) <= MAX_NAMED_FILES and all(os.path.isfile(name) for name in found)
 
 
@@ -499,6 +523,49 @@ def _searches_files_only(tool: str, words: list[str], cwd: str | None) -> bool:
         return False
     targets = _walk_roots(tool, words)
     return bool(targets) and all(_names_files(target, cwd) for target in targets)
+
+
+def _names_package(path: str) -> bool:
+    """Whether the path goes into one package of a vendored directory. A scope
+    (`node_modules/@expo`) is a folder of packages, not a package."""
+    segments = path.split("/")
+    last = max((i for i, segment in enumerate(segments) if segment in PACKAGE_HOLDERS), default=-1)
+    package = [segment for segment in segments[last + 1:][:2] if not segment.startswith("@")]
+    return last >= 0 and "**" not in path and bool(package) and package[0][0] not in GLOB_CHARS
+
+
+def _walks_small_packages(tool: str, words: list[str], cwd: str | None) -> bool:
+    """Whether the vendored roots of this walk are named packages that hold at
+    most MAX_PACKAGE_ENTRIES together, and at least one of them exists."""
+    if not _is_recursive(tool, words[1:]) or (tool == "rg" and "--no-config" not in words):
+        return False
+    seen = entries = 0
+    for word in _walk_roots(tool, words) or ["."]:
+        root = hookkit.resolve(word, cwd)
+        if root is not None and not vendored(root):
+            continue
+        found = _matches(root, MAX_NAMED_FILES) if root is not None and _names_package(root) else None
+        if found is None or len(found) > MAX_NAMED_FILES:
+            return False
+        seen += len(found)
+        for path in found:
+            for _directory, subdirs, files in os.walk(path):
+                entries += len(subdirs) + len(files)
+                if entries > MAX_PACKAGE_ENTRIES:
+                    return False
+    return seen > 0
+
+
+def _opens_few(tool: str, args: list[str], token: str, cwd: str | None) -> bool:
+    """Whether a glob in the word expands to a few files of one package, or to
+    the one directory that `ls` lists."""
+    path = hookkit.resolve(token, cwd)
+    if path is None or "**" in path or tool in READING_TOOLS or _is_recursive(tool, args):
+        return False
+    found = _matches(path, MAX_NAMED_FILES)
+    if _names_package(path) and 0 < len(found) <= MAX_NAMED_FILES and all(map(os.path.isfile, found)):
+        return True
+    return tool == "ls" and len(found) == 1 and not any(char in os.path.basename(path) for char in GLOB_CHARS)
 
 
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
@@ -518,7 +585,7 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
             continue
         tool = os.path.basename(words[0])
         args = words[1:]
-        if _searches_files_only(tool, words, segment.cwd):
+        if _searches_files_only(tool, words, segment.cwd) or _walks_small_packages(tool, words, segment.cwd):
             continue
         if _reads_inside(tool, args, "") and segment.cwd:
             inside = vendored(segment.cwd)
@@ -536,7 +603,8 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
                     continue
                 found = _vendored_at(piece)
                 if found and _vendored_exists(piece, found[1], segment.cwd) \
-                        and _reads_inside(tool, args, piece):
+                        and _reads_inside(tool, args, piece) \
+                        and not _opens_few(tool, args, piece, segment.cwd):
                     return found[0]
     return None
 

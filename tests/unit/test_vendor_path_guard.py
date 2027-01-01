@@ -891,6 +891,81 @@ class TestCallsScannedEvenWhenWrapped:
         assert bash_hit(filled, str(tmp_path)) is None, filled
 
 
+class TestNamedPackage:
+    """A walk of one small package the command names is a lookup, not a scan of every installed package."""
+
+    def _modules(self, root: Path) -> Path:
+        modules = root / "app" / "node_modules"
+        for package in ("expo-dev-menu", "expo-dev-menu-interface", "@scope/kit"):
+            (modules / package / "ios").mkdir(parents=True)
+            (modules / package / "ios" / "x.swift").write_text("combine\n")
+        return modules
+
+    def _verdict(self, command: str, modules: Path) -> str | None:
+        filled = command.replace("{N}", str(modules))
+        data = {"tool_name": "Bash", "tool_input": {"command": filled}, "cwd": str(modules.parent)}
+        assert (deny_reason(data, env={}) is None) == (bash_hit(filled, str(modules.parent)) is None), filled
+        return bash_hit(filled, str(modules.parent))
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "grep -rlE 'a|b' {N}/expo-dev-menu* {N}/expo-dev-menu/ios 2>/dev/null | head",
+            "grep -rn -B3 combine node_modules/expo-dev-menu/ios/ node_modules/@scope/kit | head",
+            "J={N}/expo-dev-menu; F=$(find $J/ios -name x.swift | head -1)",
+            "cd {N}/expo-dev-menu && grep -rn combine .",
+            "cd {N}/expo-dev-menu && find . -name '*.swift'",
+            "ls -R {N}/expo-dev-menu",
+            "rg --no-config combine {N}/expo-dev-menu",
+            "grep -rn combine {N}/expo-dev-menu/gone {N}/expo-dev-menu/ios",
+            'for f in {N}/expo-dev-menu/ios/*.swift; do cat "$f"; done',
+        ],
+    )
+    def test_walk_of_a_small_named_package_passes(self, tmp_path: Path, command: str) -> None:
+        assert self._verdict(command, self._modules(tmp_path)) is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "grep -rn combine {N}",
+            "grep -rn combine {N}/*",
+            "grep -rn combine {N}/@scope",
+            "grep -rn combine {N}/expo-dev-menu {N}",
+            "grep -rn combine {N}/expo-dev-menu/../",
+            "grep -rn combine {N}/missing",
+            "cd {N} && grep -rn combine .",
+            "cp -r {N}/expo-dev-menu /tmp/copy",
+            "grep -rn combine {N}/expo-dev-menu {N}/*",
+            "cat {N}/*/ios/x.swift",
+            "cat {N}/expo-dev-menu/**",
+        ],
+    )
+    def test_walk_that_is_not_one_named_package_is_caught(self, tmp_path: Path, command: str) -> None:
+        assert self._verdict(command, self._modules(tmp_path)) == "node_modules"
+
+    def test_large_package_is_caught(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        modules = self._modules(tmp_path)
+        command = "grep -rn combine {N}/expo-dev-menu {N}/expo-dev-menu-interface"
+        monkeypatch.setattr("slack_cli_agent.guard.pretool.vendor_path_guard.MAX_PACKAGE_ENTRIES", 4)
+        assert self._verdict(command, modules) is None
+        monkeypatch.setattr("slack_cli_agent.guard.pretool.vendor_path_guard.MAX_PACKAGE_ENTRIES", 3)
+        assert self._verdict(command, modules) == "node_modules"
+
+    def test_search_that_ripgreprc_empties_is_caught(self, tmp_path: Path) -> None:
+        """guard/ripgreprc drops every vendored path, so these would report no match for text that is there."""
+        package = self._modules(tmp_path) / "expo-dev-menu"
+        assert bash_hit(f"rg combine {package}", str(tmp_path)) == "node_modules"
+        assert tool_hit("Grep", {"pattern": "combine", "path": str(package)}) == "node_modules"
+        assert "grep -rn" in REASON.format(where="node_modules")
+
+    def test_ls_through_a_version_glob_passes_when_it_names_one_directory(self, tmp_path: Path) -> None:
+        _dependency_tree(tmp_path)
+        command = "ls venv/lib/*/site-packages | grep -i x"
+        assert bash_hit(command, str(tmp_path)) is None
+        (tmp_path / "venv" / "lib" / "python3.13" / "site-packages").mkdir(parents=True)
+        assert bash_hit(command, str(tmp_path)) == "venv"
+
+
 class TestShellInsideQuotes:
     def test_sh_c_body_is_inspected_by_the_same_baseline(self, tmp_path: Path) -> None:
         site = _dependency_tree(tmp_path)
