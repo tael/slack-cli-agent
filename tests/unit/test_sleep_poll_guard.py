@@ -66,6 +66,8 @@ class TestSleepPollGuard:
         "sleep 2m && ls",
         "git push && sleep 45 && gh pr view",
         "timeout 330 sleep 120",
+        "grep -q 'x' a.log; sleep 60",
+        "sed -n \"$(sleep 60; echo 1)p\" a.log",
         "python3 -c 'import time; time.sleep(60)'",
     ])
     def test_long_single_sleep_is_denied_with_watch_syntax(self, command: str) -> None:
@@ -82,6 +84,8 @@ class TestSleepPollGuard:
         "git commit -m 'drop sleep 300 waits'",
         "echo 'sleep 300'",
         "grep -rn 'sleep 120' src",
+        "grep -n 'a && sleep 60; gh pr checks 402' t.py && sed -i '' -e '/x && sleep 60; gh pr checks 4/d' t.py",
+        "gh issue create --title 'x' --body \"- await sleep(60000) 은 거부한다\n- \\\"a\\\"; sleep 300\"",
         "cat > w.sh <<'EOF'\nsleep 300\nEOF",
         "nohup sh -c 'sleep 300; make' > o 2>&1 &",
         "python3 -c 'import time; time.sleep(5)'",

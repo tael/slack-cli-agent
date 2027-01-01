@@ -33,7 +33,8 @@ Behaviour
 - Deny a foreground sleep of COUNTED_SLEEP_SECONDS or more once the caller's
   sleeps in this request would add up to more than SPLIT_WAIT_SECONDS: short
   sleeps spread over calls are the same wait. A worker is judged by its own
-  transcript. A sleep dropped before a CI query was never slept and is not added.
+  transcript. When everything after the sleep only reads, the sleep is set to 0
+  and the command runs instead. A dropped sleep was never slept and is not added.
 - Deny a foreground slack-read ``ask``/``wait`` whose ``--wait`` exceeds
   REPLY_WAIT_SECONDS: the sleep is inside the script, out of reach of the
   rules above.
@@ -108,7 +109,12 @@ SCRIPT_RUN = re.compile(
 PYTHON_NAME = re.compile(r"python[\d.]*$")
 DETACHED = re.compile(r"\bnohup\b")
 #: Quoted text that is only printed or stored, never run.
-INERT_QUOTED = re.compile(r"""(?:-m|--message|echo|printf)\s+(?:'[^']*'|"[^"]*")""")
+INERT_QUOTED = re.compile(
+    r"""(?:-m|--message|--body|--title|--notes|echo|printf)\s+(?:'[^']*'|"(?:\\.|[^"\\])*")""", re.DOTALL)
+#: The options and quoted patterns of a search or sed: text to match, never
+#: run. Double quotes holding a substitution stay, since the shell runs it.
+PATTERN_ARGS = re.compile(
+    r"""\b(grep|egrep|fgrep|rg|sed)(?:\s+(?:-[^\s'"]+|'[^']*'|"(?:\\.|[^"\\`$])*"))+""")
 _GH = r"\bgh(?:\s+(?:-R|--repo)\s+\S+)?\s+"
 CI_WATCH = re.compile(
     _GH + r"pr\s+checks\b[^;&|\n]*\s--watch(?!=false)\b(?![^;&|\n]*\s--help\b)"
@@ -155,7 +161,7 @@ PY_LONG_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
 JS_SLEEP = re.compile(r"\bawait\s+sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
 #: Steps that may follow a dropped sleep: they only read.
 READ_HEADS = frozenset({
-    "cat", "cd", "cut", "date", "df", "echo", "grep", "head", "jq", "ls", "lsof", "tail", "wc",
+    "cat", "cd", "cut", "date", "df", "echo", "grep", "head", "jq", "ls", "lsof", "pgrep", "ps", "stat", "tail", "wc",
 })
 GH_READS = frozenset({("pr", "checks"), ("pr", "view"), ("run", "list"), ("run", "view")})
 GIT_READS = frozenset({"log", "rev-parse", "status"})
@@ -225,6 +231,14 @@ CI_SLEEP_DROPPED = (
     "하위 에이전트는 체크 상태와 남은 단계를 반환에 적고 끝낸다."
 )
 
+SPLIT_SLEEP_DROPPED = (
+    "[나눠 기다리기 생략] 이번 요청에서 sleep 으로 기다린 시간이 상한을 넘어 "
+    "이 명령의 sleep 을 0초로 바꿔 바로 실행했다. "
+    "출력은 지금 상태다. 결과가 아직 없으면 이번 턴에 다시 조회하지 않는다. 메인은 다른 일을 먼저 하고, 남은 확인은 "
+    "답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "하위 에이전트는 확인한 상태와 남은 단계를 반환에 적고 끝낸다."
+)
+
 REPLY_WAIT_REASON = (
     f"[답 대기 차단] 턴 안에서 다른 봇의 답을 {REPLY_WAIT_SECONDS}초 넘게 기다리지 않는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. "
@@ -232,6 +246,11 @@ REPLY_WAIT_REASON = (
     "답이 없으면 지금까지 확인한 것으로 답을 쓰고, 늦은 답은 답 마지막 줄의 "
     "[[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘겨 thread 명령으로 확인한다."
 )
+
+
+def without_text(command: str) -> str:
+    """``command`` without quoted messages and search patterns."""
+    return PATTERN_ARGS.sub(r"\1", INERT_QUOTED.sub("", command))
 
 
 def is_long_reply_wait(command: str) -> bool:
@@ -242,7 +261,7 @@ def is_long_reply_wait(command: str) -> bool:
 
 
 def is_ci_watch(command: str) -> bool:
-    command = INERT_QUOTED.sub("", _run_text(command))
+    command = without_text(_run_text(command))
     for match in CI_WATCH.finditer(command):
         rest = command[match.end():].split("\n", 1)[0]
         if not SHELL_BACKGROUND.search(rest.split(";", 1)[0].split("&&", 1)[0]):
@@ -252,7 +271,7 @@ def is_ci_watch(command: str) -> bool:
 
 def foreground_text(command: str) -> str:
     """``command`` without printed text, redirects and the parts it detaches."""
-    command = NOHUP_COMMAND.sub("", INERT_QUOTED.sub("", _run_text(command)))
+    command = NOHUP_COMMAND.sub("", without_text(_run_text(command)))
     return BACKGROUND_SUBSHELL.sub("", FD_REDIRECT.sub("", command))
 
 
@@ -309,7 +328,7 @@ def rewritten_ci_wait(command: str) -> str | None:
 
 
 def queries_ci(command: str) -> bool:
-    return bool(CI_QUERY.search(INERT_QUOTED.sub("", _run_text(command))))
+    return bool(CI_QUERY.search(without_text(_run_text(command))))
 
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
@@ -350,7 +369,7 @@ def _blank_strings(source: str) -> str:
 
 def _run_scripts(command: str) -> frozenset[str]:
     """Base names of what ``command``, without its heredoc bodies, runs in the foreground."""
-    command = NOHUP_COMMAND.sub("", FD_REDIRECT.sub("", INERT_QUOTED.sub("", command)))
+    command = NOHUP_COMMAND.sub("", FD_REDIRECT.sub("", without_text(command)))
     return frozenset(
         os.path.basename(path) for path, _, background in SCRIPT_RUN.findall(command) if not background
     )
@@ -388,7 +407,7 @@ def _run_text(command: str) -> str:
 def is_long_sleep(command: str) -> bool:
     if DETACHED.search(command):
         return False
-    command = INERT_QUOTED.sub("", _run_text(command))
+    command = without_text(_run_text(command))
     for match in SHELL_SLEEP.finditer(command):
         if float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= LONG_SLEEP_SECONDS:
             return True
@@ -430,7 +449,7 @@ def _python_loop_waits(command: str) -> list[float]:
 
 
 def is_long_counted_wait(command: str) -> bool:
-    command = INERT_QUOTED.sub("", _run_text(command))
+    command = without_text(_run_text(command))
     command = NOHUP_COMMAND.sub("", command)
     waits = _python_loop_waits(command)
     for spec, body in SHELL_COUNTED_LOOP.findall(command):
@@ -478,6 +497,22 @@ def counted_sleep(tool_input: Mapping[str, object]) -> float:
     return sum(pause for pause in pauses if pause >= COUNTED_SLEEP_SECONDS)
 
 
+def without_split_sleep(command: str) -> str | None:
+    """``command`` with its one counted sleep set to 0, or None when a step
+    after the sleep may write or another wait remains."""
+    if "<<" in command or DETACHED.search(command):
+        return None
+    for match in SHELL_SLEEP.finditer(command):
+        if float(match.group(1)) * SLEEP_UNITS[match.group(2)] < COUNTED_SLEEP_SECONDS:
+            continue
+        rest = command[match.end():]
+        if SHELL_BACKGROUND.search(rest) or not _only_reads(rest):
+            return None
+        changed = command[:match.start(1)] + "0" + rest
+        return None if counted_sleep({"command": changed}) else changed
+    return None
+
+
 def is_split_wait(call: hookkit.Call) -> bool:
     """Whether this call takes the caller's sleeps in this request over SPLIT_WAIT_SECONDS.
 
@@ -498,8 +533,11 @@ def is_split_wait(call: hookkit.Call) -> bool:
             if use.name != "Bash" or use.tool_use_id == own_id or hookkit.is_hook_denied(use.result or ""):
                 continue
             # The transcript keeps the command as the model wrote it, not as it ran.
-            if rewritten_ci_wait(str(use.tool_input.get("command", ""))) is None:
-                waited += counted_sleep(use.tool_input)
+            command = str(use.tool_input.get("command", ""))
+            slept = counted_sleep(use.tool_input)
+            over = waited > 0 and waited + slept > SPLIT_WAIT_SECONDS
+            if rewritten_ci_wait(command) is None and not (over and without_split_sleep(command)):
+                waited += slept
     return waited > 0 and waited + wanted > SPLIT_WAIT_SECONDS
 
 
@@ -524,6 +562,12 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if is_long_sleep(command):
         return hookkit.GuardResult(deny=LONG_SLEEP_REASON, rule_id="long_sleep")
     if is_split_wait(call):
+        changed = without_split_sleep(command)
+        if changed is not None:
+            return hookkit.GuardResult(
+                updated_input={**tool_input, "command": changed}, context=SPLIT_SLEEP_DROPPED,
+                rule_id="split_sleep_dropped",
+            )
         return hookkit.GuardResult(deny=SPLIT_WAIT_REASON, rule_id="split_wait")
     if is_long_reply_wait(command):
         return hookkit.GuardResult(deny=REPLY_WAIT_REASON, rule_id="reply_wait")

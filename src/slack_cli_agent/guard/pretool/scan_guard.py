@@ -486,7 +486,8 @@ def deny_reason(reason: str) -> str:
         "사람이 누를 때까지 봇이 멈추거나 수 분간 턴을 점유한다. 등록 설정과 코드 상수에서 위치를 역추적하고, "
         "그래도 없으면 후보 디렉터리를 하나씩 지정해 다시 찾는다. 실행 파일은 command -v <이름>, "
         "파이썬 패키지는 python -c 'import <모듈>; print(<모듈>.__file__)', 스킬은 "
-        "~/.<봇>/skills/installed/<스킬>/SKILL.md 를 먼저 본다."
+        "~/.<봇>/skills/installed/<스킬>/SKILL.md 를 먼저 본다. 시뮬레이터에 설치된 앱의 위치는 "
+        "xcrun simctl get_app_container <기기> <번들 ID> app, 설치 목록은 xcrun simctl listapps <기기> 로 본다."
     )
 
 

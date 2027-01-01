@@ -11,7 +11,7 @@ import pytest
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import sleep_poll_guard
 
-POLL = "sleep 29; wc -c /tmp/review.md"
+POLL = "sleep 29; curl -s localhost/review"
 
 
 def _rows(commands: list[str], result: str = "0 review.md", background: bool = False) -> list[dict[str, Any]]:
@@ -96,3 +96,43 @@ def test_a_sleep_dropped_before_a_ci_query_is_not_charged(tmp_path: Path) -> Non
     session = tmp_path / "s.jsonl"
     _write(session, _rows(["sleep 25; gh pr checks 3", "sleep 28; gh run view 9"]))
     assert _rule(session, POLL) == ""
+
+
+def _checked(session: Path, command: str) -> hookkit.GuardResult | None:
+    data = {"tool_name": "Bash", "tool_input": {"command": command}, "transcript_path": str(session),
+            "tool_use_id": "now"}
+    return sleep_poll_guard.check(hookkit.Call(data, env={}))
+
+
+@pytest.mark.parametrize(("command", "changed"), [
+    ("sleep 28; tail -45 job.out; date +%T", "sleep 0; tail -45 job.out; date +%T"),
+    ("git commit -qam x && git push -q; sleep 25; grep -E 'a|b' job.out | cut -c1-9",
+     "git commit -qam x && git push -q; sleep 0; grep -E 'a|b' job.out | cut -c1-9"),
+])
+def test_a_split_wait_followed_only_by_reads_runs_without_the_sleep(
+    tmp_path: Path, command: str, changed: str,
+) -> None:
+    session = tmp_path / "s.jsonl"
+    _write(session, _rows([POLL, POLL]))
+    result = _checked(session, command)
+    assert result is not None and not result.deny
+    assert result.updated_input == {"command": changed}
+    assert "[[WATCH" in (result.context or "")
+
+
+@pytest.mark.parametrize("command", [
+    "sleep 28; tail job.out; git push",
+    "sleep 28; tail job.out > copy.txt",
+    "sleep 28; python3 - <<'E'\nprint(1)\nE",
+    "for f in a b; do sleep 15; cat $f; done",
+])
+def test_a_split_wait_followed_by_other_steps_is_still_denied(tmp_path: Path, command: str) -> None:
+    session = tmp_path / "s.jsonl"
+    _write(session, _rows([POLL, POLL]))
+    assert _rule(session, command) == "split_wait"
+
+
+def test_a_dropped_split_sleep_is_not_charged(tmp_path: Path) -> None:
+    session = tmp_path / "s.jsonl"
+    _write(session, _rows(["sleep 28; cat a", "sleep 20; cat a", "sleep 28; cat a"]))
+    assert _rule(session, "sleep 12; curl -s localhost") == ""
