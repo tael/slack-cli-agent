@@ -6,12 +6,17 @@ alone when a rollback is pinned or it holds a commit origin/main lacks."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+from slack_cli_agent.core.timezones import KST
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "autosync.sh"
 REGISTER_ISSUE_MANAGER = Path(__file__).resolve().parents[2] / "tools" / "register-issue-manager.sh"
@@ -111,6 +116,7 @@ def _run(
     stale_sec: str = "3600",
     launchctl: str = "true",
     checks_cmd: str | None = None,
+    lsof: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         "HOME": str(tmp_path),
@@ -120,6 +126,7 @@ def _run(
         "AUTOSYNC_STALE_SEC": stale_sec,
         "LAUNCHCTL": launchctl,
         "SYSTEMCTL": launchctl,
+        **({"LSOF": lsof} if lsof else {}),
     }
     return _bash(ops / "scripts" / "autosync.sh", env)
 
@@ -550,3 +557,82 @@ def test_on_linux_autosync_registers_in_the_scope_of_the_user(
         f"{scope}daemon-reload",
         f"{scope}enable --now sca-autosync.timer",
     ]
+
+
+def _leave_lock(ops: Path, age_sec: int, content: str = "") -> Path:
+    lock = ops / ".git" / "index.lock"
+    lock.write_text(content, encoding="utf-8")
+    created = time.time() - age_sec
+    os.utime(lock, (created, created))
+    return lock
+
+
+def _created_text(lock: Path) -> str:
+    return datetime.fromtimestamp(lock.stat().st_mtime, KST).strftime("%Y-%m-%d %H:%M:%S KST")
+
+
+def _fake_lsof(tmp_path: Path, body: str) -> str:
+    fake = tmp_path / "fake-lsof"
+    fake.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    return str(fake)
+
+
+@pytest.mark.slow
+def test_an_old_empty_lock_nobody_holds_is_moved_aside_and_the_checkout_moves(tmp_path: Path) -> None:
+    ops, bot, old, new = _setup(tmp_path)
+    _boot(bot, old)
+    lock = _leave_lock(ops, age_sec=3600)
+    created = _created_text(lock)
+
+    done = _run(tmp_path, ops, lsof=_fake_lsof(tmp_path, "exit 1"))
+
+    assert _git(ops, "rev-parse", "HEAD") == new, done.stdout + done.stderr
+    assert created in done.stdout
+    assert "보유 프로세스 없음" in done.stdout
+    assert not lock.exists()
+    assert len(list((tmp_path / ".local" / "state" / "sca-autosync").glob("index.lock.*"))) == 1
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(shutil.which("lsof", path="/usr/bin:/bin:/usr/sbin") is None, reason="lsof 없음")
+def test_a_lock_a_process_holds_open_is_left_alone(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    _boot(bot, old)
+    lock = _leave_lock(ops, age_sec=3600)
+
+    with lock.open():
+        done = _run(tmp_path, ops)
+
+    assert lock.exists()
+    assert _git(ops, "rev-parse", "HEAD") == old
+    assert _created_text(lock) in done.stdout
+    assert f"보유 프로세스 있음(PID {os.getpid()})" in done.stdout
+    assert not (bot / "deploy-target.json").exists()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("age_sec", "content", "lsof_body", "message"),
+    [
+        (3600, "", "echo 4242", "보유 프로세스 있음(PID 4242)"),
+        (3600, "", "echo broken >&2; exit 1", "보유 프로세스 확인 못 함"),
+        (3600, "index", "exit 1", "보유 프로세스 없음"),
+        (0, "", "exit 1", "다음 회차에 다시 본다"),
+    ],
+    ids=["held", "unknown", "not-empty", "recent"],
+)
+def test_any_other_lock_stays_and_stops_the_move(
+    tmp_path: Path, age_sec: int, content: str, lsof_body: str, message: str
+) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    _boot(bot, old)
+    lock = _leave_lock(ops, age_sec, content)
+
+    done = _run(tmp_path, ops, lsof=_fake_lsof(tmp_path, lsof_body))
+
+    assert lock.read_text(encoding="utf-8") == content
+    assert message in done.stdout
+    assert _git(ops, "rev-parse", "HEAD") == old
+    notice = tmp_path / ".local" / "state" / "sca-autosync" / "last-notice"
+    assert notice.exists() == (age_sec > 0)

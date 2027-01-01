@@ -12,12 +12,16 @@ GitRunner = Callable[[list[str]], str | None]
 
 
 def git_in(directory: Path) -> GitRunner:
-    """Runs git in `directory`; any failure (no git, not a checkout, hang) is None."""
+    """Runs a git query in `directory`; any failure (no git, not a checkout, hang) is None.
+
+    Without --no-optional-locks a status killed by the timeout leaves index.lock
+    behind, and every later write to the checkout fails.
+    """
 
     def run(args: list[str]) -> str | None:
         try:
             done = subprocess.run(
-                ["git", "-C", str(directory), *args],
+                ["git", "--no-optional-locks", "-C", str(directory), *args],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True,
                 timeout=GIT_TIMEOUT_SEC, check=False,
             )
