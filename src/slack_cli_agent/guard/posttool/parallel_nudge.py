@@ -13,6 +13,8 @@ Behaviour
   an ``additionalContext`` reminder. It repeats every NUDGE_EVERY more.
 - After a subagent result the reminder says to answer once the report covers
   what was asked, instead of asking for more lookups.
+- Quiet on a call a script tool (REPL) made: the model is not choosing its
+  next response at that point.
 - A response that already called two or more tools resets the run, so the
   reminder never lands right after a batched response.
 - Never blocks: some lookups really do need the previous result to decide the
@@ -303,9 +305,11 @@ def main(argv: list[str]) -> int:
         run = single_read_run(responses)
         state_dir = _state_dir()
         flush_pending(state_dir, responses)
+        used = hookkit.find_use(responses, data.get("tool_use_id"))
+        scripted = used is not None and used.ran_by is not None
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
-    if run == 0 or run % NUDGE_EVERY:
+    if scripted or run == 0 or run % NUDGE_EVERY:
         return 0
     # Recording must not fail the tool call.
     with contextlib.suppress(Exception):

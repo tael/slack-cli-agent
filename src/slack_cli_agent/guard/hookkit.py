@@ -822,9 +822,10 @@ def result_text(block: Mapping[str, object]) -> str:
 
 
 #: Claude Code writes a PreToolUse deny into the transcript as
-#: "PreToolUse:<Tool> hook error: <reason>", so the reason does not start the
+#: "PreToolUse:<Tool> hook error: <reason>", or "Permission denied for <Tool>:
+#: <reason>" for a call a script tool made, so the reason does not start the
 #: tool_result.
-_HOOK_ERROR_PREFIX = re.compile(r"^PreToolUse:\S+ hook error:\s*")
+_HOOK_ERROR_PREFIX = re.compile(r"^(?:PreToolUse:\S+ hook error:|Permission denied for \S+:)\s*")
 
 
 #: The one-line notice repeat_deny puts before a repeated denial's reason.
@@ -851,6 +852,8 @@ class Use:
     #: The call's tool_result text and error flag once it is on record.
     result: str | None = None
     is_error: bool = False
+    #: The id of the script tool call (REPL) whose code made this call.
+    ran_by: str | None = None
 
 
 @dataclass
@@ -859,50 +862,93 @@ class Response:
     uses: list[Use] = field(default_factory=list)
 
 
+#: Claude Code writes a script's calls as these rows while the script runs, and
+#: as assistant rows, each with a message id of its own, once it has ended.
+_SCRIPT_CALL_ROW = "host-row"
+
+
+def _recorded_uses(record: Mapping[str, Any]) -> list[Use]:
+    """The tool calls one transcript row holds."""
+    if record.get("type") == _SCRIPT_CALL_ROW:
+        blocks: object = [record.get("block")]
+    elif record.get("type") == "assistant":
+        blocks = message_content(record)
+    else:
+        return []
+    ran_by = record.get("ranByToolUseId")
+    return [
+        Use(
+            str(b.get("id", "")), str(b.get("name", "")), b.get("input") or {},
+            ran_by=str(ran_by) if ran_by else None,
+        )
+        for b in (blocks if isinstance(blocks, list) else [])
+        if isinstance(b, Mapping) and b.get("type") == "tool_use"
+    ]
+
+
+def _message_id(record: Mapping[str, Any]) -> Any:
+    message = record.get("message")
+    return message.get("id") if isinstance(message, Mapping) else None
+
+
+def find_use(responses: Sequence[Response], tool_use_id: str | None) -> Use | None:
+    if not tool_use_id:
+        return None
+    return next((u for r in responses for u in r.uses if u.tool_use_id == tool_use_id), None)
+
+
+def _result_blocks(record: Mapping[str, Any]) -> object:
+    """A user row's blocks. Claude Code blanks the result of a call a script
+    made in the message and keeps its text in ``hostContent``."""
+    return record.get("hostContent") or message_content(record)
+
+
+def _mark_results(content: object, by_id: Mapping[str, Use], marker: str | None) -> None:
+    for block in content if isinstance(content, list) else []:
+        if not (isinstance(block, Mapping) and block.get("type") == "tool_result"):
+            continue
+        use = by_id.get(str(block.get("tool_use_id")))
+        if use is None:
+            continue
+        use.result = result_text(block)
+        use.is_error = bool(block.get("is_error"))
+        if marker and is_denial(use.result, marker):
+            use.denied = True
+
+
 def responses_since_prompt(records: Sequence[Mapping[str, Any]], marker: str | None = None) -> list[Response]:
     """This request's tool-calling responses, one per assistant message id.
+
+    Calls a script made belong to the response that ran the script: the model
+    spent one round trip on all of them.
 
     With ``marker``, a use whose tool_result is that guard's denial is marked
     ``denied``.
     """
+    rows = [r for r in records if isinstance(r, Mapping)]
+    # A script's first calls can be on record before the row of the script call.
+    script_message = {
+        use.tool_use_id: _message_id(r) for r in rows for use in _recorded_uses(r) if use.ran_by is None
+    }
     responses: list[Response] = []
     by_id: dict[str, Use] = {}
-    for record in records:
-        if not isinstance(record, Mapping):
-            continue
-        kind = record.get("type")
-        content = message_content(record)
-        if kind == "user":
+    for record in rows:
+        if record.get("type") == "user":
             if is_human_input(record):
                 responses = []
                 by_id = {}
-                continue
-            for block in content if isinstance(content, list) else []:
-                if not (isinstance(block, Mapping) and block.get("type") == "tool_result"):
-                    continue
-                use = by_id.get(str(block.get("tool_use_id")))
-                if use is None:
-                    continue
-                use.result = result_text(block)
-                use.is_error = bool(block.get("is_error"))
-                if marker and is_denial(use.result, marker):
-                    use.denied = True
+            else:
+                _mark_results(_result_blocks(record), by_id, marker)
             continue
-        if kind != "assistant" or not isinstance(content, list):
-            continue
-        uses = [
-            Use(str(b.get("id", "")), str(b.get("name", "")), b.get("input") or {})
-            for b in content
-            if isinstance(b, Mapping) and b.get("type") == "tool_use"
-        ]
+        uses = [use for use in _recorded_uses(record) if use.ran_by is None or use.tool_use_id not in by_id]
         if not uses:
             continue
-        message = record.get("message")
-        message_id = message.get("id") if isinstance(message, Mapping) else None
-        if responses and responses[-1].message_id == message_id:
-            responses[-1].uses.extend(uses)
+        ran_by = uses[0].ran_by
+        message_id = _message_id(record) if ran_by is None else script_message.get(ran_by, ran_by)
+        by_id.update((use.tool_use_id, use) for use in uses)
+        same = next((r for r in reversed(responses) if r.message_id == message_id), None)
+        if same is not None and (message_id is not None or same is responses[-1]):
+            same.uses.extend(uses)
         else:
             responses.append(Response(message_id, uses))
-        for use in uses:
-            by_id[use.tool_use_id] = use
     return responses

@@ -196,3 +196,41 @@ def test_responses_since_prompt_bundles_responses_and_marks_rejections() -> None
     assert [u.denied for u in responses[0].uses] == [False, True]
     assert responses[0].uses[0].result == "ok"
     assert not any(u.denied for r in hookkit.responses_since_prompt(records) for u in r.uses)
+
+
+def _script_rows(script: str, call: str, text: str) -> list[dict[str, Any]]:
+    """What Claude Code records for one Bash call of a REPL script."""
+    use = {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "poll"}}
+    shown = {"type": "tool_result", "tool_use_id": call, "content": ""}
+    return [
+        {"type": "host-row", "ranByToolUseId": script, "block": use},
+        {"type": "host-row", "ranByToolUseId": script, "block": {**shown, "content": "not saved"}},
+        {"type": "assistant", "message": {"id": f"m-{script}", "content": [
+            {"type": "tool_use", "id": script, "name": "REPL", "input": {"code": "x"}}]}},
+        {"type": "assistant", "ranByToolUseId": script, "message": {"id": f"own-{call}", "content": [use]}},
+        {"type": "user", "message": {"content": [shown]}, "hostContent": [{**shown, "content": text}]},
+    ]
+
+
+def test_calls_of_a_script_join_the_response_that_ran_it_with_their_real_results() -> None:
+    records = [
+        {"type": "user", "message": {"content": "해 줘"}},
+        *_script_rows("s1", "a", "첫 결과"),
+        *_script_rows("s2", "b", "Permission denied for Bash: [표식] 사유"),
+    ]
+    responses = hookkit.responses_since_prompt(records, "[표식]")
+    assert [r.message_id for r in responses] == ["m-s1", "m-s2"]
+    assert [[u.tool_use_id for u in r.uses] for r in responses] == [["a", "s1"], ["b", "s2"]]
+    first, second = responses[0].uses[0], responses[1].uses[0]
+    assert (first.ran_by, first.result, first.denied) == ("s1", "첫 결과", False)
+    assert second.denied
+    assert hookkit.is_hook_denied(second.result or "")
+
+
+def test_a_running_script_call_is_on_record_without_a_result() -> None:
+    records = [{"type": "user", "message": {"content": "해 줘"}}, *_script_rows("s1", "a", "x")[:2]]
+    responses = hookkit.responses_since_prompt(records)
+    use = hookkit.find_use(responses, "a")
+    assert use is not None
+    assert (use.ran_by, use.result) == ("s1", None)
+    assert hookkit.find_use(responses, "없음") is None

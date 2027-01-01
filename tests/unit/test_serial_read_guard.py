@@ -50,6 +50,29 @@ def _singles(n: int, start: int = 0) -> list[dict[str, Any]]:
     return records
 
 
+def _running_script_call(script_id: str, use_id: str, name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+    """The row Claude Code writes before it runs a call a REPL script made."""
+    block = {"type": "tool_use", "id": use_id, "name": name, "input": tool_input}
+    return {"type": "host-row", "ranByToolUseId": script_id, "block": block}
+
+
+def _ended_script_call(
+    script_id: str, use_id: str, name: str, tool_input: dict[str, Any], text: str = "ok",
+) -> list[dict[str, Any]]:
+    """The rows written for the same call once the script has ended."""
+    return [{**_assistant(f"own-{use_id}", (use_id, name, tool_input)), "ranByToolUseId": script_id},
+            _result(use_id, text)]
+
+
+def _ended_script(script_id: str, lookups: int) -> list[dict[str, Any]]:
+    inputs = [(f"{script_id}-{i}", {"file_path": f"/{script_id}/{i}"}) for i in range(lookups)]
+    return [
+        *[_running_script_call(script_id, use_id, "Read", given) for use_id, given in inputs],
+        _assistant(f"m-{script_id}", (script_id, "REPL", {"code": "..."})), _result(script_id),
+        *[row for use_id, given in inputs for row in _ended_script_call(script_id, use_id, "Read", given)],
+    ]
+
+
 def _write(path: Path, records: list[dict[str, Any]]) -> None:
     path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8")
 
@@ -199,6 +222,33 @@ class TestSerialReadGuardHook:
         result, proc = run_guard(tmp_path / "없음.jsonl", "t1", "Read", {"file_path": "/a"})
         assert proc.returncode == 0
         assert result is None
+
+
+class TestCallsMadeByAScript:
+    def test_a_lookup_in_a_script_passes_after_a_script_of_many_lookups(self, tmp_path: Path) -> None:
+        path = tmp_path / "t.jsonl"
+        given = {"command": "cat /r/a.rs | head -400"}
+        _write(path, [_human(), *_ended_script("s1", 19), _running_script_call("s2", "s2-0", "Bash", given)])
+        result, _ = run_guard(path, "s2-0", "Bash", given)
+        assert result is None
+
+    def test_a_lookup_in_a_script_passes_after_single_lookups(self, tmp_path: Path) -> None:
+        path = tmp_path / "t.jsonl"
+        _write(path, [_human(), *_singles(4), _running_script_call("s1", "s1-0", "Read", {"file_path": "/z"})])
+        result, _ = run_guard(path, "s1-0", "Read", {"file_path": "/z"})
+        assert result is None
+
+    def test_a_script_of_many_lookups_is_not_a_run_of_single_lookups(self, tmp_path: Path) -> None:
+        path = tmp_path / "t.jsonl"
+        _write(path, [_human(), *_ended_script("s1", 19)])
+        result, _ = run_guard(path, "t1", "Read", {"file_path": "/z"})
+        assert result is None
+
+    def test_single_lookups_after_a_script_are_still_rejected(self, tmp_path: Path) -> None:
+        path = tmp_path / "t.jsonl"
+        _write(path, [_human(), *_ended_script("s1", 3), *_singles(4)])
+        result, _ = run_guard(path, "t9", "Read", {"file_path": "/z"})
+        assert result is not None
 
 
 class TestJudge:
