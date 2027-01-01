@@ -133,7 +133,7 @@ class SourceTreeCheck(PreflightCheck):
 
     def _git(self, top: Path, *args: str, timeout: float = 10.0) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["git", "-C", str(top), *args],
+            ["git", "--no-optional-locks", "-C", str(top), *args],
             capture_output=True,
             text=True,
             timeout=timeout,

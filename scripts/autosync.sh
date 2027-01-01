@@ -19,7 +19,9 @@
 #
 # A pinned rollback (scripts/deploy.sh --to writes source "rollback"; a plain
 # deploy.sh run clears it), a dirty or off-main checkout, a commit origin/main
-# lacks, and failed checks stop step 1 and DM the owner once per reason.
+# lacks, and failed checks stop step 1 and DM the owner once per reason. So does
+# an old index.lock, unless it is empty and no process holds it: then it is moved
+# to the state directory and step 1 goes on.
 set -uo pipefail
 
 CO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +35,9 @@ CHECKS_API="${AUTOSYNC_CHECKS_API:-https://api.github.com/repos/tael/slack-cli-a
 # Without gh the protection settings are unreadable, so the name is fixed here.
 FIXED_CHECK="all-green"
 ROLES="worker ingress"
+LOCK_STALE_SEC="${AUTOSYNC_LOCK_STALE_SEC:-600}"
+# macOS keeps lsof in /usr/sbin, which a minimal PATH leaves out.
+LSOF="${LSOF:-$(PATH="$PATH:/usr/sbin" command -v lsof)}"
 # How many commits below origin/main one pass inspects for a passed one.
 GREEN_SCAN_MAX="${AUTOSYNC_SCAN_MAX:-30}"
 mkdir -p "$STATE"
@@ -152,6 +157,48 @@ latest_green_between() {
   return 0
 }
 
+# GNU stat rejects -f %m and BSD stat rejects -c.
+mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
+# lsof exits 1 both for "no holder" and for an error; only an error prints a message.
+lock_holder() {
+  local out
+  [ -n "$LSOF" ] || { echo unknown; return; }
+  out="$("$LSOF" -w -t -- "$1" 2>&1)"
+  case "$out" in
+    "") echo none ;;
+    *[!0-9[:space:]]*) echo unknown ;;
+    *) printf "%s" "$out" | tr "\n" " " ;;
+  esac
+}
+
+# Returns 0 when nothing blocks the index, 2 for a recent lock that a running git
+# may still release, and 1 for an old lock that was left in place.
+clear_index_lock() {
+  local lock created holder detail
+  lock="$(g rev-parse --path-format=absolute --git-path index.lock)"
+  created="$(mtime_of "$lock")" || return 0
+  if [ $(( $(date +%s) - created )) -lt "$LOCK_STALE_SEC" ]; then
+    say "다른 git 작업의 index.lock 이 있다. 다음 회차에 다시 본다"
+    return 2
+  fi
+  holder="$(lock_holder "$lock")"
+  detail="생성 $(TZ=Asia/Seoul date -r "$lock" '+%Y-%m-%d %H:%M:%S') KST"
+  case "$holder" in
+    none) detail="$detail, 보유 프로세스 없음" ;;
+    unknown) detail="$detail, 보유 프로세스 확인 못 함" ;;
+    *) detail="$detail, 보유 프로세스 있음(PID ${holder% })" ;;
+  esac
+  # The time is read again so that a lock taken since the first look is not moved.
+  if [ "$holder" = none ] && [ ! -s "$lock" ] && [ "$(mtime_of "$lock")" = "$created" ] \
+    && mv -f "$lock" "$STATE/index.lock.$created"; then
+    notify "멈춘 git 이 남긴 빈 index.lock 을 옮기고 반영을 계속한다 : $detail"
+    return 0
+  fi
+  notify "index.lock 이 남아 있어 반영하지 않는다 : $detail, $(wc -c < "$lock" | tr -d ' ')바이트"
+  return 1
+}
+
 move_checkout() {
   local head want
   g fetch --quiet origin main || { say "origin 조회 실패. 다음 회차에 다시 본다"; return 0; }
@@ -166,7 +213,7 @@ move_checkout() {
   done
   [ "$(g rev-parse --abbrev-ref HEAD)" = "main" ] \
     || { notify "운영 체크아웃이 main 이 아니라 반영하지 않는다 : $CO"; return 1; }
-  [ -z "$(g status --porcelain --untracked-files=no)" ] \
+  [ -z "$(g --no-optional-locks status --porcelain --untracked-files=no)" ] \
     || { notify "운영 체크아웃에 커밋하지 않은 변경이 있어 반영하지 않는다 : $CO"; return 1; }
   g merge-base --is-ancestor HEAD "$want" \
     || { notify "운영 체크아웃에 origin/main 에 없는 커밋이 있어 반영하지 않는다 : $(g log --format=%h HEAD --not "$want" | tr '\n' ' ')"; return 1; }
@@ -184,6 +231,8 @@ move_checkout() {
     say "${want:0:7} 필수 체크가 끝나지 않아 통과한 ${target:0:7} 까지만 반영한다"
     want="$target"
   fi
+  clear_index_lock
+  case $? in 0) ;; 2) return 0 ;; *) return 1 ;; esac
   # The record comes first: the supervisor compares the restart it makes with it.
   for dir in ${bots[@]+"${bots[@]}"}; do
     printf '{"head": "%s", "source": "origin/main"}\n' "$want" > "$dir/deploy-target.json"
