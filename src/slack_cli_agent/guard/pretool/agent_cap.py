@@ -11,7 +11,8 @@ The last slice of each token cap is a finishing reserve: once usage enters
 it, new workers are denied with an instruction to write the final answer
 now, so the answer is not cut by the hard cap mid-work. The time cap has no
 such reserve for direct calls, but a worker started in its last slice returns
-after it, so only a new foreground worker is denied there.
+after it, so only a new foreground worker is denied there. Time the machine
+slept during the turn does not count toward the time cap.
 
 Two tiers, picked per request: the fast path (a one-line concept question,
 see guard/query_route) and the deep path (everything else, a loose hard cap).
@@ -205,6 +206,12 @@ def _writing_started(records: Sequence[Mapping[str, Any]], tool_use_id: str | No
     return began
 
 
+def _awake_now(env: Mapping[str, str]) -> float:
+    """The wall clock without the time the machine slept this turn, for
+    comparing with the request's start."""
+    return time.time() - turn_budget.slept_seconds(env)
+
+
 def begun_in_time(call: hookkit.Call) -> bool:
     """The model began writing ``call`` before the request's time cap."""
     records = call.records()
@@ -212,7 +219,8 @@ def begun_in_time(call: hookkit.Call) -> bool:
     began = _writing_started(records, call.data.get("tool_use_id"))
     if started is None or began is None:
         return False
-    return began - started <= pick_caps(request_records(records)).elapsed_sec
+    # Where the sleep fell is unknown; taking it as before ``began`` only errs toward saving the write.
+    return began - started - turn_budget.slept_seconds(call.env) <= pick_caps(request_records(records)).elapsed_sec
 
 
 def pick_caps(records: Sequence[Mapping[str, Any]]) -> Caps:
@@ -258,7 +266,7 @@ def reached(call: hookkit.Call) -> tuple[str, str, bool, bool] | None:
         return None
     records = request_records(call.records())
     tool_use_id = call.data.get("tool_use_id")
-    found = exceeded(records, tool_use_id, time.time())
+    found = exceeded(records, tool_use_id, _awake_now(call.env))
     if found is None:
         return None
     responses = hookkit.responses_since_prompt(records, MARKER)
@@ -275,7 +283,7 @@ def request_time_left(call: hookkit.Call) -> tuple[float, int] | None:
     if started is None:
         return None
     cap = pick_caps(records).elapsed_sec
-    return cap - (time.time() - started), cap
+    return cap - (_awake_now(call.env) - started), cap
 
 
 def time_left(call: hookkit.Call) -> tuple[int, int] | None:
