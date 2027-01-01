@@ -12,6 +12,7 @@ from test_auto_resume import owner_ctx, pipeline_with
 from slack_cli_agent.core.context import AUTO_RESUME_KEY
 from slack_cli_agent.core.timeout_retry import RETRY_TOTAL_RATIO, retry_budget
 from slack_cli_agent.engine.base import FailureDetail
+from slack_cli_agent.observability.request_timing import RequestTiming
 
 LIMIT = 900.0
 
@@ -66,3 +67,26 @@ class TestPipelineRetry:
         step = {"n": 2, "origin_ts": "1700000001.000100", "origin_start": 1.0}
         pipeline.handle(owner_ctx(ts="1700000002.800100", extra={AUTO_RESUME_KEY: step}))
         assert len(deps["runner"].calls) == 2
+
+
+class FakeTiming:
+    def __init__(self, transcript: bool) -> None:
+        self._transcript = transcript
+
+    def compute(self, **_: object) -> RequestTiming:
+        return RequestTiming(elapsed_sec=1.0, transcript=self._transcript)
+
+
+class TestSessionAfterAFailedTurn:
+    @pytest.mark.parametrize("recorded", [False, True])
+    def test_only_a_session_the_engine_recorded_is_resumed(self, tmp_path: Path, recorded: bool) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[fail_response("nonzero_exit"), fail_response("nonzero_exit"), ok_response()],
+            request_timing=FakeTiming(recorded), tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+        pipeline.handle(make_ctx(ts="1700000009.000100", thread_ts=make_ctx().thread_ts))
+
+        failed, following = deps["runner"].calls[1:]
+        assert following.resume is recorded
+        assert (following.session_id == failed.session_id) is recorded

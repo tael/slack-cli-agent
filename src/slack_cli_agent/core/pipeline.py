@@ -289,6 +289,7 @@ class RequestPipeline:
             self._run_engine(turn)
         finally:
             self._warm.cancel(turn.request.request_id)
+        self._forget_unrecorded_session(turn)
         if turn_stopped():
             return self._outcomes.stopped(turn)
         if not turn.response.ok:
@@ -529,6 +530,12 @@ class RequestPipeline:
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge, engine_env=self._warm.engine_env(turn),
         )
+
+    def _forget_unrecorded_session(self, turn: _Turn) -> None:
+        """Drops a new session whose engine ended before writing it; resuming it fails the next turn too."""
+        never_recorded = turn.timing is not None and not turn.timing.transcript
+        if never_recorded and not turn.response.ok and not turn.request.resume:
+            self._sessions.forget(turn.key, turn.decision.session_id)
 
     def _settle_session(self, turn: _Turn) -> None:
         """Keeps the session the engine answered on and reruns a silence the turn owes an answer."""
