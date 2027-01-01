@@ -285,3 +285,15 @@ def test_causes_not_adopted_are_input_to_the_next_round(tmp_path: Path, monkeypa
     assert "a_guard/x" in body and "#10" in body and "c_guard/z" in body
     assert "private note" not in body
     assert "등록: 개선 후보 순위" in body
+
+
+def test_time_the_machine_slept_is_not_a_loss(tmp_path: Path) -> None:
+    def turn(elapsed: float, asleep: float) -> dict[str, object]:
+        parts = {"model_api_sec": elapsed - 30, "tool_sec": 20.0, "wall_minus_mono_sec": asleep}
+        return _request("s", NOW - 60, elapsed=elapsed, time_breakdown=parts)
+
+    _jsonl(tmp_path / "audit.jsonl", turn(1100.0, 1010.0), turn(1500.0, 1000.0), turn(400.0, 0.0))
+
+    events, _ = tool.load_events(tmp_path)
+
+    assert [event.cost for event in events if event.cause.startswith("slow_turn/")] == [200.0, 100.0]

@@ -44,6 +44,7 @@ from improvement_signals import (
 from issue_closure import CLOSING_RULE
 
 from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.observability.slow_tools import worked_sec
 
 REPO = "tael/slack-cli-agent"
 LEDGER = "improvement-ledger.jsonl"
@@ -98,7 +99,7 @@ def code(value: object) -> str:
 def round_trip_sec(turns: Iterable[Mapping[str, Any]]) -> float:
     """Median seconds per model round trip: what one refused call costs at least."""
     found = [
-        float(t["elapsed"]) / t["tool_round_trips"]
+        worked_sec(t) / t["tool_round_trips"]
         for t in turns
         if t.get("elapsed") and isinstance(t.get("tool_round_trips"), int) and t["tool_round_trips"] > 0
     ]
@@ -130,9 +131,9 @@ def load_events(state: Path, projects: Path | None = None, since: float = 0) -> 
         if at is None or row.get("kind") != "request":
             continue
         turns.append(row)
-        elapsed = float(row.get("elapsed") or 0)
-        if elapsed > SLOW_SEC:
-            events.append(Event(slow_cause(row), at, elapsed - SLOW_SEC))
+        worked = worked_sec(row)
+        if worked > SLOW_SEC:
+            events.append(Event(slow_cause(row), at, worked - SLOW_SEC))
     return events, round_trip_sec(turns)
 
 
