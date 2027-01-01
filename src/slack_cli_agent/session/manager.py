@@ -162,6 +162,16 @@ class SessionManager:
             key, expected_session_id, engine, actual_session_id, self._now()
         )
 
+    def forget(self, key: SessionKey, session_id: str) -> None:
+        """Makes the next turn open a new session: the engine ended before it recorded this one.
+
+        The row stays without an engine name, which no engine matches. Does nothing if the
+        session id differs (another turn opened a new session meanwhile).
+        """
+        record = self._store.get(key)
+        if record is not None and record.session_id == session_id:
+            self._store.put(replace(record, engine=""))
+
     def last_turn_at(self, key: SessionKey) -> float:
         """When this conversation's last engine turn started or was adopted; 0 without a session."""
         record = self._store.get(key)
