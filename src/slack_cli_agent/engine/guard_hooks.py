@@ -12,6 +12,7 @@ from ..guard import finish_hook, prompt_start
 from ..guard.posttool import (
     cap_notice,
     circuit_record,
+    lost_worker_report,
     output_cap,
     parallel_nudge,
     slow_subagent,
@@ -76,6 +77,12 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # (guard/posttool/circuit_record).
                     {"type": "command", "command": _hook_command(circuit_record.HOOK_SCRIPT)},
                 ],
+            },
+            {
+                # Hands the main the reports of workers its script did not await
+                # (guard/posttool/lost_worker_report).
+                "matcher": lost_worker_report.SCRIPT_TOOL,
+                "hooks": [{"type": "command", "command": _hook_command(lost_worker_report.HOOK_SCRIPT)}],
             },
         ],
         # Counts 429s and timeouts toward that cooldown; a failed call never

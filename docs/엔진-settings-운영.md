@@ -97,6 +97,13 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 하므로 호출을 거부하지는 않는다. 백그라운드 작업이 켜진 환경에서는 메인이 기다리는지 알 수 없어 붙이지 않는다.
 claude 엔진에만 적용한다.
 
+## 스크립트가 버린 작업자 보고를 되돌려 준다
+
+REPL 스크립트가 작업자를 `await` 하지 않고 끝나도 작업자는 백그라운드로 남지 않는다. REPL 호출은 작업자가 모두 끝난
+뒤에 돌아오고 보고는 결과에 실리지 않는다. `guard/posttool/lost_worker_report` 가 `REPL` 의 `PostToolUse` 에서 이 경우를
+찾아, 그 스크립트가 부른 작업자의 마지막 보고를 세션의 `subagents/` 기록에서 읽어 붙인다. 보고마다 4,000자까지 싣고
+넘으면 기록 경로를 함께 적는다. 기다리는 시간 자체는 줄이지 못하므로 단일 루프 지침에 `await` 규칙을 둔다.
+
 ## 429·시간 초과가 이어진 도구와 호스트는 쿨다운한다
 
 `guard/pretool/circuit_guard` 가 거부하고 `guard/posttool/circuit_record` 가 `PostToolUse`, `PostToolUseFailure` 에서
