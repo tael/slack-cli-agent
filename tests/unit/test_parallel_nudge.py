@@ -34,6 +34,13 @@ class TestParallelNudge:
         assert out["additionalContext"] == parallel_nudge.MESSAGE
         assert "permissionDecision" not in out
 
+    def test_quiet_on_a_lookup_a_script_made(self, tmp_path: Path) -> None:
+        call = {"type": "tool_use", "id": "a", "name": "Read", "input": {"file_path": "/z"}}
+        records = [*self._single_reads(2), {"type": "host-row", "ranByToolUseId": "s1", "block": call}]
+        payload = {**self._payload(tmp_path, records), "tool_use_id": "a"}
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, payload)
+        assert result is None
+
     def test_a_run_of_single_lookups_keeps_notifying(self, tmp_path: Path) -> None:
         result, proc = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(3)))
         assert proc.returncode == 0

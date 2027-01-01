@@ -26,6 +26,9 @@ Escape hatches:
   rest are written, so before denying the hook re-reads the transcript for up
   to ``SIBLING_WAIT_SEC`` seconds. A batch whose siblings still are not on
   record by then gets its first call denied.
+- A call made by a script tool (REPL) is allowed. The script goes on to its
+  next call without a model round trip, so a denial saves none and only leaves
+  a hole in the script's output.
 
 Reads are judged by parallel_nudge.is_read so the two hooks agree on what a
 lookup is.
@@ -116,13 +119,16 @@ def judge(
     run_needed: int = DEFAULT_RUN,
 ) -> tuple[str, int]:
     """Decide one call. Returns (verdict, run) where verdict is one of
-    ``deny``, ``not_read``, ``batched``, ``retry``, ``short_run``.
+    ``deny``, ``not_read``, ``scripted``, ``batched``, ``retry``, ``short_run``.
 
     Pure function over the parsed transcript so the offline replay uses the
     exact same rule as the live hook.
     """
     if not is_read(name, tool_input):
         return "not_read", 0
+    own = hookkit.find_use(responses, tool_use_id)
+    if own is not None and own.ran_by:
+        return "scripted", 0
     prior = responses
     current: Response | None = None
     for index, response in enumerate(responses):
