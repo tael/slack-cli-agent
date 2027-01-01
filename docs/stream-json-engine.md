@@ -34,6 +34,7 @@
 - 응답은 원본 이벤트 줄을 `ClaudeEngine.parse` 가 읽어 만든다. 연결 교환 줄(`control_*`)은 계정 정보가 들어 있고 턴의 출력이 아니라서 뺀다
 - 우선순위: 대화형(`dm_session`) > sdk > stream_json
 - `prewarm` 도 켜져 있으면 사전기동 프로세스가 SDK 세션이다. 프롬프트를 만드는 동안 연결까지 마치고 `query()` 만 남긴다. 사전기동을 못 쓴 턴은 같은 `SdkRun` 을 새로 만든다
+- 연결 제한 시간: SDK 기본값 60초를 쓰지 않고 프로세스 기한까지 기다린다. 장비 부하가 높으면 기동이 60초를 넘기도 하고, 종료 후 재시도하면 부하만 늘어난다. 브리지가 워커 환경의 `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` 을 24시간으로 둔다(이미 값이 있으면 그 값)
 - 연결에 실패하면: 사전기동은 `write_failed` 로 새로 띄우고, 새로 띄운 턴은 프로세스의 종료코드와 stderr 를 그대로 돌려준다
 - 보조 호출(빠른 응답, 인사 답변, 재계획, 완료 검사, 표현 교정, 패치노트)은 항상 SDK 세션으로 실행한다. 1차 엔진이 codex 등 다른 엔진이어도 같고, `options.sdk` 의 영향을 받지 않는다. 시작 지점은 `guard/claude_call.py`
 - 보조 호출의 `--output-format` 은 받을 형식(text, json, stream-json)을 정한다. `engine/claude_sdk_call.py` 의 `SdkProcess` 가 SDK 인자로 바꿔 실행하고 출력을 그 형식으로 돌려준다

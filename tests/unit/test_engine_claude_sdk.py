@@ -213,6 +213,26 @@ def test_a_process_that_never_connects_is_ended_at_the_deadline(engine: ClaudeEn
     assert type(raised.value).__name__ == "TimeoutExpired"
 
 
+def test_only_the_turn_deadline_limits_a_slow_connection(
+    engine: ClaudeEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    query = importlib.import_module("claude_agent_sdk._internal.query").Query
+    original = query.__init__
+    limits: list[float] = []
+
+    def spy(self: object, *args: Any, **kw: Any) -> None:
+        limits.append(kw["initialize_timeout"])
+        original(self, *args, **kw)
+
+    monkeypatch.setattr(query, "__init__", spy)
+
+    response, _ = _run(engine, SCRIPT_OK, tmp_path, timeout=3600.0)
+
+    assert response.ok
+    assert len(limits) == 1
+    assert limits[0] > 3600.0
+
+
 def test_a_prompt_larger_than_the_pipe_arrives_whole(engine: ClaudeEngine, tmp_path: Path) -> None:
     script = """
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s",
