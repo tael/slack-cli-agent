@@ -15,6 +15,7 @@ import contextlib
 import io
 import json
 import logging
+import os
 import subprocess
 import threading
 from collections.abc import AsyncIterator, Callable
@@ -32,6 +33,10 @@ from .stream_json import StreamJsonRun
 log = logging.getLogger(__name__)
 
 CONTROL_PREFIX = "control_"
+
+# The SDK gives up on a slow start after 60 seconds by default, and a retry only adds load to a busy machine.
+# It reads this from os.environ alone. Longer than any turn, so the process deadline decides.
+os.environ.setdefault("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT", str(24 * 60 * 60 * 1000))
 
 
 def _message_of(line: str) -> dict[str, Any] | None:
