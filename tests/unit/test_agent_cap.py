@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from slack_cli_agent.guard import hookkit
-from slack_cli_agent.guard.pretool import agent_cap, dispatch
+from slack_cli_agent.guard.pretool import agent_cap, dispatch, main_direct_guard, turn_budget
 
 NOW = 1_000_000.0
 MONO = 5_000.0
@@ -69,6 +69,59 @@ class _Turn:
             "tool_input": {"subagent_type": subagent}, **data,
         }
         return agent_cap.check(hookkit.Call(payload, {}))
+
+
+class TestMachineSleep:
+    """Time the machine slept after the engine stamped the turn's deadlines is not elapsed time."""
+
+    AWAKE = 80.0
+    SLEPT = 1_005.0
+
+    def _env(self, age: float, slept: float) -> dict[str, str]:
+        timeout = 900.0
+        return {
+            "AGENT_DELEGATION": "lookup", "SCA_MAIN_DIRECT": "Bash,Write",
+            "TURN_DEADLINE": str(NOW - age + timeout),
+            "TURN_DEADLINE_MONO": str(MONO - (age - slept) + timeout),
+        }
+
+    def _call(self, tmp_path: Path, tool: str, age: float, slept: float, began: float | None = None) -> hookkit.Call:
+        turn = _Turn(tmp_path, age=age)
+        if began is not None:
+            turn.records.append({"type": "user", "timestamp": _stamp(age - began), "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t0", "content": "결과"},
+            ]}})
+        turn.path.write_text("\n".join(json.dumps(r) for r in turn.records), encoding="utf-8")
+        command = {"command": "git status"} if tool == "Bash" else {"file_path": "/a.txt", "content": "x"}
+        data = {"tool_name": tool, "transcript_path": str(turn.path), "tool_use_id": "new", "tool_input": command}
+        return hookkit.Call(data, self._env(age, slept))
+
+    def test_a_call_after_waking_within_the_cap_passes(self, tmp_path: Path) -> None:
+        call = self._call(tmp_path, "Bash", self.AWAKE + self.SLEPT, self.SLEPT)
+        assert main_direct_guard.check(call) is None
+        assert agent_cap.request_time_left(call) == (CAPS.elapsed_sec - self.AWAKE, CAPS.elapsed_sec)
+
+    def test_the_awake_time_over_the_cap_still_denies(self, tmp_path: Path) -> None:
+        awake = CAPS.elapsed_sec + 6
+        result = main_direct_guard.check(self._call(tmp_path, "Bash", awake + self.SLEPT, self.SLEPT))
+        assert result is not None and f"{awake}초 경과" in str(result.deny)
+
+    def test_the_same_age_without_sleep_still_denies(self, tmp_path: Path) -> None:
+        assert main_direct_guard.check(self._call(tmp_path, "Bash", self.AWAKE + self.SLEPT, 0.0)) is not None
+
+    @pytest.mark.parametrize(("left_at_start", "saved"), [(10, True), (-3, False)])
+    def test_a_late_write_is_judged_by_awake_time(self, tmp_path: Path, left_at_start: int, saved: bool) -> None:
+        age = CAPS.elapsed_sec + 6 + self.SLEPT
+        began = CAPS.elapsed_sec - left_at_start + self.SLEPT
+        assert (main_direct_guard.check(self._call(tmp_path, "Write", age, self.SLEPT, began)) is None) is saved
+
+    @pytest.mark.parametrize("env", [
+        {}, {"TURN_DEADLINE": str(NOW)}, {"TURN_DEADLINE_MONO": str(MONO)},
+        {"TURN_DEADLINE": "x", "TURN_DEADLINE_MONO": str(MONO)},
+        {"TURN_DEADLINE": str(NOW + 60), "TURN_DEADLINE_MONO": str(MONO)},
+    ])
+    def test_unknown_or_backward_clocks_count_as_no_sleep(self, env: dict[str, str]) -> None:
+        assert turn_budget.slept_seconds(env) == 0.0
 
 
 class TestLongTranscript:

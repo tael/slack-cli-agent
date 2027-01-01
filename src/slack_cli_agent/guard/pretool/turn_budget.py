@@ -76,6 +76,20 @@ def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     return None
 
 
+def slept_seconds(env: Mapping[str, str]) -> float:
+    """Seconds the machine slept since the engine stamped both deadlines.
+
+    Both are stamped at the same moment and only the wall clock runs during
+    sleep, so the gap between the clocks grows by exactly the time slept.
+    0 when either is missing or the wall clock was set back.
+    """
+    try:
+        gap = float(env["TURN_DEADLINE"]) - float(env["TURN_DEADLINE_MONO"])
+    except (KeyError, ValueError):
+        return 0.0
+    return max(0.0, time.time() - time.monotonic() - gap)
+
+
 def default_bash_ms(env: Mapping[str, str]) -> float:
     try:
         return float(env["BASH_DEFAULT_TIMEOUT_MS"])
