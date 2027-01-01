@@ -799,6 +799,20 @@ class TestCallsScannedEvenWhenWrapped:
         assert bash_hit(filled, str(tmp_path)) is None, filled
         assert deny_reason(data, env={}) is None, filled
 
+    @pytest.mark.parametrize(("command", "hit"), [
+        ("grep -rn combine {S}/x.py", None),
+        ("grep -n combine -r {T}/venv/lib/python*/site-packages/x.py", None),
+        ("cd {S} && grep -rn combine x.py", None),
+        ("grep -rn combine {S}/x.py {S}", "venv"),
+        ("grep -rn combine {T}/venv/lib/*", "venv"),
+        ("grep -rn combine {S}/missing.py", "venv"),
+        ("cp -r {S}/x.py {S} /tmp/copy", "venv"),
+    ])
+    def test_recursive_grep_naming_only_files_passes(self, tmp_path: Path, command: str, hit: str | None) -> None:
+        site = _dependency_tree(tmp_path)
+        filled = command.replace("{S}", str(site)).replace("{T}", str(tmp_path))
+        assert bash_hit(filled, str(tmp_path)) == hit, filled
+
     def test_glob_in_cd_argument_opens_nothing(self, tmp_path: Path) -> None:
         _dependency_tree(tmp_path)
         entered = f"cd {tmp_path}/venv/lib/python3.*/site-packages"

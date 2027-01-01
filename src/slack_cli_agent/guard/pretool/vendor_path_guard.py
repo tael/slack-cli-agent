@@ -51,7 +51,8 @@ Also allowed:
   vendored name.
 
 One named file is not denied, whichever tool opens it: `cat`, `head`, a
-`Read`, and a non-recursive `grep`/`sed -n` all pass. A turn is spent on a
+`Read`, and a `grep`/`sed -n` all pass, `grep -r` included when every target is
+a file. A turn is spent on a
 directory, not on one file, and denying `grep <file>` while `cat <file>`
 passes only moves the call. `ls -d <dir>/name*` passes too: it prints names
 only, fewer than `ls <dir>`.
@@ -90,11 +91,13 @@ PreToolUse JSON on stdout.
 from __future__ import annotations
 
 import fnmatch
+import glob
 import os
 import pwd
 import re
 import sys
 from dataclasses import replace
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +140,7 @@ REASON = (
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
     "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
     "`ls -d <폴더>/이름*` 처럼 마지막 칸의 이름만 뽑는 조회, "
-    "`Read`·`grep`·`sed -n` 으로 파일 하나 읽기, 환경변수로 경로 지정, "
+    "`Read`·`grep`·`sed -n` 으로 파일을 지정해 읽기(`grep -r` 도 대상이 파일이면 된다), 환경변수로 경로 지정, "
     "`uv venv`·`rm -rf` 로 만들고 지우기, 맥에서 `cp -Rc` 로 복제하기. "
     "같은 명령을 루프·조건문으로 감싸도 판정은 같다."
 )
@@ -173,6 +176,12 @@ DIRECTORY_TOOLS = frozenset({"cd", "pushd"})
 
 #: Characters that make the shell expand one word into a directory listing.
 GLOB_CHARS = "*?[{"
+
+#: Tools that search file contents.
+SEARCH_TOOLS = frozenset({"grep", "egrep", "fgrep", "rg", "ag"})
+
+#: The most files a glob may name and still count as naming files.
+MAX_NAMED_FILES = 20
 
 #: How many child directories get their own children read.
 MAX_SUBDIRS = 1000
@@ -469,6 +478,29 @@ def _walks_elsewhere(tool: str, words: list[str], cwd: str) -> bool:
     return bool(roots) and all(root is not None and not vendored(root) for root in roots)
 
 
+def _names_files(word: str, cwd: str | None) -> bool:
+    """Whether ``word`` names only existing files: one path, or a glob in a
+    directory component below the vendored directory that matches a few."""
+    path = hookkit.resolve(word, cwd)
+    if path is None:
+        return False
+    first = next((i for i, char in enumerate(path) if char in GLOB_CHARS), None)
+    if first is None:
+        return os.path.isfile(path)
+    if "**" in path or any(c in os.path.basename(path) for c in GLOB_CHARS) or not vendored(path[:first]):
+        return False
+    found = list(islice(glob.iglob(path), MAX_NAMED_FILES + 1))
+    return 0 < len(found) <= MAX_NAMED_FILES and all(os.path.isfile(name) for name in found)
+
+
+def _searches_files_only(tool: str, words: list[str], cwd: str | None) -> bool:
+    """A content search whose every target is a file: ``-r`` walks nothing."""
+    if tool not in SEARCH_TOOLS:
+        return False
+    targets = _walk_roots(tool, words)
+    return bool(targets) and all(_names_files(target, cwd) for target in targets)
+
+
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
     """The vendored directory a Bash command reads inside, or None.
 
@@ -486,6 +518,8 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
             continue
         tool = os.path.basename(words[0])
         args = words[1:]
+        if _searches_files_only(tool, words, segment.cwd):
+            continue
         if _reads_inside(tool, args, "") and segment.cwd:
             inside = vendored(segment.cwd)
             if inside and not _walks_elsewhere(tool, words, segment.cwd):
