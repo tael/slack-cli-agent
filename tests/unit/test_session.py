@@ -227,6 +227,16 @@ class TestSessionManagerResolveExisting:
         assert got.updated_at == clock["now"]
 
 
+class TestSessionManagerUnfinishedSession:
+    def test_names_the_session_until_a_turn_finishes_on_it(self, manager) -> None:
+        mgr, _clock = manager
+        assert mgr.unfinished_session(key()) == ""
+        opened = mgr.resolve(key(), engine="claude")
+        assert mgr.unfinished_session(key()) == opened.session_id
+        mgr.touch(key(), "1000.1")
+        assert mgr.unfinished_session(key()) == ""
+
+
 class TestSessionManagerTouch:
     def test_touch_is_reflected_in_the_repository(self, manager, store: SqliteSessionStore) -> None:
         mgr, clock = manager

@@ -143,6 +143,15 @@ class SessionManager:
             )
         return self._start_new(key, engine, now, tier, fingerprint)
 
+    def unfinished_session(self, key: SessionKey) -> str:
+        """The stored session ID when no turn has finished on it, else "".
+
+        An engine that dies while starting leaves such a row without ever
+        creating the session, and resuming that ID can only fail.
+        """
+        record = self._store.get(key)
+        return record.session_id if record is not None and not record.last_seen_ts else ""
+
     def reset(
         self, key: SessionKey, engine: str, tier: str = "", fingerprint: str = "",
     ) -> SessionDecision:

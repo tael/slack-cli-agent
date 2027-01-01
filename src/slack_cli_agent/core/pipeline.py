@@ -149,6 +149,7 @@ class RequestPipeline:
         self._monotonic = seams.monotonic
         self._transcriber = delivery.transcriber
         self._thread_files = delivery.thread_files
+        self._transcript_file = plan.transcript_file
         self._upload_outbox = delivery.upload_outbox
         self._people = PresentPeople(people.participants, seams.monotonic)
         self._flow = TurnFlow(core.engine, facts, plan, delivery.awaiting)
@@ -319,6 +320,13 @@ class RequestPipeline:
             fingerprint, turn_runs_interactive(self._engine, view.principal, view.ctx.channel),
         )
 
+    def _never_created(self, engine: str, session_id: str, workdir: Path) -> bool:
+        """The engine's file for the session is known and absent; an unknown place counts as created."""
+        if self._transcript_file is None or not session_id:
+            return False
+        path = self._transcript_file(engine, session_id, workdir)
+        return path is not None and not path.exists()
+
     def _prepare(self, ctx: RequestContext) -> _Turn:
         """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
@@ -364,7 +372,10 @@ class RequestPipeline:
         )
         # Keyed by the answering engine, so a switch opens a session with the whole thread.
         engine_name = self._engine.serving_name()
-        decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
+        if self._never_created(engine_name, self._sessions.unfinished_session(key), workdir):
+            decision = self._sessions.reset(key, engine_name, tier, fingerprint)
+        else:
+            decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
         stages.mark("session_resolve")
         model = self._access.model_for(principal)
         route = route_turn(

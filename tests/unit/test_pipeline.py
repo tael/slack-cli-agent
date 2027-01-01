@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pipeline_builders import (
     FakePublisher,
     _tool_policy,
@@ -295,6 +296,21 @@ class TestSessionResumeFailure:
         pipeline.handle(make_ctx())
 
         assert deps["audit"].records[0]["context_reset"] is False
+
+    @pytest.mark.parametrize("written", [False, True])
+    def test_next_turn_resumes_a_failed_session_only_if_the_engine_wrote_it(
+        self, tmp_path: Path, written: bool,
+    ) -> None:
+        pipeline, parts = build_pipeline(responses=[fail_response(), fail_response(), ok_response()])
+        record = tmp_path / "session.jsonl"
+        if written:
+            record.write_text("{}\n", encoding="utf-8")
+        swap(pipeline, transcript_file=lambda _engine, _session, _workdir: record)
+        pipeline.handle(make_ctx(ts="1.1", thread_ts="1.1"))
+        pipeline.handle(make_ctx(ts="1.2", thread_ts="1.1"))
+        _first, retried, following = parts["runner"].calls
+        assert following.resume is written
+        assert (following.session_id == retried.session_id) is written
 
     def test_limit_exhaustion_does_not_retry_with_a_new_session(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
