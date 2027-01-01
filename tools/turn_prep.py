@@ -23,7 +23,7 @@ from typing import Any
 from guard_fire_tally import parse_time, read_jsonl
 
 from slack_cli_agent.observability.prep_calls import Line, Prep, format_prep, measure_prep
-from slack_cli_agent.observability.slow_tools import SLOW_TURN_SEC
+from slack_cli_agent.observability.slow_tools import SLOW_TURN_SEC, worked_sec
 
 DAY = 86400
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -86,14 +86,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         for row in rows:
             prep = measure(row, lines)
             if prep:
-                found.append((float(row.get("elapsed") or 0), prep))
+                found.append((worked_sec(row), prep))
             elif lines:
                 without_tools += 1
             else:
                 missing += 1
     print(f"턴 {len(found) + without_tools + missing}건, 도구를 안 쓴 턴 {without_tools}건, 세션 기록 없음 {missing}건")
     for name, floor in (("전체", 0.0), (f"{SLOW_TURN_SEC:.0f}초 초과", SLOW_TURN_SEC)):
-        chosen = [prep for elapsed, prep in found if elapsed > floor]
+        chosen = [prep for worked, prep in found if worked > floor]
         print(report(f"{name}, 실질 행동 있음", [prep for prep in chosen if prep.acted]))
         print(report(f"{name}, 조회 턴", [prep for prep in chosen if not prep.acted]))
     return 0

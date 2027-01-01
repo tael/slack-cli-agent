@@ -15,6 +15,16 @@ SLOW_TURN_SEC = 300.0
 TOP_TOOLS = 3
 
 
+def worked_sec(row: Mapping[str, Any]) -> float:
+    """Elapsed seconds of an audit row, less the time the machine was suspended.
+
+    `elapsed` is wall clock, so a closed lid counts as model or tool time in it.
+    """
+    parts = row.get("time_breakdown")
+    suspended = parts.get("wall_minus_mono_sec") if isinstance(parts, Mapping) else None
+    return max(0.0, float(row.get("elapsed") or 0) - float(suspended or 0))
+
+
 @dataclass(frozen=True)
 class ToolTotal:
     name: str
