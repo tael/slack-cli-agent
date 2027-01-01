@@ -63,6 +63,9 @@ FLOW_MAIN_DIRECT_LINES = (
     "- 조회는 병렬로 돌리고 쓰기는 한 흐름에 둔다. 같은 파일에 두 갈래가 쓰지 않게 한다\n"
     "- 작업자 지시문에는 target:, stop_condition:, output_format: 세 줄과 목표, 금지 조건을 적는다. "
     "서로 독립인 작업자는 한 응답에 함께 띄우고 `run_in_background` 는 false 로 둔다\n"
+    "- REPL 스크립트에서 부른 작업자는 백그라운드로 남지 않는다. 스크립트가 먼저 끝나도 작업자가 모두 끝나야 "
+    "REPL 이 돌아오고, `await` 하지 않은 보고는 버려진다. 작업자를 `await` 해 보고를 출력하고, "
+    "그동안 메인이 할 일은 같은 스크립트에서 함께 돌린다\n"
     "- 작업자 고르기\n"
 )
 #: Rules every flow turn gets, whatever its delegation. tools/turn_conduct.py and

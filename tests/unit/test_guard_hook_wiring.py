@@ -29,8 +29,7 @@ class TestClaudeEngineWiring:
         assert "finish_hook.py" in stop_groups[0]["hooks"][0]["command"]
 
         posttool_groups = settings["hooks"]["PostToolUse"]
-        assert len(posttool_groups) == 1
-        assert posttool_groups[0]["matcher"] == "*"
+        assert [group["matcher"] for group in posttool_groups] == ["*", "REPL"]
         assert "parallel_nudge.py" in posttool_groups[0]["hooks"][0]["command"]
 
     def test_build_command_settings_carry_progress_hook_and_bash_guard_together(

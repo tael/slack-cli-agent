@@ -45,6 +45,8 @@ GOLDEN_SETTINGS = {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/cap_notice.py",
         }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",
+        }]}, {"matcher": "REPL", "hooks": [{
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/lost_worker_report.py",
         }]}],
         "PostToolUseFailure": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/posttool/circuit_record.py",

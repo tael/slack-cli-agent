@@ -131,6 +131,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "posttool/circuit_record.py": (_blind("circuit_record", "records state only; refusals are circuit_guard rows"),),
     "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
     "posttool/cap_notice.py": (_blind("cap_notice", "PostToolUse hook with no log"),),
+    "posttool/lost_worker_report.py": (_blind("lost_worker_report", "PostToolUse hook with no log"),),
 }
 
 
