@@ -1,5 +1,6 @@
 """PreToolUse Bash guard: refuse a foreground command that gives itself more
-time than the whole request has, or that runs an Xcode UI or unit test.
+time than the whole request has, that runs an Xcode UI or unit test, or that
+checks every part of a repository at once.
 
 A main call that starts within the time cap runs to its end, however late
 that is, and every later call of the response waits for it. ``timeout N``
@@ -17,6 +18,9 @@ Behaviour
 - Refuse a foreground ``xcodebuild test``: building, booting the device and
   running the tests takes minutes and nothing in the command says so. A shell
   script the command runs is read for one too.
+- Refuse a foreground ``<script> check`` with no part named when the script
+  drives several toolchains: it builds and tests each of them in turn. Naming
+  one part (``<script> check server``) passes.
 - The ``timeout`` argument of the Bash tool is not read: it is set generously
   on commands that end in seconds.
 
@@ -89,6 +93,27 @@ DEVICE_TEST_REASON = (
     "시험과 무관한 명령은 따로 떼어 다시 부른다."
 )
 
+FULL_CHECK_ACTIONS = frozenset({"check", "ci", "test", "verify"})
+FULL_CHECK_TOOLCHAINS = 3
+#: Tools that build or test, one group per toolchain, where a command starts.
+TOOLCHAIN = re.compile(
+    r"(?:^|[;&|(])[ \t]*(?:\w+=\S*[ \t]+)*(?:"
+    r"(?P<rust>cargo)|(?P<node>npm|npx|pnpm|yarn)|(?P<python>uvx?|pytest|python3?[ \t]+-m)|"
+    r"(?P<apple>xcodebuild|swift)|(?P<jvm>(?:\./)?gradlew|gradle|mvn)|(?P<go>go)|(?P<flutter>flutter)"
+    r")[ \t]",
+    re.MULTILINE,
+)
+REDIRECT = re.compile(r"\d*[<>]")
+
+FULL_CHECK_REASON = (
+    "[긴 전경 실행 차단] 이 스크립트는 묶음을 지정하지 않으면 저장소의 모든 검사를 차례로 돌려 수 분이 걸리므로 "
+    "명령 전체를 실행하지 않았다. 전경에서 기다리다 제한 시간에 걸리면 검사 결과도 남지 않는다. "
+    "바꾼 부분의 검사 묶음만 이름을 적어 돌린다. 전부 필요하면 요청에 붙은 "
+    "백그라운드 명령 블록(watch-out 의 nohup)으로 돌리고 그동안 다른 일을 한다. "
+    "남은 확인은 답 마지막 줄의 [[WATCH: 무엇이 어떻게 되면 확인할지]] 로 넘긴다. "
+    "검사와 무관한 명령은 따로 떼어 다시 부른다."
+)
+
 
 def _command_words(words: Sequence[str]) -> list[str]:
     start = 0
@@ -120,6 +145,10 @@ def _script_text(words: Sequence[str], cwd: str | None) -> str:
         script = words[0]
     else:
         return ""
+    return _read_script(script, cwd)
+
+
+def _read_script(script: str, cwd: str | None) -> str:
     path = hookkit.resolve(script, cwd)
     if path is None or not os.path.isfile(path):
         return ""
@@ -135,6 +164,20 @@ def is_device_test(command: str, cwd: str | None, read_scripts: bool = True) -> 
         if _runs_device_test(words):
             return True
         if read_scripts and is_device_test(_script_text(words, segment.cwd), None, read_scripts=False):
+            return True
+    return False
+
+
+def is_full_check(command: str, cwd: str | None) -> bool:
+    """Whether ``command`` runs a script's check of every part of a repository in the foreground."""
+    for segment in hookkit.command_segments(sleep_poll_guard.foreground_text(command), cwd):
+        words = list(itertools.takewhile(lambda word: not REDIRECT.match(word), _command_words(segment.words)))
+        if words and os.path.basename(words[0]) in SHELLS:
+            words = words[1:]
+        if len(words) != 2 or "/" not in words[0] or words[1] not in FULL_CHECK_ACTIONS:
+            continue
+        text = _read_script(words[0], segment.cwd)
+        if len({match.lastgroup for match in TOOLCHAIN.finditer(text)}) >= FULL_CHECK_TOOLCHAINS:
             return True
     return False
 
@@ -172,8 +215,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     command = str(call.tool_input.get("command", ""))
     cwd = call.data.get("cwd")
-    if is_device_test(command, cwd if isinstance(cwd, str) else None):
+    cwd = cwd if isinstance(cwd, str) else None
+    if is_device_test(command, cwd):
         return hookkit.GuardResult(deny=DEVICE_TEST_REASON, rule_id="device_test")
+    if is_full_check(command, cwd):
+        return hookkit.GuardResult(deny=FULL_CHECK_REASON, rule_id="full_check")
     declared = declared_seconds(command)
     cap = agent_cap.DEEP_CAPS.elapsed_sec
     if declared <= cap:

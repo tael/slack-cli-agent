@@ -120,3 +120,54 @@ def test_a_ui_test_that_does_not_hold_the_turn_passes(tmp_path: Path, command: s
 
 def test_a_worker_may_run_a_ui_test() -> None:
     assert _check(UI_TEST, agent_id="a1") is None
+
+
+#: One entry point for the checks of every part of a repository.
+CHECK_SCRIPT = (
+    "#!/usr/bin/env bash\nset -euo pipefail\n"
+    "check_server() (\n  cd server\n  cargo clippy --locked\n  cargo test --locked\n)\n"
+    "check_mobile() (\n  cd mobile\n  npm ci && npm test\n)\n"
+    "check_evals() (\n  uv run python -m unittest discover -s evals\n)\n"
+    'case "$1" in check) shift; for job in ${1:-server mobile evals}; do "check_$job"; done ;; esac\n'
+)
+
+
+def _repo(tmp_path: Path, text: str = CHECK_SCRIPT) -> Path:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "tool").write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("command", [
+    "cd {dir} && sed -n 1,60p scripts/tool | head; scripts/tool check 2>&1 | tail -25; echo EXIT=$?",
+    "cd {dir} && ./scripts/tool test > out.txt 2>&1; tail out.txt",
+    "CARGO_BUILD_JOBS=4 bash {dir}/scripts/tool check",
+])
+def test_a_foreground_check_of_every_part_of_a_repository_is_denied(tmp_path: Path, command: str) -> None:
+    result = _check(command.replace("{dir}", str(_repo(tmp_path))), cwd="/tmp")
+
+    assert result is not None and result.deny is not None
+    assert result.rule_id == "full_check"
+    assert "백그라운드 명령 블록" in result.deny
+
+
+@pytest.mark.parametrize("command", [
+    "cd {dir} && scripts/tool check server 2>&1 | tail -25",
+    "cd {dir} && scripts/tool deploy",
+    "cd {dir} && cat scripts/tool check",
+    "cd {dir} && nohup scripts/tool check > out.txt 2>&1 &",
+    "cd {dir} && scripts/missing check",
+    "git commit -m 'scripts/tool check 통과'",
+])
+def test_one_part_or_a_detached_check_passes(tmp_path: Path, command: str) -> None:
+    assert _check(command.replace("{dir}", str(_repo(tmp_path))), cwd="/tmp") is None
+
+
+def test_a_check_script_of_one_toolchain_passes(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "#!/bin/sh\n# npm test and cargo test run in CI\nuv run ruff check .\nuv run pytest\n")
+
+    assert _check("scripts/tool check", cwd=str(repo)) is None
+
+
+def test_a_worker_may_run_the_full_check(tmp_path: Path) -> None:
+    assert _check("scripts/tool check", cwd=str(_repo(tmp_path)), agent_id="a1") is None
